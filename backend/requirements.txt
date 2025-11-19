@@ -1,0 +1,10 @@
+flask
+flask-cors
+gunicorn
+python-dotenv
+langchain-core
+langchain-google-genai
+langchain-huggingface
+huggingface-hub
+authlib
+requests

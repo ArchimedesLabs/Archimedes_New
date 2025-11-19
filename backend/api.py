@@ -1,0 +1,324 @@
+# api.py
+import os
+import json
+import traceback
+import pathlib
+import re
+import shutil # Added for directory cleaning
+from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context
+from flask_cors import CORS
+from authlib.integrations.flask_client import OAuth
+from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage, AIMessage
+from datetime import datetime
+
+# Load environment variables
+load_dotenv()
+
+app = Flask(__name__, static_folder='../frontend', static_url_path='')
+app.secret_key = os.getenv('FLASK_SECRET_KEY', 'dev_secret_key_change_this')
+
+CORS(app, origins=["http://localhost:3000", "http://localhost:8000"], supports_credentials=True)
+
+# --- Archimedes Logic ---
+try:
+    import Archimedes as arch
+except Exception as e:
+    arch = None
+    print("Error importing Archimedes module:", e)
+    traceback.print_exc()
+
+# --- OAuth Configuration ---
+oauth = OAuth(app)
+
+# Register Google
+oauth.register(
+    name='google',
+    client_id=os.getenv("GOOGLE_CLIENT_ID"),
+    client_secret=os.getenv("GOOGLE_CLIENT_SECRET"),
+    server_metadata_url='https://accounts.google.com/.well-known/openid-configuration',
+    client_kwargs={'scope': 'openid email profile'}
+)
+
+# Register GitHub
+oauth.register(
+    name='github',
+    client_id=os.getenv("GITHUB_CLIENT_ID"),
+    client_secret=os.getenv("GITHUB_CLIENT_SECRET"),
+    api_base_url='https://api.github.com/',
+    access_token_url='https://github.com/login/oauth/access_token',
+    authorize_url='https://github.com/login/oauth/authorize',
+    client_kwargs={'scope': 'user:email'},
+    userinfo_endpoint='https://api.github.com/user/emails'
+)
+
+# --- Helper: User Identification ---
+def get_user_identifier():
+    """Returns email if logged in, else None."""
+    user = session.get('user')
+    return user.get('email') if user else None
+
+def sanitize_filename(name: str):
+    name = re.sub(r'[^A-Za-z0-9\-_ ]+', '', str(name)).strip()
+    name = name.replace(' ', '_')
+    return name[:120]
+
+@app.route("/")
+def index():
+    return app.send_static_file('index.html')
+
+@app.route("/api/health", methods=["GET"])
+def health():
+    ok = arch is not None
+    user = session.get('user')
+    return jsonify({"ok": ok, "user": user})
+
+# --- AUTH ROUTES ---
+
+@app.route("/auth_popup")
+def auth_popup():
+    return """
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>Sign In - Archimedes</title>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+        <style>
+            body {
+                background-color: #050505;
+                color: #ececf1;
+                font-family: 'Inter', sans-serif;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                height: 100vh;
+                margin: 0;
+                border-top: 2px solid #4D6BFE;
+            }
+            h3 { margin-top: 0; margin-bottom: 24px; font-weight: 500; font-size: 18px; }
+            .auth-btn {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 260px;
+                padding: 14px;
+                margin-bottom: 12px;
+                background: rgba(255, 255, 255, 0.05);
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                border-radius: 8px;
+                color: #e0e0e0;
+                text-decoration: none;
+                font-size: 14px;
+                transition: all 0.2s ease;
+            }
+            .auth-btn:hover {
+                background: rgba(255, 255, 255, 0.1);
+                border-color: rgba(255, 255, 255, 0.2);
+            }
+        </style>
+    </head>
+    <body>
+        <h3>Sign in to Archimedes</h3>
+        <a href="/login/google" class="auth-btn">Login with Google</a>
+        <a href="/login/github" class="auth-btn">Login with GitHub</a>
+    </body>
+    </html>
+    """
+
+@app.route('/login/<name>')
+def login(name):
+    client = oauth.create_client(name)
+    if not client:
+        return f"Provider {name} not configured", 404
+    redirect_uri = url_for('auth', name=name, _external=True)
+    return client.authorize_redirect(redirect_uri)
+
+@app.route('/auth/<name>')
+def auth(name):
+    client = oauth.create_client(name)
+    try:
+        token = client.authorize_access_token()
+        user_info = {}
+        
+        if name == 'google':
+            user_info = token.get('userinfo')
+        elif name == 'github':
+            resp = client.get('user')
+            profile = resp.json()
+            email_resp = client.get('user/emails')
+            emails = email_resp.json()
+            # find primary email
+            primary = next((e for e in emails if e['primary']), emails[0])
+            user_info = {
+                'email': primary['email'],
+                'name': profile.get('name') or profile.get('login'),
+                'picture': profile.get('avatar_url')
+            }
+
+        session['user'] = user_info
+        return "<script>window.close();</script>"
+        
+    except Exception as e:
+        traceback.print_exc()
+        return f"Auth failed: {str(e)}", 400
+
+@app.route('/logout')
+def logout():
+    session.pop('user', None)
+    return redirect('/')
+
+# --- HISTORY ENDPOINTS ---
+
+@app.route("/api/history", methods=["GET"])
+def get_history():
+    user_id = get_user_identifier()
+    if not user_id:
+        return jsonify([]) 
+
+    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
+    if not saved_dir.exists():
+        return jsonify([])
+
+    chats = []
+    for f in saved_dir.glob("*.json"):
+        try:
+            with open(f, 'r', encoding='utf-8') as json_file:
+                data = json.load(json_file)
+                chats.append({
+                    "chatId": data.get("chatId"),
+                    "title": data.get("title", "Untitled"),
+                    "updated_at": data.get("updated_at")
+                })
+        except:
+            continue
+    chats.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+    return jsonify(chats)
+
+@app.route("/api/history/<chat_id>", methods=["GET"])
+def get_single_chat(chat_id):
+    user_id = get_user_identifier()
+    if not user_id:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    safe_id = sanitize_filename(chat_id)
+    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
+    filepath = saved_dir / f"{safe_id}.json"
+
+    if not filepath.exists():
+        return jsonify({"error": "Not found"}), 404
+
+    with open(filepath, 'r', encoding='utf-8') as f:
+        return jsonify(json.load(f))
+
+@app.route("/api/save_chat", methods=["POST"])
+def save_chat():
+    try:
+        user_id = get_user_identifier()
+        if not user_id:
+            return jsonify({"error": "Unauthorized"}), 401
+
+        data = request.get_json(force=True) or {}
+        chat_id = data.get("chatId")
+        title = data.get("title", "Untitled")
+        history = data.get("history", [])
+
+        if not chat_id:
+            return jsonify({"error": "Missing chatId"}), 400
+
+        saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
+        saved_dir.mkdir(parents=True, exist_ok=True)
+
+        safe_filename = f"{sanitize_filename(chat_id)}.json"
+        filepath = saved_dir / safe_filename
+
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump({
+                "chatId": chat_id,
+                "title": title,
+                "updated_at": datetime.utcnow().isoformat(),
+                "history": history
+            }, f, ensure_ascii=False, indent=2)
+
+        return jsonify({"ok": True})
+
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+# --- NEW: DELETE ALL HISTORY ---
+@app.route("/api/delete_history", methods=["POST"])
+def delete_history():
+    """Deletes all chats for the logged-in user."""
+    try:
+        user_id = get_user_identifier()
+        if not user_id:
+            return jsonify({"error": "Unauthorized"}), 401
+            
+        saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
+        if saved_dir.exists():
+            shutil.rmtree(saved_dir) # Deletes folder and all contents
+            
+        return jsonify({"ok": True})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+# --- STREAMING ASK ENDPOINT ---
+@app.route("/api/ask", methods=["POST"])
+def ask():
+    if arch is None:
+        return jsonify({"error": "Backend not initialized."}), 500
+    
+    data = request.get_json(force=True) or {}
+    prompt = data.get("prompt")
+    raw_history = data.get("history", []) 
+    
+    if not prompt:
+        return jsonify({"error": "Missing 'prompt'"}), 400
+
+    chat_history = []
+    for msg in raw_history:
+        if msg.get('role') == 'user':
+            chat_history.append(HumanMessage(content=msg.get('content')))
+        else:
+            chat_history.append(AIMessage(content=msg.get('content')))
+
+    def generate():
+        try:
+            yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
+            draft = arch.drafter_chain.invoke({"request": prompt, "chat_history": chat_history})
+            
+            yield json.dumps({"status": "Reviewing logic and security..."}) + "\n"
+            critique = arch.critic_chain.invoke({"request": prompt, "draft": draft})
+
+            yield json.dumps({"status": "Writing final code..."}) + "\n"
+            final_text = ""
+            stream = arch.refiner_chain.stream({
+                "request": prompt, "chat_history": chat_history, "draft": draft, "critique": critique
+            })
+
+            for chunk in stream:
+                final_text += chunk
+                yield json.dumps({"chunk": chunk}) + "\n"
+
+            try:
+                yield json.dumps({"status": "Generating conversation title..."}) + "\n"
+                title = arch.title_chain.invoke({"request": prompt, "final_version": final_text})
+                yield json.dumps({"title": title}) + "\n"
+            except Exception as e:
+                traceback.print_exc()
+
+            yield json.dumps({"done": True}) + "\n"
+
+        except Exception as e:
+            traceback.print_exc()
+            yield json.dumps({"error": str(e)}) + "\n"
+
+    return Response(stream_with_context(generate()), mimetype='application/x-ndjson')
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8000))
+    app.run(host="0.0.0.0", port=port)

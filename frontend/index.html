@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Archimedes AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+  
+  <link rel="stylesheet" href="styles.css" />
+  <meta name="theme-color" content="#050505" />
+</head>
+<body>
+  <div class="ambient-glow orb-1"></div>
+  <div class="ambient-glow orb-2"></div>
+
+  <div id="app" class="app-root">
+    
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="logo.png" alt="Archimedes logo" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-name">Archimedes</div>
+        </div>
+      </div>
+
+      <nav class="controls">
+        <button id="newBtn" class="btn subtle">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          New Session
+        </button>
+
+        <div class="history-label" style="font-size: 11px; font-weight: 600; color: #8e8ea0; text-transform: uppercase; letter-spacing: 1px; margin: 15px 0 5px 4px;">Recent Chats</div>
+        <div id="historyList" class="history-list"></div>
+
+        <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.1); margin: 15px 0;">
+
+        <div id="auth-container">
+            <div id="user-profile" class="user-profile" style="display: none;">
+                <span id="display-name" class="user-name">User</span>
+                <a href="/logout" class="logout-link">Sign out</a>
+            </div>
+        </div>
+      </nav>
+      
+      <div class="sidebar-footer" style="position:relative;">
+        <button id="settingsBtn" class="btn subtle">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            Settings
+        </button>
+
+        <div id="settingsMenu" class="settings-menu">
+            <div class="settings-item" id="toggleThemeBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+                <span>Switch Theme</span>
+            </div>
+            <div class="settings-item danger" id="deleteHistoryBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                <span>Delete all activity</span>
+            </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="main-header">
+        <h1 class="title">Archimedes</h1>
+        <div class="model-badge">ARCH-1 MODEL</div>
+      </header>
+
+      <div class="top-right-auth">
+        <button id="openAuthBtn" class="btn subtle small" title="Sign in">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.9">
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+            <polyline points="10 17 15 12 10 7"></polyline>
+            <line x1="15" y1="12" x2="3" y2="12"></line>
+          </svg>
+          Sign in
+        </button>
+      </div>
+
+      <section id="chatArea" class="chat-area">
+        <div id="messages" class="messages empty">
+          <div class="empty-state">
+            <div class="logo-glow-container"><img src="logo.png" alt="" class="empty-logo" /></div>
+            <h2>How can I assist you today?</h2>
+          </div>
+        </div>
+      </section>
+
+      <div class="composer-container">
+        <form id="promptForm" class="composer" autocomplete="off" onsubmit="return false;">
+          <input id="promptInput" class="prompt-input" type="text" placeholder="Message Archimedes..." maxlength="4000" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          <button id="sendBtn" class="btn primary" type="submit" aria-label="Send">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+          </button>
+        </form>
+        <div class="disclaimer">AI can make mistakes. Verify important information.</div>
+      </div>
+    </main>
+
+    <div id="fileModal" class="file-modal">
+        <div class="file-modal-overlay" id="closeFileModalOverlay"></div>
+        <div class="file-modal-content">
+            <div class="file-modal-header">
+                <span id="fileModalTitle" class="file-modal-title">File</span>
+                <button id="closeFileModalBtn" class="file-modal-close">&times;</button>
+            </div>
+            <div class="file-modal-body">
+                <pre><code id="fileModalCode" class="hljs"></code></pre>
+            </div>
+        </div>
+    </div>
+
+    <div id="deleteModal" class="file-modal">
+        <div class="file-modal-overlay" id="closeDeleteModalOverlay"></div>
+        <div class="file-modal-content" style="width: 400px; height: auto; border: 1px solid rgba(255,100,100,0.3);">
+            <div class="file-modal-header">
+                <span class="file-modal-title">Delete Chat History?</span>
+                <button id="closeDeleteModalBtn" class="file-modal-close">&times;</button>
+            </div>
+            <div class="file-modal-body" style="padding: 20px; color: #ccc;">
+                <p>This will permanently delete all your conversations. This action cannot be undone.</p>
+                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                    <button id="cancelDeleteBtn" class="btn subtle small" style="width: auto;">Cancel</button>
+                    <button id="confirmDeleteBtn" class="btn primary small" style="background: #d32f2f; width: auto;">Delete Forever</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

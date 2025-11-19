@@ -1,0 +1,579 @@
+/* app.js — Streaming, History, Persistence, Highlighting, File Artifacts, Settings & Theme */
+
+const apiBase = ""; 
+
+// DOM Elements
+const messagesEl = document.getElementById("messages");
+const promptForm = document.getElementById("promptForm");
+const promptInput = document.getElementById("promptInput");
+const newBtn = document.getElementById("newBtn");
+const historyListEl = document.getElementById("historyList");
+const userProfileEl = document.getElementById("user-profile");
+const openAuthBtn = document.getElementById("openAuthBtn");
+const sendBtn = document.getElementById("sendBtn");
+
+// Modal Elements
+const fileModal = document.getElementById("fileModal");
+const fileModalTitle = document.getElementById("fileModalTitle");
+const fileModalCode = document.getElementById("fileModalCode");
+const closeFileModalBtn = document.getElementById("closeFileModalBtn");
+const closeFileModalOverlay = document.getElementById("closeFileModalOverlay");
+
+// Settings & Delete Elements
+const settingsBtn = document.getElementById("settingsBtn");
+const settingsMenu = document.getElementById("settingsMenu");
+const toggleThemeBtn = document.getElementById("toggleThemeBtn");
+const deleteHistoryBtn = document.getElementById("deleteHistoryBtn");
+const deleteModal = document.getElementById("deleteModal");
+const cancelDeleteBtn = document.getElementById("cancelDeleteBtn");
+const confirmDeleteBtn = document.getElementById("confirmDeleteBtn");
+const closeDeleteModalBtn = document.getElementById("closeDeleteModalBtn");
+const closeDeleteModalOverlay = document.getElementById("closeDeleteModalOverlay");
+
+// State
+let currentChatId = null;
+let chatHistory = [];
+let isLoggedIn = false; 
+let isGenerating = false;
+let abortController = null;
+
+// SVG Icons
+const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
+const ICON_STOP = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>`;
+const ICON_FILE = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>`;
+
+document.addEventListener("DOMContentLoaded", async () => {
+    loadTheme(); 
+    await checkLoginStatus();
+    currentChatId = generateUUID();
+    loadSidebar();
+});
+
+// --- 1. Theme Logic ---
+function loadTheme() {
+    const theme = localStorage.getItem("archimedes_theme");
+    if (theme === "light") {
+        document.body.classList.add("light-theme");
+    }
+}
+
+function toggleTheme() {
+    document.body.classList.toggle("light-theme");
+    localStorage.setItem("archimedes_theme", document.body.classList.contains("light-theme") ? "light" : "dark");
+}
+
+// --- 2. Settings Menu Logic ---
+if (settingsBtn) {
+    settingsBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        settingsMenu.classList.toggle("show");
+    });
+}
+document.addEventListener("click", (e) => {
+    if (settingsMenu && settingsMenu.classList.contains("show") && !settingsMenu.contains(e.target) && e.target !== settingsBtn) {
+        settingsMenu.classList.remove("show");
+    }
+});
+if (toggleThemeBtn) {
+    toggleThemeBtn.addEventListener("click", () => {
+        toggleTheme();
+    });
+}
+
+// --- 3. Delete History Logic ---
+if (deleteHistoryBtn) {
+    deleteHistoryBtn.addEventListener("click", () => {
+        settingsMenu.classList.remove("show");
+        deleteModal.classList.add("active");
+    });
+}
+function closeDeleteModal() {
+    deleteModal.classList.remove("active");
+}
+if (cancelDeleteBtn) cancelDeleteBtn.addEventListener("click", closeDeleteModal);
+if (closeDeleteModalBtn) closeDeleteModalBtn.addEventListener("click", closeDeleteModal);
+if (closeDeleteModalOverlay) closeDeleteModalOverlay.addEventListener("click", closeDeleteModal);
+
+if (confirmDeleteBtn) {
+    confirmDeleteBtn.addEventListener("click", async () => {
+        try {
+            if (isLoggedIn) await fetch('/api/delete_history', { method: 'POST' });
+            localStorage.removeItem("archimedes_chats");
+            
+            historyListEl.innerHTML = "";
+            messagesEl.innerHTML = "";
+            showEmptyState(true);
+            chatHistory = [];
+            currentChatId = generateUUID();
+            
+            closeDeleteModal();
+        } catch (e) {
+            console.error("Delete failed", e);
+            alert("Failed to delete history.");
+        }
+    });
+}
+
+// --- 4. Auth & Storage Logic ---
+
+async function checkLoginStatus() {
+    try {
+        const res = await fetch('/api/health');
+        if(res.ok) {
+            const data = await res.json();
+            if(data.user) {
+                isLoggedIn = true;
+                if(openAuthBtn) openAuthBtn.style.display = 'none';
+                if(userProfileEl) {
+                    userProfileEl.style.display = 'block';
+                    document.getElementById('display-name').textContent = data.user.name || data.user.email || "User";
+                }
+            }
+        }
+    } catch(e) {
+        console.log("Health check failed, assuming guest");
+    }
+}
+
+if (openAuthBtn) {
+    openAuthBtn.addEventListener("click", () => {
+        const width = 400, height = 500;
+        const left = (window.innerWidth - width) / 2;
+        const top = (window.innerHeight - height) / 2;
+        const popup = window.open('/auth_popup', 'ArchimedesAuth', `width=${width},height=${height},top=${top},left=${left},menubar=no,toolbar=no,status=no`);
+        const timer = setInterval(async () => {
+            if (popup.closed) {
+                clearInterval(timer);
+                await checkLoginStatus();
+                if (isLoggedIn) {
+                    window.location.reload();
+                }
+            }
+        }, 1000);
+    });
+}
+
+async function loadSidebar() {
+    historyListEl.innerHTML = "";
+    let savedChats = [];
+
+    if (isLoggedIn) {
+        try {
+            const res = await fetch('/api/history');
+            if(res.ok) savedChats = await res.json();
+        } catch(e) { console.error("Fetch history error", e); }
+    } else {
+        const raw = localStorage.getItem("archimedes_chats");
+        if(raw) savedChats = JSON.parse(raw);
+    }
+
+    savedChats.forEach(chat => {
+        const div = document.createElement("div");
+        div.className = "history-item";
+        if(chat.chatId === currentChatId) div.classList.add("active");
+        div.textContent = chat.title || "Untitled Conversation";
+        div.onclick = () => loadConversation(chat.chatId);
+        historyListEl.appendChild(div);
+    });
+}
+
+async function saveCurrentChat(newTitle = null) {
+    if(!currentChatId) return;
+
+    const chatData = {
+        chatId: currentChatId,
+        title: newTitle || "New Chat", 
+        history: chatHistory,
+        updated_at: new Date().toISOString()
+    };
+
+    if (isLoggedIn) {
+        await fetch('/api/save_chat', {
+            method: 'POST',
+            body: JSON.stringify(chatData)
+        });
+    } else {
+        let chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
+        const index = chats.findIndex(c => c.chatId === currentChatId);
+        if(index > -1) {
+            if(newTitle) chats[index].title = newTitle;
+            chats[index].history = chatHistory;
+            chats[index].updated_at = chatData.updated_at;
+        } else {
+            chats.unshift(chatData);
+        }
+        localStorage.setItem("archimedes_chats", JSON.stringify(chats));
+    }
+    loadSidebar();
+}
+
+async function loadConversation(chatId) {
+    if (isGenerating) return; 
+    if(chatId === currentChatId) return;
+
+    messagesEl.innerHTML = "";
+    currentChatId = chatId;
+    chatHistory = [];
+    
+    let data = null;
+
+    if(isLoggedIn) {
+        const res = await fetch(`/api/history/${chatId}`);
+        if(res.ok) data = await res.json();
+    } else {
+        const chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
+        data = chats.find(c => c.chatId === chatId);
+    }
+
+    if(data) {
+        chatHistory = data.history;
+        showEmptyState(false);
+        chatHistory.forEach(msg => {
+            appendMessage(msg.content, msg.role);
+        });
+    }
+    loadSidebar();
+}
+
+if(newBtn) {
+    newBtn.addEventListener("click", () => { 
+        if (isGenerating) return;
+        messagesEl.innerHTML = ""; 
+        showEmptyState(true); 
+        promptInput.value = ""; 
+        chatHistory = []; 
+        currentChatId = generateUUID(); 
+        promptInput.focus();
+        loadSidebar();
+    });
+}
+
+sendBtn.addEventListener("click", (e) => {
+    if (isGenerating) {
+        e.preventDefault();
+        e.stopPropagation();
+        stopGeneration();
+    }
+});
+
+promptForm.addEventListener("submit", onSubmit);
+
+function updateButtonState(state) {
+    if (state === 'loading') {
+        isGenerating = true;
+        sendBtn.innerHTML = ICON_STOP;
+    } else {
+        isGenerating = false;
+        sendBtn.innerHTML = ICON_SEND;
+    }
+}
+
+function stopGeneration() {
+    if (abortController) {
+        abortController.abort();
+        abortController = null;
+        updateButtonState('idle');
+    }
+}
+
+async function onSubmit(e){
+  e.preventDefault();
+  if (isGenerating) return;
+
+  const prompt = promptInput.value.trim();
+  if(!prompt) return;
+
+  updateButtonState('loading');
+  abortController = new AbortController();
+
+  appendMessage(prompt, "user");
+  chatHistory.push({ role: "user", content: prompt });
+  promptInput.value = "";
+  showEmptyState(false); 
+
+  const botMsgDiv = appendMessage("", "bot");
+  const statusSpan = document.createElement("span");
+  statusSpan.className = "thinking-status";
+  statusSpan.style.color = "#4D6BFE"; 
+  statusSpan.textContent = "Archimedes is thinking...";
+  botMsgDiv.appendChild(statusSpan);
+
+  try {
+    const historyPayload = chatHistory.slice(0, -1).slice(-8);
+
+    const response = await fetch(apiBase + "/api/ask", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ 
+          prompt: prompt,
+          history: historyPayload 
+      }),
+      signal: abortController.signal
+    });
+
+    if(!response.ok) throw new Error("Server error");
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalFullText = "";
+    let isFirstChunk = true;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop(); 
+
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const data = JSON.parse(line);
+
+          if (data.status) {
+            statusSpan.textContent = "… " + data.status;
+          } 
+          else if (data.chunk) {
+            if (isFirstChunk) {
+              botMsgDiv.innerHTML = ""; 
+              isFirstChunk = false;
+            }
+            finalFullText += data.chunk;
+            const frag = renderMessageContent(finalFullText);
+            botMsgDiv.innerHTML = ""; 
+            botMsgDiv.appendChild(frag);
+            messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+          }
+          else if (data.title) {
+              saveCurrentChat(data.title);
+          }
+          else if (data.error) {
+             botMsgDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`;
+          }
+        } catch (err) { console.error("Stream parse error", err); }
+      }
+    }
+
+    chatHistory.push({ role: "bot", content: finalFullText });
+    saveCurrentChat(null);
+
+  } catch(err){
+    if (err.name === 'AbortError') {
+        botMsgDiv.innerHTML += "<br><span style='color:#8e8ea0; font-size:12px;'>[Stopped]</span>";
+        chatHistory.push({ role: "bot", content: botMsgDiv.textContent.replace("[Stopped]", "") });
+        saveCurrentChat(null);
+    } else {
+        botMsgDiv.innerHTML = `<span style="color:#ff4d4d">Network error: ${err.message}</span>`;
+    }
+  } finally {
+      updateButtonState('idle');
+      abortController = null;
+  }
+}
+
+// --- Utils ---
+
+function generateUUID() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+        var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+        return v.toString(16);
+    });
+}
+
+function showEmptyState(show = true){
+  if(show){
+    messagesEl.classList.add("empty");
+    messagesEl.innerHTML = `
+      <div class="empty-state">
+        <div class="logo-glow-container"><img src="logo.png" alt="" class="empty-logo" /></div>
+        <h2>How can I assist you today?</h2>
+      </div>`;
+  } else {
+    messagesEl.classList.remove("empty");
+  }
+}
+
+// --- UPDATED: Text Formatting Helper ---
+function formatText(text) {
+    // Safe basic formatting (Bold, Italic, Newlines)
+    let formatted = text
+        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>') // Bold
+        .replace(/\*(.*?)\*/g, '<i>$1</i>')     // Italic
+        .replace(/\n/g, '<br>');                 // Newlines
+    return formatted;
+}
+
+// --- Render Logic ---
+function renderMessageContent(text) {
+  const frag = document.createDocumentFragment();
+  const completeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
+  
+  let lastIndex = 0;
+  let match;
+
+  while ((match = completeBlockRegex.exec(text)) !== null) {
+    const before = text.slice(lastIndex, match.index);
+    if (before) {
+        const div = document.createElement("div");
+        div.innerHTML = formatText(before); // Apply formatting
+        frag.appendChild(div);
+    }
+
+    const infoString = match[1] ? match[1].trim() : '';
+    const codeText = match[2].replace(/\n$/, ""); 
+
+    if (infoString.includes('.') || infoString.toLowerCase() === 'instructions.txt') {
+        frag.appendChild(createFileArtifactElement(infoString, codeText));
+    } else {
+        frag.appendChild(createCodeBlockElement(infoString, codeText));
+    }
+    
+    lastIndex = completeBlockRegex.lastIndex;
+  }
+
+  const remainder = text.slice(lastIndex);
+  if (remainder) {
+      const openBlockMatch = remainder.match(/```([^\n]*)\n?([\s\S]*)/);
+      if (openBlockMatch) {
+          const beforeOpen = remainder.slice(0, openBlockMatch.index);
+          if (beforeOpen) {
+            const div = document.createElement("div");
+            div.innerHTML = formatText(beforeOpen); // Apply formatting
+            frag.appendChild(div);
+          }
+
+          const infoString = openBlockMatch[1] ? openBlockMatch[1].trim() : '';
+          const codeText = openBlockMatch[2]; 
+          
+          if (infoString.includes('.') || infoString.toLowerCase() === 'instructions.txt') {
+              frag.appendChild(createFileArtifactElement(infoString, codeText));
+          } else {
+              frag.appendChild(createCodeBlockElement(infoString, codeText));
+          }
+      } else {
+          const div = document.createElement("div");
+          div.innerHTML = formatText(remainder); // Apply formatting
+          frag.appendChild(div);
+      }
+  }
+  return frag;
+}
+
+function createFileArtifactElement(filename, content) {
+    const container = document.createElement("div");
+    container.className = "file-artifact";
+    
+    const info = document.createElement("div");
+    info.className = "file-info";
+    
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "file-icon";
+    iconSpan.innerHTML = ICON_FILE;
+    
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = filename || "Untitled File";
+    
+    info.appendChild(iconSpan);
+    info.appendChild(nameSpan);
+    
+    const btn = document.createElement("button");
+    btn.className = "btn-file-open";
+    btn.textContent = "Open";
+    btn.onclick = () => openFileModal(filename, content);
+    
+    container.appendChild(info);
+    container.appendChild(btn);
+    
+    return container;
+}
+
+function createCodeBlockElement(language, codeText) {
+    const codeWrap = document.createElement("div");
+    codeWrap.className = "code-block";
+
+    const pre = document.createElement("pre");
+    const codeEl = document.createElement("code");
+    
+    if (language) {
+        const cleanLang = language.split(' ')[0];
+        codeEl.className = `language-${cleanLang}`;
+    } else {
+        codeEl.className = 'hljs'; 
+    }
+    
+    codeEl.textContent = codeText;
+    pre.appendChild(codeEl);
+    codeWrap.appendChild(pre);
+
+    if (window.hljs) {
+        window.hljs.highlightElement(codeEl);
+    }
+    
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "code-copy-btn";
+    copyBtn.title = "Copy";
+    copyBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+
+    copyBtn.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(codeText);
+            copyBtn.style.borderColor = "#4D6BFE";
+            copyBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4D6BFE" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+            setTimeout(() => { 
+                copyBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+                copyBtn.style.borderColor = ""; 
+            }, 2000);
+        } catch (err) {}
+    });
+
+    codeWrap.appendChild(copyBtn);
+    return codeWrap;
+}
+
+function appendMessage(text, role = "bot"){
+  if(messagesEl.classList.contains("empty")){
+    messagesEl.innerHTML = "";
+    messagesEl.classList.remove("empty");
+  }
+  const div = document.createElement("div");
+  div.className = `message ${role === "user" ? "user" : "bot"}`;
+  if(!text) { messagesEl.appendChild(div); return div; }
+  div.appendChild(renderMessageContent(text));
+  messagesEl.appendChild(div);
+  messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+  return div;
+}
+
+// --- Modal Logic ---
+function openFileModal(filename, content) {
+    fileModalTitle.textContent = filename || "File Viewer";
+    fileModalCode.textContent = content;
+    
+    fileModalCode.className = 'hljs'; 
+    
+    if (filename && filename.includes('.')) {
+        const ext = filename.split('.').pop();
+        const langMap = { 'py': 'python', 'js': 'javascript', 'ts': 'typescript', 'html': 'xml', 'css': 'css', 'txt': 'plaintext' };
+        const lang = langMap[ext] || ext;
+        fileModalCode.classList.add(`language-${lang}`);
+    }
+
+    if (window.hljs) {
+        window.hljs.highlightElement(fileModalCode);
+    }
+    
+    fileModal.classList.add("active");
+}
+
+if (closeFileModalBtn) {
+    closeFileModalBtn.addEventListener("click", () => {
+        fileModal.classList.remove("active");
+    });
+}
+if (closeFileModalOverlay) {
+    closeFileModalOverlay.addEventListener("click", () => {
+        fileModal.classList.remove("active");
+    });
+}
