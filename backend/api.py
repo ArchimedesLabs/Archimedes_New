@@ -4,21 +4,31 @@ import json
 import traceback
 import pathlib
 import re
-import shutil # Added for directory cleaning
+import shutil 
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, AIMessage
 from datetime import datetime
+# [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Load environment variables
 load_dotenv()
 
-app = Flask(__name__, static_folder='../frontend', static_url_path='')
+# Initialize Flask
+# We set static_folder='.' assuming index.html is in the same folder as api.py
+app = Flask(__name__, static_folder='.', static_url_path='')
+
+# [CRITICAL FOR RENDER] Apply ProxyFix
+# This tells Flask to trust the "X-Forwarded-Proto" header from Render.
+# Without this, url_for() generates 'http' links, breaking OAuth.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
+
 app.secret_key = os.getenv('FLASK_SECRET_KEY', 'dev_secret_key_change_this')
 
-CORS(app, origins=["http://localhost:3000", "http://localhost:8000"], supports_credentials=True)
+CORS(app, origins=["http://localhost:3000", "http://localhost:8000", "https://*.onrender.com"], supports_credentials=True)
 
 # --- Archimedes Logic ---
 try:
@@ -26,7 +36,7 @@ try:
 except Exception as e:
     arch = None
     print("Error importing Archimedes module:", e)
-    traceback.print_exc()
+    # We don't print traceback here to keep logs clean unless needed
 
 # --- OAuth Configuration ---
 oauth = OAuth(app)
@@ -132,6 +142,7 @@ def login(name):
     client = oauth.create_client(name)
     if not client:
         return f"Provider {name} not configured", 404
+    # _external=True + ProxyFix ensures this becomes 'https://...'
     redirect_uri = url_for('auth', name=name, _external=True)
     return client.authorize_redirect(redirect_uri)
 
@@ -177,6 +188,7 @@ def get_history():
     if not user_id:
         return jsonify([]) 
 
+    # Note: On Render Free Tier, this directory is deleted on every redeploy/restart
     saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
     if not saved_dir.exists():
         return jsonify([])
@@ -247,7 +259,6 @@ def save_chat():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
-# --- NEW: DELETE ALL HISTORY ---
 @app.route("/api/delete_history", methods=["POST"])
 def delete_history():
     """Deletes all chats for the logged-in user."""
@@ -258,7 +269,7 @@ def delete_history():
             
         saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
         if saved_dir.exists():
-            shutil.rmtree(saved_dir) # Deletes folder and all contents
+            shutil.rmtree(saved_dir) 
             
         return jsonify({"ok": True})
     except Exception as e:
@@ -318,7 +329,8 @@ def ask():
 
     return Response(stream_with_context(generate()), mimetype='application/x-ndjson')
 
-
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 8000))
-    app.run(host="0.0.0.0", port=port)
+    # Render provides the PORT environment variable
+    port = int(os.environ.get("PORT", 10000))
+    # Disable debug mode for production safety
+    app.run(host="0.0.0.0", port=port, debug=False)

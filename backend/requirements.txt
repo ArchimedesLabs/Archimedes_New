@@ -1,10 +1,11 @@
 flask
 flask-cors
-gunicorn
+authlib
 python-dotenv
 langchain-core
 langchain-google-genai
 langchain-huggingface
 huggingface-hub
-authlib
+gunicorn
 requests
+werkzeug
