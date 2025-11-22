@@ -17,9 +17,16 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Load environment variables
 load_dotenv()
 
+# --- FOLDER CONFIGURATION ---
+# Determine the absolute path to the 'frontend' folder relative to this file.
+# 1. Get current directory (backend/)
+current_dir = os.path.dirname(os.path.abspath(__file__))
+# 2. Go up one level to the root, then down into frontend/
+frontend_dir = os.path.join(os.path.dirname(current_dir), 'frontend')
+
 # Initialize Flask
-# We set static_folder='.' assuming index.html is in the same folder as api.py
-app = Flask(__name__, static_folder='.', static_url_path='')
+# We set static_folder to the calculated frontend_dir
+app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
 
 # [CRITICAL FOR RENDER] Apply ProxyFix
 # This tells Flask to trust the "X-Forwarded-Proto" header from Render.
@@ -75,6 +82,7 @@ def sanitize_filename(name: str):
 
 @app.route("/")
 def index():
+    # This will now look for index.html inside the 'frontend' folder
     return app.send_static_file('index.html')
 
 @app.route("/api/health", methods=["GET"])
