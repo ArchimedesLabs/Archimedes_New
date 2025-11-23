@@ -95,8 +95,44 @@
       </section>
 
       <div class="composer-container">
+        <div id="modelMenu" class="model-menu">
+            <div class="model-menu-header">Choose your model</div>
+            
+            <div class="model-option" id="option-speed" onclick="selectModel('speed')">
+                <div class="model-icon speed-icon">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                </div>
+                <div class="model-details">
+                    <div class="model-name">Fast <span class="new-badge">New</span></div>
+                    <div class="model-desc">Answers quickly</div>
+                </div>
+                <div class="check-icon">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                </div>
+            </div>
+
+            <div class="model-option selected" id="option-efficient" onclick="selectModel('efficient')">
+                <div class="model-icon thinking-icon">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+                </div>
+                <div class="model-details">
+                    <div class="model-name">Efficient <span class="new-badge">New</span></div>
+                    <div class="model-desc">Thinks through complex topics</div>
+                </div>
+                <div class="check-icon">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                </div>
+            </div>
+        </div>
+
         <form id="promptForm" class="composer" autocomplete="off" onsubmit="return false;">
-          <input id="promptInput" class="prompt-input" type="text" placeholder="Message Archimedes..." maxlength="4000" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          <input id="promptInput" class="prompt-input" type="text" placeholder="Ask Archimedes" maxlength="4000" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          
+          <button id="modelSelectorBtn" class="model-selector-btn" type="button" onclick="toggleModelMenu()">
+             <span id="modelBtnText">Efficient</span>
+             <svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+
           <button id="sendBtn" class="btn primary" type="submit" aria-label="Send">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="22" y1="2" x2="11" y2="13"></line>

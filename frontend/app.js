@@ -12,6 +12,11 @@ const userProfileEl = document.getElementById("user-profile");
 const openAuthBtn = document.getElementById("openAuthBtn");
 const sendBtn = document.getElementById("sendBtn");
 
+// Model Menu Elements
+const modelMenu = document.getElementById("modelMenu");
+const modelSelectorBtn = document.getElementById("modelSelectorBtn");
+const modelBtnText = document.getElementById("modelBtnText");
+
 // Modal Elements
 const fileModal = document.getElementById("fileModal");
 const fileModalTitle = document.getElementById("fileModalTitle");
@@ -36,6 +41,7 @@ let chatHistory = [];
 let isLoggedIn = false; 
 let isGenerating = false;
 let abortController = null;
+let currentMode = 'efficient'; // Default mode
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
@@ -47,6 +53,45 @@ document.addEventListener("DOMContentLoaded", async () => {
     await checkLoginStatus();
     currentChatId = generateUUID();
     loadSidebar();
+});
+
+// --- 0. Model Menu Logic (UPDATED) ---
+function toggleModelMenu() {
+    modelMenu.classList.toggle("show");
+}
+
+function selectModel(mode) {
+    if (isGenerating) return; 
+    currentMode = mode;
+    
+    // Update Menu Selection UI
+    document.querySelectorAll('.model-option').forEach(el => el.classList.remove('selected'));
+    
+    if (mode === 'speed') {
+        document.getElementById('option-speed').classList.add('selected');
+        modelBtnText.textContent = "Fast";
+    } else {
+        document.getElementById('option-efficient').classList.add('selected');
+        // CHANGED TEXT HERE
+        modelBtnText.textContent = "Efficient";
+    }
+    
+    // Close menu
+    modelMenu.classList.remove("show");
+}
+window.toggleModelMenu = toggleModelMenu;
+window.selectModel = selectModel;
+
+// Close menus when clicking outside
+document.addEventListener("click", (e) => {
+    // Close Settings Menu
+    if (settingsMenu && settingsMenu.classList.contains("show") && !settingsMenu.contains(e.target) && e.target !== settingsBtn) {
+        settingsMenu.classList.remove("show");
+    }
+    // Close Model Menu
+    if (modelMenu && modelMenu.classList.contains("show") && !modelMenu.contains(e.target) && !modelSelectorBtn.contains(e.target)) {
+        modelMenu.classList.remove("show");
+    }
 });
 
 // --- 1. Theme Logic ---
@@ -69,11 +114,6 @@ if (settingsBtn) {
         settingsMenu.classList.toggle("show");
     });
 }
-document.addEventListener("click", (e) => {
-    if (settingsMenu && settingsMenu.classList.contains("show") && !settingsMenu.contains(e.target) && e.target !== settingsBtn) {
-        settingsMenu.classList.remove("show");
-    }
-});
 if (toggleThemeBtn) {
     toggleThemeBtn.addEventListener("click", () => {
         toggleTheme();
@@ -295,7 +335,7 @@ async function onSubmit(e){
   const statusSpan = document.createElement("span");
   statusSpan.className = "thinking-status";
   statusSpan.style.color = "#4D6BFE"; 
-  statusSpan.textContent = "Archimedes is thinking...";
+  statusSpan.textContent = currentMode === 'speed' ? "Archimedes is working..." : "Archimedes is thinking...";
   botMsgDiv.appendChild(statusSpan);
 
   try {
@@ -306,7 +346,8 @@ async function onSubmit(e){
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ 
           prompt: prompt,
-          history: historyPayload 
+          history: historyPayload,
+          mode: currentMode // Send 'speed' or 'efficient'
       }),
       signal: abortController.signal
     });
@@ -395,17 +436,15 @@ function showEmptyState(show = true){
   }
 }
 
-// --- UPDATED: Text Formatting Helper ---
 function formatText(text) {
-    // Safe basic formatting (Bold, Italic, Newlines)
+    // Safe basic formatting
     let formatted = text
-        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>') // Bold
-        .replace(/\*(.*?)\*/g, '<i>$1</i>')     // Italic
-        .replace(/\n/g, '<br>');                 // Newlines
+        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>') 
+        .replace(/\*(.*?)\*/g, '<i>$1</i>')     
+        .replace(/\n/g, '<br>');                 
     return formatted;
 }
 
-// --- Render Logic ---
 function renderMessageContent(text) {
   const frag = document.createDocumentFragment();
   const completeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
@@ -417,7 +456,7 @@ function renderMessageContent(text) {
     const before = text.slice(lastIndex, match.index);
     if (before) {
         const div = document.createElement("div");
-        div.innerHTML = formatText(before); // Apply formatting
+        div.innerHTML = formatText(before);
         frag.appendChild(div);
     }
 
@@ -440,7 +479,7 @@ function renderMessageContent(text) {
           const beforeOpen = remainder.slice(0, openBlockMatch.index);
           if (beforeOpen) {
             const div = document.createElement("div");
-            div.innerHTML = formatText(beforeOpen); // Apply formatting
+            div.innerHTML = formatText(beforeOpen); 
             frag.appendChild(div);
           }
 
@@ -454,7 +493,7 @@ function renderMessageContent(text) {
           }
       } else {
           const div = document.createElement("div");
-          div.innerHTML = formatText(remainder); // Apply formatting
+          div.innerHTML = formatText(remainder); 
           frag.appendChild(div);
       }
   }
