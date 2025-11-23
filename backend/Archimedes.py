@@ -1,10 +1,10 @@
-# Archimedes.py  (UPDATED: Now includes 'explainer_chain' and 'title_chain')
+# Archimedes.py
 import os
 import traceback
 from dotenv import load_dotenv
 
 # --- Cloud API Libraries -------------------------------------------------
-from langchain_google_genai import ChatGoogleGenerativeAI
+# Removed Google import
 from langchain_huggingface import ChatHuggingFace
 from langchain_huggingface import HuggingFaceEndpoint
 from langchain_core.prompts import ChatPromptTemplate
@@ -14,9 +14,7 @@ from langchain_core.output_parsers import StrOutputParser
 load_dotenv()
 
 # --- 1. Check for API Keys ---------------------------------------------
-if "GOOGLE_API_KEY" not in os.environ:
-    print("Error: GOOGLE_API_KEY not found in .env file.")
-    exit()
+# Removed GOOGLE_API_KEY check as it is no longer used for logic
 
 if "HF_TOKEN" not in os.environ:
     print("Error: HF_TOKEN (Hugging Face token) not found in .env file.")
@@ -25,7 +23,7 @@ if "HF_TOKEN" not in os.environ:
 os.environ["HUGGINGFACEHUB_API_TOKEN"] = os.getenv("HF_TOKEN")
 
 print("--- [Cloud API] Specialist Coder Team ---")
-print("Using Google Gemini and Hugging Face Inference APIs (serverless).")
+print("Using Hugging Face Inference APIs (serverless) for all roles.")
 print("This will NOT use your local RAM.\n")
 
 # --- 2. Initialize Your "Team" of Cloud Models -------------------------
@@ -46,11 +44,16 @@ try:
     }
     drafter_llm = hf_chat(drafter_endpoint_kwargs)
 
-    # === CRITIC: Google Gemini 2.5 Flash ===
-    critic_llm = ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
-        temperature=0.4,
-    )
+    # === CRITIC: Llama 3.1 8B Instruct (Replaces Gemini) ===
+    critic_endpoint_kwargs = {
+        "repo_id": "meta-llama/Llama-3.1-8B-Instruct",
+        "task": "text-generation",
+        "temperature": 0.4,
+        "max_new_tokens": 4096,
+        "top_p": 0.9,
+        "do_sample": True,
+    }
+    critic_llm = hf_chat(critic_endpoint_kwargs)
 
     # === REFINER: Qwen2.5-Coder-32B-Instruct ===
     refiner_endpoint_kwargs = {
@@ -65,15 +68,14 @@ try:
     refiner_llm = hf_chat(refiner_endpoint_kwargs)
 
     print("All models initialized successfully!")
-    print("Drafter: Qwen2.5-Coder-32B | Critic: Gemini 2.5 Flash | Refiner: Qwen2.5-Coder-32B")
+    print("Drafter: Qwen2.5-Coder | Critic: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
 
 except Exception as e:
     print(f"Error initializing Cloud AI models: {e}")
     print("\nPossible fixes:")
     print("  • Verify HF_TOKEN in .env (get from https://huggingface.co/settings/tokens).")
-    print("  • No license needed for Qwen2.5-Coder.")
+    print("  • You may need to accept the license agreement for Llama 3.1 on Hugging Face website.")
     print("  • Update packages: pip install -U langchain-huggingface huggingface-hub")
-    print("  • If timeout: Try a shorter prompt or HF Pro for more quota.")
     traceback.print_exc()
     exit()
 
@@ -110,7 +112,7 @@ refiner_prompt = ChatPromptTemplate.from_messages([
 
 # --- [NEW] PROMPT TEMPLATE FOR EXPLAINER ---
 explainer_prompt_template = """
-You are a helpful AI assistant (Gemini 2.5 Flash). Your job is to explain a 
+You are a helpful AI assistant (Llama 3.1). Your job is to explain a 
 piece of code that was just generated for a user.
 
 The user's original request was: {request}
@@ -148,13 +150,14 @@ title_prompt = ChatPromptTemplate.from_template(title_prompt_template)
 
 # --- 4. Chains -----------------------------------------------------------
 drafter_chain = drafter_prompt | drafter_llm | StrOutputParser()
+# Critic chain now uses Llama (critic_llm)
 critic_chain  = critic_prompt  | critic_llm  | StrOutputParser()
 refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
 
-# --- [NEW] EXPLAINER CHAIN ---
+# Explainer chain now uses Llama (critic_llm)
 explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
 
-# --- [NEW] TITLE CHAIN (uses Gemini critic_llm to produce short title) ---
+# Title chain now uses Llama (critic_llm)
 title_chain = title_prompt | critic_llm | StrOutputParser()
 
 # --- 5. Main Loop --------------------------------------------------------
@@ -162,7 +165,7 @@ def main():
     print("\n" + "="*60)
     print("   ARCHIMEDES AI - SPECIALIST CODER TEAM")
     print("="*60)
-    print("Drafter: Qwen 2.5 Coder | Critic: Gemini 2.5 Flash | Refiner: Qwen 2.5 Coder")
+    print("Drafter: Qwen 2.5 Coder | Critic: Llama 3.1 8B | Refiner: Qwen 2.5 Coder")
     print("Type 'exit' to quit.\n")
 
     while True:
@@ -184,7 +187,7 @@ def main():
 
             # ---- CRITIQUE ----
             print("\n" + "="*30 + " STEP 2: CRITIQUING " + "="*30)
-            print("[Team]: Calling Critic (Gemini 2.5 Flash)…")
+            print("[Team]: Calling Critic (Llama 3.1 8B)…")
             critique = critic_chain.invoke({"request": original_request, "draft": draft})
             print("\n--- CRITIQUE ---")
             print(critique)
@@ -200,7 +203,7 @@ def main():
             print("\n" + "==="*15 + " FINAL POLISHED VERSION " + "==="*15)
             print(final_version)
 
-            # --- Generate Short Title using Gemini (title_chain) ---
+            # --- Generate Short Title using Llama (title_chain) ---
             try:
                 title = title_chain.invoke({"request": original_request, "final_version": final_version})
                 print("\n--- GENERATED TITLE ---")
