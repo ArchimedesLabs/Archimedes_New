@@ -1,23 +1,19 @@
-# Archimedes.py  (UPDATED: Now includes 'explainer_chain' and 'title_chain')
+# Archimedes.py  (FIXED: Critic now uses proper chat_completion for Llama-3-Instruct)
 import os
 import traceback
 from dotenv import load_dotenv
 
 # --- Cloud API Libraries -------------------------------------------------
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_huggingface import ChatHuggingFace
 from langchain_huggingface import HuggingFaceEndpoint
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from huggingface_hub import InferenceClient
 
 # --- Load Environment Variables -----------------------------------------
 load_dotenv()
 
 # --- 1. Check for API Keys ---------------------------------------------
-if "GOOGLE_API_KEY" not in os.environ:
-    print("Error: GOOGLE_API_KEY not found in .env file.")
-    exit()
-
 if "HF_TOKEN" not in os.environ:
     print("Error: HF_TOKEN (Hugging Face token) not found in .env file.")
     exit()
@@ -25,7 +21,7 @@ if "HF_TOKEN" not in os.environ:
 os.environ["HUGGINGFACEHUB_API_TOKEN"] = os.getenv("HF_TOKEN")
 
 print("--- [Cloud API] Specialist Coder Team ---")
-print("Using Google Gemini and Hugging Face Inference APIs (serverless).")
+print("Using Hugging Face Inference APIs (serverless).")
 print("This will NOT use your local RAM.\n")
 
 # --- 2. Initialize Your "Team" of Cloud Models -------------------------
@@ -46,11 +42,30 @@ try:
     }
     drafter_llm = hf_chat(drafter_endpoint_kwargs)
 
-    # === CRITIC: Google Gemini 2.5 Flash ===
-    critic_llm = ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
-        temperature=0.4,
-    )
+    # === CRITIC: Meta-Llama-3-8B-Instruct via chat_completion (FIXED) ===
+    class Llama3Critic:
+        def __init__(self):
+            self.client = InferenceClient(
+                model="meta-llama/Meta-Llama-3-8B-Instruct",
+                token=os.getenv("HF_TOKEN")
+            )
+            print("Critic initialized: meta-llama/Meta-Llama-3-8B-Instruct (chat_completion mode)")
+
+        def generate(self, prompt: str) -> str:
+            messages = [{"role": "user", "content": prompt}]
+            try:
+                response = self.client.chat_completion(
+                    messages=messages,
+                    max_tokens=1024,
+                    temperature=0.4,
+                    top_p=0.95,
+                    stream=False
+                )
+                return response.choices[0].message.content.strip()
+            except Exception as e:
+                return f"[Critic Error: {str(e)}]"
+
+    critic_llm = Llama3Critic()
 
     # === REFINER: Qwen2.5-Coder-32B-Instruct ===
     refiner_endpoint_kwargs = {
@@ -65,15 +80,14 @@ try:
     refiner_llm = hf_chat(refiner_endpoint_kwargs)
 
     print("All models initialized successfully!")
-    print("Drafter: Qwen2.5-Coder-32B | Critic: Gemini 2.5 Flash | Refiner: Qwen2.5-Coder-32B")
+    print("Drafter: Qwen2.5-Coder-32B | Critic: Meta-Llama-3-8B-Instruct (chat) | Refiner: Qwen2.5-Coder-32B")
 
 except Exception as e:
     print(f"Error initializing Cloud AI models: {e}")
     print("\nPossible fixes:")
     print("  • Verify HF_TOKEN in .env (get from https://huggingface.co/settings/tokens).")
-    print("  • No license needed for Qwen2.5-Coder.")
-    print("  • Update packages: pip install -U langchain-huggingface huggingface-hub")
-    print("  • If timeout: Try a shorter prompt or HF Pro for more quota.")
+    print("  • Ensure you have accepted the Meta Llama 3 license on Hugging Face.")
+    print("  • Update packages: pip install -U huggingface-hub langchain-huggingface langchain")
     traceback.print_exc()
     exit()
 
@@ -104,13 +118,13 @@ refiner_prompt = ChatPromptTemplate.from_messages([
      "You are a senior developer. Your job is to create a final, polished version of the DRAFT. "
      "You must address all the points in the CRITIQUE and ensure the final version perfectly fulfills "
      "the ORIGINAL REQUEST. Output only the final, complete code."),
+
     ("human",
      "ORIGINAL REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
 ])
 
-# --- [NEW] PROMPT TEMPLATE FOR EXPLAINER ---
 explainer_prompt_template = """
-You are a helpful AI assistant (Gemini 2.5 Flash). Your job is to explain a 
+You are a helpful AI assistant. Your job is to explain a 
 piece of code that was just generated for a user.
 
 The user's original request was: {request}
@@ -131,7 +145,6 @@ YOUR HELPFUL EXPLANATION:
 """
 explainer_prompt = ChatPromptTemplate.from_template(explainer_prompt_template)
 
-# --- [NEW] PROMPT TEMPLATE FOR TITLE ---
 title_prompt_template = """
 You are an assistant whose job is to create a short descriptive chat title for a conversation.
 Given the user's original request and the final generated response, produce a concise
@@ -148,21 +161,28 @@ title_prompt = ChatPromptTemplate.from_template(title_prompt_template)
 
 # --- 4. Chains -----------------------------------------------------------
 drafter_chain = drafter_prompt | drafter_llm | StrOutputParser()
-critic_chain  = critic_prompt  | critic_llm  | StrOutputParser()
 refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
 
-# --- [NEW] EXPLAINER CHAIN ---
-explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
+# Updated critic invoke using the fixed Llama3Critic class
+def critic_chain_invoke(inputs: dict) -> str:
+    prompt_str = critic_prompt.format(request=inputs["request"], draft=inputs["draft"])
+    return critic_llm.generate(prompt_str)
 
-# --- [NEW] TITLE CHAIN (uses Gemini critic_llm to produce short title) ---
-title_chain = title_prompt | critic_llm | StrOutputParser()
+# Reuse critic for explainer and title (works fine)
+def explainer_chain_invoke(inputs: dict) -> str:
+    prompt_str = explainer_prompt.format(request=inputs["request"], final_version=inputs["final_version"])
+    return critic_llm.generate(prompt_str)
+
+def title_chain_invoke(inputs: dict) -> str:
+    prompt_str = title_prompt.format(request=inputs["request"], final_version=inputs["final_version"])
+    return critic_llm.generate(prompt_str)
 
 # --- 5. Main Loop --------------------------------------------------------
 def main():
     print("\n" + "="*60)
     print("   ARCHIMEDES AI - SPECIALIST CODER TEAM")
     print("="*60)
-    print("Drafter: Qwen 2.5 Coder | Critic: Gemini 2.5 Flash | Refiner: Qwen 2.5 Coder")
+    print("Drafter: Qwen2.5-Coder | Critic: Meta-Llama-3.1 (8B Instruct) | Refiner: Qwen2.5-Coder")
     print("Type 'exit' to quit.\n")
 
     while True:
@@ -184,8 +204,8 @@ def main():
 
             # ---- CRITIQUE ----
             print("\n" + "="*30 + " STEP 2: CRITIQUING " + "="*30)
-            print("[Team]: Calling Critic (Gemini 2.5 Flash)…")
-            critique = critic_chain.invoke({"request": original_request, "draft": draft})
+            print("[Team]: Calling Critic (Meta-Llama-3.1 via chat_completion)…")
+            critique = critic_chain_invoke({"request": original_request, "draft": draft})
             print("\n--- CRITIQUE ---")
             print(critique)
 
@@ -200,11 +220,11 @@ def main():
             print("\n" + "==="*15 + " FINAL POLISHED VERSION " + "==="*15)
             print(final_version)
 
-            # --- Generate Short Title using Gemini (title_chain) ---
+            # --- Generate Short Title ---
             try:
-                title = title_chain.invoke({"request": original_request, "final_version": final_version})
+                title = title_chain_invoke({"request": original_request, "final_version": final_version})
                 print("\n--- GENERATED TITLE ---")
-                print(title)
+                print(title.strip())
             except Exception as e:
                 print("Title generation failed:", e)
                 title = "Untitled Conversation"
@@ -218,7 +238,7 @@ def main():
             print("\n--- AN ERROR OCCURRED ---")
             print(f"Error Type: {type(e).__name__}")
             print(f"Error Details: {e}")
-            print("Try a shorter prompt, check quota, or update packages.")
+            print("Try a shorter prompt or check your HF quota.")
             traceback.print_exc()
 
 if __name__ == "__main__":
