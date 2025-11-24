@@ -36,7 +36,6 @@
           New Session
         </button>
 
-        <!-- New Design AI Button (Locked by Default) -->
         <button id="designAiBtn" class="btn subtle locked" title="Requires Archimedes Plus">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8z"></path>
@@ -192,7 +191,6 @@
         </div>
     </div>
 
-    <!-- NEW UPGRADE MODAL -->
     <div id="upgradeModal" class="file-modal">
         <div class="file-modal-overlay" id="closeUpgradeModalOverlay"></div>
         <div class="file-modal-content" style="width: 450px; height: auto; border: 1px solid rgba(77, 107, 254, 0.3);">
@@ -215,6 +213,30 @@
                     <button id="modalSignInBtn" class="btn primary" style="width: 100%; justify-content: center; border-radius: 8px;">Sign In to Continue</button>
                     <button id="modalUpgradeBtn" class="btn primary" style="width: 100%; justify-content: center; border-radius: 8px; background: linear-gradient(135deg, #4D6BFE, #6e85ff); display: none;">Upgrade to Plus</button>
                 </div>
+            </div>
+        </div>
+    </div>
+    
+    <div id="claimModal" class="file-modal">
+        <div class="file-modal-overlay"></div>
+        <div class="file-modal-content premium-modal-content">
+            <div class="file-modal-header" style="border-bottom: 0;">
+                <span class="file-modal-title" style="color: #FFD700;">Welcome Gift</span>
+            </div>
+            <div class="file-modal-body" style="padding: 0 40px 40px 40px; text-align: center; display: flex; flex-direction: column; align-items: center;">
+                <div class="premium-glow"></div>
+                <div class="upgrade-icon-container" style="border-color: #FFD700; background: rgba(255, 215, 0, 0.1); width: 100px; height: 100px;">
+                    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#FFD700" stroke-width="1.5">
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
+                    </svg>
+                </div>
+                <h2 style="font-size: 28px; font-weight: 700; margin: 20px 0 10px 0; background: linear-gradient(135deg, #FFD700, #FDB931); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Archimedes Plus</h2>
+                <p style="margin: 0 0 30px 0; color: #ececf1; font-size: 16px; line-height: 1.6;">
+                    As a new member, you've been selected for a free 1-year upgrade. Enjoy unlimited AI design and advanced features on us.
+                </p>
+                <button id="claimBtn" class="btn primary" style="width: 100%; height: 50px; font-size: 16px; font-weight: 600; border-radius: 12px; background: linear-gradient(135deg, #FFD700, #E6AC00); color: #000; justify-content: center;">
+                    Claim 1 Year Free
+                </button>
             </div>
         </div>
     </div>

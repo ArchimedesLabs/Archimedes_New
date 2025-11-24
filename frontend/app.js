@@ -33,6 +33,10 @@ const modalSignInBtn = document.getElementById("modalSignInBtn");
 const modalUpgradeBtn = document.getElementById("modalUpgradeBtn");
 const upgradeModalText = document.getElementById("upgradeModalText");
 
+// CLAIM MODAL ELEMENTS (NEW)
+const claimModal = document.getElementById("claimModal");
+const claimBtn = document.getElementById("claimBtn");
+
 // Settings & Delete Elements
 const settingsBtn = document.getElementById("settingsBtn");
 const settingsMenu = document.getElementById("settingsMenu");
@@ -200,9 +204,13 @@ async function checkLoginStatus() {
                 }
                 
                 // Logic to unlock "Design an AI" button if user is "plus"
-                // Assuming data.user might eventually return a plan or role
-                if (data.user.plan === 'plus' || data.user.isArchimedesPlus) {
+                if (data.is_plus || data.user.isArchimedesPlus) {
                     unlockDesignButton();
+                }
+
+                // Check for Claim Popup
+                if (data.needs_claim) {
+                    showClaimModal();
                 }
             }
         }
@@ -218,6 +226,44 @@ function unlockDesignButton() {
         designAiBtn.title = "Design a new AI model";
     }
 }
+
+// === CLAIM LOGIC ===
+function showClaimModal() {
+    if (claimModal) {
+        // slight delay for effect
+        setTimeout(() => {
+            claimModal.classList.add("active");
+        }, 1000);
+    }
+}
+
+if (claimBtn) {
+    claimBtn.addEventListener("click", async () => {
+        try {
+            claimBtn.textContent = "Activating...";
+            claimBtn.disabled = true;
+            
+            const res = await fetch('/api/claim_plus', { method: 'POST' });
+            const data = await res.json();
+            
+            if (data.success) {
+                claimModal.classList.remove("active");
+                unlockDesignButton();
+                alert("Archimedes Plus Activated! Your membership is valid until " + data.expiry.split('T')[0]);
+            } else {
+                alert("Could not activate membership. Please try again.");
+                claimBtn.disabled = false;
+                claimBtn.textContent = "Claim 1 Year Free";
+            }
+        } catch (e) {
+            console.error(e);
+            alert("Error connecting to server.");
+            claimBtn.disabled = false;
+            claimBtn.textContent = "Claim 1 Year Free";
+        }
+    });
+}
+
 
 if (designAiBtn) {
     designAiBtn.addEventListener("click", () => {

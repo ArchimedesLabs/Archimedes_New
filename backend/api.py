@@ -10,7 +10,7 @@ from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, AIMessage
-from datetime import datetime
+from datetime import datetime, timedelta # <--- Added timedelta here
 # [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -72,6 +72,35 @@ def sanitize_filename(name: str):
     name = name.replace(' ', '_')
     return name[:120]
 
+# --- NEW HELPER: User Profile Management ---
+def get_user_profile(email):
+    """Loads user profile from disk to check membership status."""
+    safe_email = sanitize_filename(email)
+    user_file = pathlib.Path("./users") / f"{safe_email}.json"
+    
+    if user_file.exists():
+        try:
+            with open(user_file, 'r') as f:
+                return json.load(f)
+        except:
+            pass
+    return {}
+
+def save_user_profile(email, data):
+    """Saves user profile to disk."""
+    safe_email = sanitize_filename(email)
+    users_dir = pathlib.Path("./users")
+    users_dir.mkdir(exist_ok=True)
+    
+    user_file = users_dir / f"{safe_email}.json"
+    
+    # Load existing to merge
+    current_data = get_user_profile(email)
+    current_data.update(data)
+    
+    with open(user_file, 'w') as f:
+        json.dump(current_data, f, indent=2)
+
 @app.route("/")
 def index():
     return app.send_static_file('index.html')
@@ -80,7 +109,54 @@ def index():
 def health():
     ok = arch is not None
     user = session.get('user')
-    return jsonify({"ok": ok, "user": user})
+    
+    needs_claim = False
+    is_plus = False
+    
+    if user:
+        email = user.get('email')
+        profile = get_user_profile(email)
+        
+        # Check membership expiry
+        expiry_str = profile.get('plus_expiry')
+        if expiry_str:
+            expiry_date = datetime.fromisoformat(expiry_str)
+            if expiry_date > datetime.now():
+                is_plus = True
+                user['isArchimedesPlus'] = True # Update session
+        
+        # If logged in and NOT plus, they are eligible for the claim popup
+        if not is_plus:
+            needs_claim = True
+
+    return jsonify({
+        "ok": ok, 
+        "user": user, 
+        "needs_claim": needs_claim,
+        "is_plus": is_plus
+    })
+
+@app.route("/api/claim_plus", methods=["POST"])
+def claim_plus():
+    user = session.get('user')
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    email = user.get('email')
+    
+    # Set expiry to 1 year from now
+    expiry_date = datetime.now() + timedelta(days=365)
+    
+    save_user_profile(email, {
+        "plus_expiry": expiry_date.isoformat(),
+        "plan": "plus"
+    })
+    
+    # Update current session
+    session['user']['isArchimedesPlus'] = True
+    session.modified = True
+    
+    return jsonify({"success": True, "expiry": expiry_date.isoformat()})
 
 # --- AUTH ROUTES ---
 
@@ -112,7 +188,7 @@ def auth_popup():
                 display: flex;
                 align-items: center;
                 width: 260px;
-                padding: 14px 14px 14px 48px; /* Added left padding for icon */
+                padding: 14px 14px 14px 48px;
                 margin-bottom: 12px;
                 background: rgba(255, 255, 255, 0.05);
                 border: 1px solid rgba(255, 255, 255, 0.1);
@@ -127,7 +203,6 @@ def auth_popup():
                 background: rgba(255, 255, 255, 0.1);
                 border-color: rgba(255, 255, 255, 0.2);
             }
-            /* Icon Pseudo-element */
             .auth-btn::before {
                 content: '';
                 position: absolute;
@@ -140,11 +215,9 @@ def auth_popup():
                 background-position: center;
                 background-size: contain;
             }
-            /* Google SVG Data URI */
             .btn-google::before {
                 background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23EA4335' d='M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'/%3E%3Cpath fill='%234285F4' d='M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'/%3E%3Cpath fill='%23FBBC05' d='M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'/%3E%3Cpath fill='%2334A853' d='M24 48c6.48 0 12.01-2.19 15.61-5.91l-7.73-6c-2.15 1.45-4.92 2.3-7.88 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'/%3E%3C/svg%3E");
             }
-            /* GitHub SVG Data URI (White) */
             .btn-github::before {
                 background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z'/%3E%3C/svg%3E");
             }

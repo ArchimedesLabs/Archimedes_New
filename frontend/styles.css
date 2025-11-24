@@ -139,6 +139,30 @@ body {
     margin-bottom: 10px;
 }
 
+/* NEW PREMIUM MODAL STYLES */
+.premium-modal-content {
+    border: 1px solid rgba(255, 215, 0, 0.3) !important;
+    position: relative;
+    overflow: hidden;
+}
+
+.premium-glow {
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: radial-gradient(circle, rgba(255, 215, 0, 0.15) 0%, transparent 60%);
+    z-index: -1;
+    pointer-events: none;
+    animation: rotateGlow 10s linear infinite;
+}
+
+@keyframes rotateGlow {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
 .history-list { 
     flex: 1; 
     overflow-y: auto; 
