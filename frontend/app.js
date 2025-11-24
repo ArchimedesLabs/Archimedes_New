@@ -7,6 +7,7 @@ const messagesEl = document.getElementById("messages");
 const promptForm = document.getElementById("promptForm");
 const promptInput = document.getElementById("promptInput");
 const newBtn = document.getElementById("newBtn");
+const designAiBtn = document.getElementById("designAiBtn"); // New button
 const historyListEl = document.getElementById("historyList");
 const userProfileEl = document.getElementById("user-profile");
 const openAuthBtn = document.getElementById("openAuthBtn");
@@ -23,6 +24,14 @@ const fileModalTitle = document.getElementById("fileModalTitle");
 const fileModalCode = document.getElementById("fileModalCode");
 const closeFileModalBtn = document.getElementById("closeFileModalBtn");
 const closeFileModalOverlay = document.getElementById("closeFileModalOverlay");
+
+// NEW UPGRADE MODAL ELEMENTS
+const upgradeModal = document.getElementById("upgradeModal");
+const closeUpgradeModalBtn = document.getElementById("closeUpgradeModalBtn");
+const closeUpgradeModalOverlay = document.getElementById("closeUpgradeModalOverlay");
+const modalSignInBtn = document.getElementById("modalSignInBtn");
+const modalUpgradeBtn = document.getElementById("modalUpgradeBtn");
+const upgradeModalText = document.getElementById("upgradeModalText");
 
 // Settings & Delete Elements
 const settingsBtn = document.getElementById("settingsBtn");
@@ -155,6 +164,27 @@ if (confirmDeleteBtn) {
 }
 
 // --- 4. Auth & Storage Logic ---
+function triggerAuthPopup() {
+    const width = 400, height = 500;
+    const left = (window.innerWidth - width) / 2;
+    const top = (window.innerHeight - height) / 2;
+    const popup = window.open('/auth_popup', 'ArchimedesAuth', `width=${width},height=${height},top=${top},left=${left},menubar=no,toolbar=no,status=no`);
+    const timer = setInterval(async () => {
+        if (popup.closed) {
+            clearInterval(timer);
+            await checkLoginStatus();
+            if (isLoggedIn) {
+                window.location.reload();
+            }
+        }
+    }, 1000);
+}
+
+if (openAuthBtn) {
+    openAuthBtn.addEventListener("click", triggerAuthPopup);
+}
+
+// --- 5. Upgrade/Design Button Logic ---
 
 async function checkLoginStatus() {
     try {
@@ -168,6 +198,12 @@ async function checkLoginStatus() {
                     userProfileEl.style.display = 'block';
                     document.getElementById('display-name').textContent = data.user.name || data.user.email || "User";
                 }
+                
+                // Logic to unlock "Design an AI" button if user is "plus"
+                // Assuming data.user might eventually return a plan or role
+                if (data.user.plan === 'plus' || data.user.isArchimedesPlus) {
+                    unlockDesignButton();
+                }
             }
         }
     } catch(e) {
@@ -175,22 +211,57 @@ async function checkLoginStatus() {
     }
 }
 
-if (openAuthBtn) {
-    openAuthBtn.addEventListener("click", () => {
-        const width = 400, height = 500;
-        const left = (window.innerWidth - width) / 2;
-        const top = (window.innerHeight - height) / 2;
-        const popup = window.open('/auth_popup', 'ArchimedesAuth', `width=${width},height=${height},top=${top},left=${left},menubar=no,toolbar=no,status=no`);
-        const timer = setInterval(async () => {
-            if (popup.closed) {
-                clearInterval(timer);
-                await checkLoginStatus();
-                if (isLoggedIn) {
-                    window.location.reload();
-                }
+function unlockDesignButton() {
+    if (designAiBtn) {
+        designAiBtn.classList.remove("locked");
+        designAiBtn.classList.add("premium-unlocked");
+        designAiBtn.title = "Design a new AI model";
+    }
+}
+
+if (designAiBtn) {
+    designAiBtn.addEventListener("click", () => {
+        if (designAiBtn.classList.contains("locked")) {
+            // Check login state to customize modal
+            if (isLoggedIn) {
+                // User is logged in but not upgraded
+                upgradeModalText.textContent = "Upgrade to Archimedes Plus to unlock AI Design capabilities.";
+                modalSignInBtn.style.display = "none";
+                modalUpgradeBtn.style.display = "flex";
+            } else {
+                // User is NOT logged in
+                upgradeModalText.textContent = "Sign in to subscribe to Archimedes Plus and design your own AI models.";
+                modalSignInBtn.style.display = "flex";
+                modalUpgradeBtn.style.display = "none";
             }
-        }, 1000);
+            upgradeModal.classList.add("active");
+        } else {
+            // Unlocked action
+            alert("Feature Unlocked: Entering AI Design Mode...");
+        }
     });
+}
+
+// Modal Actions
+if (modalSignInBtn) {
+    modalSignInBtn.addEventListener("click", () => {
+        upgradeModal.classList.remove("active");
+        triggerAuthPopup();
+    });
+}
+
+if (modalUpgradeBtn) {
+    modalUpgradeBtn.addEventListener("click", () => {
+        alert("Redirecting to payment gateway... (Mock)");
+        // Logic to redirect to payment page would go here
+    });
+}
+
+if (closeUpgradeModalBtn) {
+    closeUpgradeModalBtn.addEventListener("click", () => upgradeModal.classList.remove("active"));
+}
+if (closeUpgradeModalOverlay) {
+    closeUpgradeModalOverlay.addEventListener("click", () => upgradeModal.classList.remove("active"));
 }
 
 async function loadSidebar() {
