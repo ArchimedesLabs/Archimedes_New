@@ -14,6 +14,7 @@ const historyListEl = document.getElementById("historyList");
 const userTopProfile = document.getElementById("user-top-profile");
 const userAvatar = document.getElementById("user-avatar");
 const topDisplayName = document.getElementById("top-display-name");
+const topDisplayPlan = document.getElementById("top-display-plan"); // NEW
 
 const openAuthBtn = document.getElementById("openAuthBtn");
 const sendBtn = document.getElementById("sendBtn");
@@ -231,8 +232,20 @@ async function checkLoginStatus() {
                     
                     // Set Avatar
                     if(userAvatar) {
-                        // Use provided picture or a default placeholder
                         userAvatar.src = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=random";
+                    }
+
+                    // Set Plan
+                    if (data.is_plus || data.user.isArchimedesPlus) {
+                        if(topDisplayPlan) {
+                            topDisplayPlan.textContent = "Archimedes Plus";
+                            topDisplayPlan.style.color = "#4D6BFE";
+                        }
+                    } else {
+                        if(topDisplayPlan) {
+                            topDisplayPlan.textContent = "Basic Plan";
+                            topDisplayPlan.style.color = "#8e8ea0";
+                        }
                     }
                 }
                 
@@ -286,6 +299,11 @@ if (claimBtn) {
             if (data.success) {
                 claimModal.classList.remove("active");
                 unlockDesignButton();
+                // Update text immediately
+                if(topDisplayPlan) {
+                    topDisplayPlan.textContent = "Archimedes Plus";
+                    topDisplayPlan.style.color = "#4D6BFE";
+                }
                 alert("Archimedes Plus Activated! Your membership is valid until " + data.expiry.split('T')[0]);
             } else {
                 alert("Could not activate membership. Please try again.");

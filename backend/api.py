@@ -10,7 +10,7 @@ from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, AIMessage
-from datetime import datetime, timedelta # <--- Added timedelta here
+from datetime import datetime, timedelta
 # [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -114,16 +114,21 @@ def health():
     is_plus = False
     
     if user:
+        # 1. Check session first (Fast & Persistent during session)
+        if user.get('isArchimedesPlus'):
+            is_plus = True
+        
+        # 2. Check File (Persistence across logins)
         email = user.get('email')
         profile = get_user_profile(email)
         
-        # Check membership expiry
         expiry_str = profile.get('plus_expiry')
         if expiry_str:
             expiry_date = datetime.fromisoformat(expiry_str)
             if expiry_date > datetime.now():
                 is_plus = True
-                user['isArchimedesPlus'] = True # Update session
+                user['isArchimedesPlus'] = True # Sync session with file
+                session.modified = True
         
         # If logged in and NOT plus, they are eligible for the claim popup
         if not is_plus:
@@ -152,9 +157,10 @@ def claim_plus():
         "plan": "plus"
     })
     
-    # Update current session
-    session['user']['isArchimedesPlus'] = True
-    session.modified = True
+    # Update current session immediately
+    if 'user' in session:
+        session['user']['isArchimedesPlus'] = True
+        session.modified = True
     
     return jsonify({"success": True, "expiry": expiry_date.isoformat()})
 
