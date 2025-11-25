@@ -100,6 +100,15 @@ function selectModel(mode) {
 window.toggleModelMenu = toggleModelMenu;
 window.selectModel = selectModel;
 
+// CLICK LISTENER FOR PROFILE & MENUS
+if (userTopProfile) {
+    userTopProfile.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const dropdown = userTopProfile.querySelector('.user-dropdown');
+        if (dropdown) dropdown.classList.toggle('show');
+    });
+}
+
 // Close menus when clicking outside
 document.addEventListener("click", (e) => {
     // Close Settings Menu
@@ -109,6 +118,11 @@ document.addEventListener("click", (e) => {
     // Close Model Menu
     if (modelMenu && modelMenu.classList.contains("show") && !modelMenu.contains(e.target) && !modelSelectorBtn.contains(e.target)) {
         modelMenu.classList.remove("show");
+    }
+    // Close User Profile Menu
+    const userDropdown = userTopProfile ? userTopProfile.querySelector('.user-dropdown') : null;
+    if (userDropdown && userDropdown.classList.contains("show") && !userTopProfile.contains(e.target)) {
+        userDropdown.classList.remove("show");
     }
 });
 

@@ -263,7 +263,8 @@ body {
     z-index: 2001;
 }
 
-.user-top-profile:hover .user-dropdown {
+/* CHANGED: Replaced :hover with .show class for click interaction */
+.user-dropdown.show {
     display: block;
     animation: fadeIn 0.1s ease;
 }
