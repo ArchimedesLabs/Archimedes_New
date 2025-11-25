@@ -9,7 +9,12 @@ const promptInput = document.getElementById("promptInput");
 const newBtn = document.getElementById("newBtn");
 const designAiBtn = document.getElementById("designAiBtn"); // New button
 const historyListEl = document.getElementById("historyList");
-const userProfileEl = document.getElementById("user-profile");
+
+// New Top Right Profile Elements
+const userTopProfile = document.getElementById("user-top-profile");
+const userAvatar = document.getElementById("user-avatar");
+const topDisplayName = document.getElementById("top-display-name");
+
 const openAuthBtn = document.getElementById("openAuthBtn");
 const sendBtn = document.getElementById("sendBtn");
 
@@ -197,10 +202,22 @@ async function checkLoginStatus() {
             const data = await res.json();
             if(data.user) {
                 isLoggedIn = true;
+                
+                // --- UPDATE: Hide Sign In button, Show Top Profile ---
                 if(openAuthBtn) openAuthBtn.style.display = 'none';
-                if(userProfileEl) {
-                    userProfileEl.style.display = 'block';
-                    document.getElementById('display-name').textContent = data.user.name || data.user.email || "User";
+                
+                if(userTopProfile) {
+                    userTopProfile.style.display = 'block';
+                    
+                    // Set Name
+                    const name = data.user.name || data.user.email || "User";
+                    if(topDisplayName) topDisplayName.textContent = name;
+                    
+                    // Set Avatar
+                    if(userAvatar) {
+                        // Use provided picture or a default placeholder
+                        userAvatar.src = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=random";
+                    }
                 }
                 
                 // Logic to unlock "Design an AI" button if user is "plus"

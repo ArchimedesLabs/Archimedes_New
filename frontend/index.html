@@ -55,13 +55,7 @@
 
         <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.1); margin: 15px 0;">
 
-        <div id="auth-container">
-            <div id="user-profile" class="user-profile" style="display: none;">
-                <span id="display-name" class="user-name">User</span>
-                <a href="/logout" class="logout-link">Sign out</a>
-            </div>
-        </div>
-      </nav>
+        </nav>
       
       <div class="sidebar-footer" style="position:relative;">
         <button id="settingsBtn" class="btn subtle">
@@ -100,6 +94,15 @@
           </svg>
           Sign in
         </button>
+
+        <div id="user-top-profile" class="user-top-profile" style="display: none;">
+            <img id="user-avatar" src="" alt="User" class="user-avatar" />
+            <div class="user-dropdown">
+                <div id="top-display-name" class="user-dropdown-name">User</div>
+                <div class="user-dropdown-divider"></div>
+                <a href="/logout" class="user-dropdown-link">Sign out</a>
+            </div>
+        </div>
       </div>
 
       <section id="chatArea" class="chat-area">

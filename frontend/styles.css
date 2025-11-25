@@ -39,6 +39,11 @@
 .light-theme .sidebar { background: #f9fafb; border-right-color: #e5e7eb; }
 .light-theme .brand-name { color: #111827; }
 .light-theme .settings-menu { border-color: #e5e7eb; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+.light-theme .user-dropdown { background: #ffffff; border-color: #e5e7eb; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+.light-theme .user-dropdown-name { color: #111827; }
+.light-theme .user-dropdown-divider { background-color: #e5e7eb; }
+.light-theme .user-dropdown-link:hover { background-color: #f3f4f6; }
+
 
 * { box-sizing: border-box; }
 
@@ -211,7 +216,76 @@ body {
 .settings-item.danger:hover { background: rgba(255, 95, 95, 0.1); }
 
 .btn.small { padding: 8px 10px; font-size: 13px; width: auto; }
-.top-right-auth { position: fixed; top: 14px; right: 18px; z-index: 60; }
+.top-right-auth { position: fixed; top: 14px; right: 18px; z-index: 60; display: flex; align-items: center; }
+
+/* NEW USER TOP PROFILE STYLES */
+.user-top-profile {
+    position: relative;
+    cursor: pointer;
+}
+
+.user-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid rgba(255,255,255,0.1);
+    transition: box-shadow 0.2s;
+}
+.user-avatar:hover {
+    box-shadow: 0 0 0 2px var(--primary);
+}
+
+.user-dropdown {
+    display: none;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: 200px;
+    background: var(--menu-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 8px 0;
+    margin-top: 8px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    z-index: 100;
+}
+
+.user-top-profile:hover .user-dropdown {
+    display: block;
+    animation: fadeIn 0.1s ease;
+}
+
+.user-dropdown-name {
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.user-dropdown-divider {
+    height: 1px;
+    background-color: var(--border);
+    margin: 4px 0;
+}
+
+.user-dropdown-link {
+    display: block;
+    padding: 8px 16px;
+    color: var(--text-main);
+    text-decoration: none;
+    font-size: 13px;
+    transition: background 0.2s;
+}
+
+.user-dropdown-link:hover {
+    background: var(--menu-hover);
+}
+
+
 .auth-modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 80; }
 .auth-modal[aria-hidden="false"] { display: flex; }
 .auth-modal-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); }
