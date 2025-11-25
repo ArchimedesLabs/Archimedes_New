@@ -14,7 +14,7 @@ const historyListEl = document.getElementById("historyList");
 const userTopProfile = document.getElementById("user-top-profile");
 const userAvatar = document.getElementById("user-avatar");
 const topDisplayName = document.getElementById("top-display-name");
-const topDisplayPlan = document.getElementById("top-display-plan"); // NEW
+const topDisplayPlan = document.getElementById("top-display-plan");
 
 const openAuthBtn = document.getElementById("openAuthBtn");
 const sendBtn = document.getElementById("sendBtn");
@@ -61,6 +61,7 @@ let isLoggedIn = false;
 let isGenerating = false;
 let abortController = null;
 let currentMode = 'efficient'; // Default mode
+let isPlusUser = false; // NEW: Track membership status for UI
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
@@ -237,6 +238,9 @@ async function checkLoginStatus() {
 
                     // Set Plan
                     if (data.is_plus || data.user.isArchimedesPlus) {
+                        isPlusUser = true; // SET GLOBAL FLAG
+                        updateBranding(); // UPDATE LOGOS
+                        
                         if(topDisplayPlan) {
                             topDisplayPlan.textContent = "Archimedes Plus";
                             topDisplayPlan.style.color = "#4D6BFE";
@@ -269,6 +273,22 @@ async function checkLoginStatus() {
     }
 }
 
+function updateBranding() {
+    if (isPlusUser) {
+        // 1. Sidebar Logo
+        const brandLogo = document.querySelector('.brand-logo');
+        if (brandLogo) brandLogo.src = "logo-plus.png";
+
+        // 2. Empty State Logo (if currently visible)
+        const emptyLogo = document.querySelector('.empty-logo');
+        if (emptyLogo) emptyLogo.src = "logo-plus.png";
+
+        // 3. Favicon
+        const favicon = document.querySelector("link[rel*='icon']");
+        if (favicon) favicon.href = "logo-plus.png";
+    }
+}
+
 function unlockDesignButton() {
     if (designAiBtn) {
         designAiBtn.classList.remove("locked");
@@ -298,7 +318,10 @@ if (claimBtn) {
             
             if (data.success) {
                 claimModal.classList.remove("active");
+                isPlusUser = true; // Update Local State
+                updateBranding();  // Update Logos immediately
                 unlockDesignButton();
+                
                 // Update text immediately
                 if(topDisplayPlan) {
                     topDisplayPlan.textContent = "Archimedes Plus";
@@ -597,10 +620,13 @@ function generateUUID() {
 
 function showEmptyState(show = true){
   if(show){
+    // DYNAMIC LOGO SELECTION
+    const logoSrc = isPlusUser ? "logo-plus.png" : "logo.png";
+    
     messagesEl.classList.add("empty");
     messagesEl.innerHTML = `
       <div class="empty-state">
-        <div class="logo-glow-container"><img src="logo.png" alt="" class="empty-logo" /></div>
+        <div class="logo-glow-container"><img src="${logoSrc}" alt="" class="empty-logo" /></div>
         <h2>How can I assist you today?</h2>
       </div>`;
   } else {
