@@ -196,18 +196,20 @@ if (openAuthBtn) {
 // --- 5. Upgrade/Design Button Logic ---
 
 async function checkLoginStatus() {
+    console.log("Checking login status...");
     try {
         const res = await fetch('/api/health');
         if(res.ok) {
             const data = await res.json();
             if(data.user) {
+                console.log("User logged in:", data.user);
                 isLoggedIn = true;
                 
                 // --- UPDATE: Hide Sign In button, Show Top Profile ---
                 if(openAuthBtn) openAuthBtn.style.display = 'none';
                 
                 if(userTopProfile) {
-                    userTopProfile.style.display = 'block';
+                    userTopProfile.style.display = 'flex'; // Ensure flex
                     
                     // Set Name
                     const name = data.user.name || data.user.email || "User";
@@ -229,10 +231,14 @@ async function checkLoginStatus() {
                 if (data.needs_claim) {
                     showClaimModal();
                 }
+            } else {
+                console.log("User not logged in.");
+                if(openAuthBtn) openAuthBtn.style.display = 'flex';
+                if(userTopProfile) userTopProfile.style.display = 'none';
             }
         }
     } catch(e) {
-        console.log("Health check failed, assuming guest");
+        console.log("Health check failed, assuming guest", e);
     }
 }
 

@@ -216,21 +216,33 @@ body {
 .settings-item.danger:hover { background: rgba(255, 95, 95, 0.1); }
 
 .btn.small { padding: 8px 10px; font-size: 13px; width: auto; }
-.top-right-auth { position: fixed; top: 14px; right: 18px; z-index: 60; display: flex; align-items: center; }
 
-/* NEW USER TOP PROFILE STYLES */
+/* --- NEW USER TOP PROFILE STYLES --- */
+.top-right-auth { 
+    position: fixed; 
+    top: 20px; 
+    right: 24px; 
+    z-index: 2000; /* FORCE TOP VISIBILITY */
+    display: flex; 
+    align-items: center; 
+    gap: 12px;
+}
+
 .user-top-profile {
     position: relative;
     cursor: pointer;
+    display: flex;
+    align-items: center;
 }
 
 .user-avatar {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     object-fit: cover;
-    border: 1px solid rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.15);
     transition: box-shadow 0.2s;
+    background-color: #2a2a2f; /* Fallback color if image is broken */
 }
 .user-avatar:hover {
     box-shadow: 0 0 0 2px var(--primary);
@@ -246,9 +258,9 @@ body {
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 8px 0;
-    margin-top: 8px;
+    margin-top: 10px;
     box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-    z-index: 100;
+    z-index: 2001;
 }
 
 .user-top-profile:hover .user-dropdown {
