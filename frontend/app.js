@@ -10,6 +10,14 @@ const newBtn = document.getElementById("newBtn");
 const designAiBtn = document.getElementById("designAiBtn"); // New button
 const historyListEl = document.getElementById("historyList");
 
+// New Design & Project Elements
+const projectListEl = document.getElementById("projectList");
+const sidebarLabel = document.getElementById("sidebarLabel");
+const chatArea = document.getElementById("chatArea");
+const designArea = document.getElementById("designArea");
+const composerArea = document.getElementById("composerArea");
+const designGreeting = document.getElementById("designGreeting");
+
 // New Top Right Profile Elements
 const userTopProfile = document.getElementById("user-top-profile");
 const userAvatar = document.getElementById("user-avatar");
@@ -386,8 +394,8 @@ if (designAiBtn) {
             }
             upgradeModal.classList.add("active");
         } else {
-            // Unlocked action
-            alert("Feature Unlocked: Entering AI Design Mode...");
+            // UNLOCKED ACTION: Enter Design Mode
+            enterDesignMode();
         }
     });
 }
@@ -498,6 +506,9 @@ async function loadConversation(chatId) {
 
 if(newBtn) {
     newBtn.addEventListener("click", () => { 
+        // Force exit design mode if active
+        exitDesignMode(); 
+
         if (isGenerating) return;
         messagesEl.innerHTML = ""; 
         showEmptyState(true); 
@@ -839,4 +850,43 @@ if (closeFileModalOverlay) {
     closeFileModalOverlay.addEventListener("click", () => {
         fileModal.classList.remove("active");
     });
+}
+
+// --- Design Mode Logic (NEW) ---
+
+async function enterDesignMode() {
+    // 1. UI Toggle
+    chatArea.style.display = 'none';
+    composerArea.style.display = 'none'; // Hide input in design mode
+    designArea.style.display = 'flex'; // Use flex to center content like empty state
+    
+    historyListEl.style.display = 'none';
+    projectListEl.style.display = 'flex';
+    
+    sidebarLabel.textContent = "Previous Projects";
+    
+    // 2. Fetch Random Greeting
+    try {
+        const res = await fetch('/api/greetings');
+        if (res.ok) {
+            const data = await res.json();
+            if (data.greeting) {
+                designGreeting.textContent = data.greeting;
+            }
+        }
+    } catch (e) {
+        console.error("Could not load greetings", e);
+    }
+}
+
+function exitDesignMode() {
+    // Return to Standard Chat
+    designArea.style.display = 'none';
+    chatArea.style.display = 'block'; 
+    composerArea.style.display = 'flex';
+    
+    projectListEl.style.display = 'none';
+    historyListEl.style.display = 'flex'; // Restore history list
+    
+    sidebarLabel.textContent = "Recent Chats";
 }
