@@ -112,6 +112,7 @@ def health():
     
     needs_claim = False
     is_plus = False
+    expiry_str = None # To store expiry date
     
     if user:
         # 1. Check session first (Fast & Persistent during session)
@@ -122,11 +123,14 @@ def health():
         email = user.get('email')
         profile = get_user_profile(email)
         
-        expiry_str = profile.get('plus_expiry')
-        if expiry_str:
-            expiry_date = datetime.fromisoformat(expiry_str)
+        # Get expiry from file if available
+        file_expiry = profile.get('plus_expiry')
+        
+        if file_expiry:
+            expiry_date = datetime.fromisoformat(file_expiry)
             if expiry_date > datetime.now():
                 is_plus = True
+                expiry_str = file_expiry # Set expiry to return
                 user['isArchimedesPlus'] = True # Sync session with file
                 session.modified = True
         
@@ -138,7 +142,8 @@ def health():
         "ok": ok, 
         "user": user, 
         "needs_claim": needs_claim,
-        "is_plus": is_plus
+        "is_plus": is_plus,
+        "expiry": expiry_str # Send expiry to frontend
     })
 
 @app.route("/api/claim_plus", methods=["POST"])
