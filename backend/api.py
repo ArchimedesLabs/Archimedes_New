@@ -20,6 +20,8 @@ load_dotenv()
 # --- FOLDER CONFIGURATION ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
 frontend_dir = os.path.join(os.path.dirname(current_dir), 'frontend')
+# [FIX] Define absolute path for users directory to ensure persistence stability
+USERS_DIR = os.path.join(current_dir, "users")
 
 # Initialize Flask
 app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
@@ -73,10 +75,14 @@ def sanitize_filename(name: str):
     return name[:120]
 
 # --- NEW HELPER: User Profile Management ---
+# [FIXED] Updated to use lower() and absolute paths to prevent duplicate/missing accounts
 def get_user_profile(email):
     """Loads user profile from disk to check membership status."""
-    safe_email = sanitize_filename(email)
-    user_file = pathlib.Path("./users") / f"{safe_email}.json"
+    if not email: return {}
+    
+    # Force lowercase to ensure 'User@Example.com' matches 'user@example.com'
+    safe_email = sanitize_filename(str(email).lower())
+    user_file = pathlib.Path(USERS_DIR) / f"{safe_email}.json"
     
     if user_file.exists():
         try:
@@ -88,11 +94,14 @@ def get_user_profile(email):
 
 def save_user_profile(email, data):
     """Saves user profile to disk."""
-    safe_email = sanitize_filename(email)
-    users_dir = pathlib.Path("./users")
-    users_dir.mkdir(exist_ok=True)
+    if not email: return
+
+    # Force lowercase to ensure consistency
+    safe_email = sanitize_filename(str(email).lower())
+    users_dir_path = pathlib.Path(USERS_DIR)
+    users_dir_path.mkdir(exist_ok=True)
     
-    user_file = users_dir / f"{safe_email}.json"
+    user_file = users_dir_path / f"{safe_email}.json"
     
     # Load existing to merge
     current_data = get_user_profile(email)
