@@ -15,6 +15,8 @@ const userTopProfile = document.getElementById("user-top-profile");
 const userAvatar = document.getElementById("user-avatar");
 const topDisplayName = document.getElementById("top-display-name");
 const topDisplayPlan = document.getElementById("top-display-plan");
+// [NEW] Element for expiry date
+const topDisplayExpiry = document.getElementById("top-display-expiry");
 
 const openAuthBtn = document.getElementById("openAuthBtn");
 const sendBtn = document.getElementById("sendBtn");
@@ -236,7 +238,7 @@ async function checkLoginStatus() {
                         userAvatar.src = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=random";
                     }
 
-                    // Set Plan
+                    // Set Plan & Expiry
                     if (data.is_plus || data.user.isArchimedesPlus) {
                         isPlusUser = true; // SET GLOBAL FLAG
                         updateBranding(); // UPDATE LOGOS
@@ -245,11 +247,26 @@ async function checkLoginStatus() {
                             topDisplayPlan.textContent = "Archimedes Plus";
                             topDisplayPlan.style.color = "#4D6BFE";
                         }
+                        
+                        // [NEW LOGIC] Show Expiry Date
+                        if(topDisplayExpiry && data.expiry) {
+                            try {
+                                const dateObj = new Date(data.expiry);
+                                // Format: "Nov 24, 2026"
+                                const dateStr = dateObj.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                                topDisplayExpiry.textContent = "Valid until " + dateStr;
+                                topDisplayExpiry.style.display = 'block';
+                            } catch(e) {
+                                topDisplayExpiry.style.display = 'none';
+                            }
+                        }
                     } else {
                         if(topDisplayPlan) {
                             topDisplayPlan.textContent = "Basic Plan";
                             topDisplayPlan.style.color = "#8e8ea0";
                         }
+                        // Hide expiry for basic plan
+                        if(topDisplayExpiry) topDisplayExpiry.style.display = 'none';
                     }
                 }
                 
@@ -327,6 +344,15 @@ if (claimBtn) {
                     topDisplayPlan.textContent = "Archimedes Plus";
                     topDisplayPlan.style.color = "#4D6BFE";
                 }
+                
+                // Update expiry immediately
+                if(topDisplayExpiry && data.expiry) {
+                    const dateObj = new Date(data.expiry);
+                    const dateStr = dateObj.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                    topDisplayExpiry.textContent = "Valid until " + dateStr;
+                    topDisplayExpiry.style.display = 'block';
+                }
+
                 alert("Archimedes Plus Activated! Your membership is valid until " + data.expiry.split('T')[0]);
             } else {
                 alert("Could not activate membership. Please try again.");
