@@ -430,7 +430,7 @@ def get_greeting():
         # Select random line
         selected = random.choice(lines)
         # Remove the "" citation artifacts if present in the raw text
-        cleaned = re.sub(r'\', '', selected).strip()
+        cleaned = re.sub(r"'", "", selected).strip()
         
         return jsonify({"greeting": cleaned})
         
