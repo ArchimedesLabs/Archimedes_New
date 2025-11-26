@@ -13,6 +13,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 from datetime import datetime, timedelta
 # [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
 from werkzeug.middleware.proxy_fix import ProxyFix
+import sqlite3  # Added for persistent user storage
 
 # Load environment variables
 load_dotenv()
@@ -20,8 +21,8 @@ load_dotenv()
 # --- FOLDER CONFIGURATION ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
 frontend_dir = os.path.join(os.path.dirname(current_dir), 'frontend')
-# [FIX] Define absolute path for users directory to ensure persistence stability
-USERS_DIR = os.path.join(current_dir, "users")
+# [REMOVED] USERS_DIR - Replaced with SQLite
+DB_PATH = os.path.join(current_dir, "users.db")  # SQLite database path
 
 # Initialize Flask
 app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
@@ -64,6 +65,17 @@ oauth.register(
     userinfo_endpoint='https://api.github.com/user/emails'
 )
 
+# --- Initialize SQLite Database ---
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute('''CREATE TABLE IF NOT EXISTS users
+                 (email TEXT PRIMARY KEY, profile TEXT)''')
+    conn.commit()
+    conn.close()
+
+init_db()  # Call on startup
+
 # --- Helper: User Identification ---
 def get_user_identifier():
     user = session.get('user')
@@ -75,40 +87,44 @@ def sanitize_filename(name: str):
     return name[:120]
 
 # --- NEW HELPER: User Profile Management ---
-# [FIXED] Updated to use lower() and absolute paths to prevent duplicate/missing accounts
+# [UPDATED] Use SQLite for persistence
 def get_user_profile(email):
-    """Loads user profile from disk to check membership status."""
+    """Loads user profile from SQLite to check membership status."""
     if not email: return {}
     
     # Force lowercase to ensure 'User@Example.com' matches 'user@example.com'
-    safe_email = sanitize_filename(str(email).lower())
-    user_file = pathlib.Path(USERS_DIR) / f"{safe_email}.json"
+    safe_email = str(email).lower()
     
-    if user_file.exists():
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("SELECT profile FROM users WHERE email = ?", (safe_email,))
+    result = c.fetchone()
+    conn.close()
+    
+    if result:
         try:
-            with open(user_file, 'r') as f:
-                return json.load(f)
+            return json.loads(result[0])
         except:
             pass
     return {}
 
 def save_user_profile(email, data):
-    """Saves user profile to disk."""
+    """Saves user profile to SQLite."""
     if not email: return
 
     # Force lowercase to ensure consistency
-    safe_email = sanitize_filename(str(email).lower())
-    users_dir_path = pathlib.Path(USERS_DIR)
-    users_dir_path.mkdir(exist_ok=True)
+    safe_email = str(email).lower()
     
-    user_file = users_dir_path / f"{safe_email}.json"
-    
-    # Load existing to merge
-    current_data = get_user_profile(email)
+    current_data = get_user_profile(safe_email)
     current_data.update(data)
+    profile_json = json.dumps(current_data)
     
-    with open(user_file, 'w') as f:
-        json.dump(current_data, f, indent=2)
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("INSERT OR REPLACE INTO users (email, profile) VALUES (?, ?)",
+              (safe_email, profile_json))
+    conn.commit()
+    conn.close()
 
 @app.route("/")
 def index():
@@ -128,11 +144,11 @@ def health():
         if user.get('isArchimedesPlus'):
             is_plus = True
         
-        # 2. Check File (Persistence across logins)
+        # 2. Check Database (Persistence across logins)
         email = user.get('email')
         profile = get_user_profile(email)
         
-        # Get expiry from file if available
+        # Get expiry from database if available
         file_expiry = profile.get('plus_expiry')
         
         if file_expiry:
@@ -140,7 +156,7 @@ def health():
             if expiry_date > datetime.now():
                 is_plus = True
                 expiry_str = file_expiry # Set expiry to return
-                user['isArchimedesPlus'] = True # Sync session with file
+                user['isArchimedesPlus'] = True # Sync session with database
                 session.modified = True
         
         # If logged in and NOT plus, they are eligible for the claim popup
