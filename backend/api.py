@@ -13,16 +13,71 @@ from langchain_core.messages import HumanMessage, AIMessage
 from datetime import datetime, timedelta
 # [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
 from werkzeug.middleware.proxy_fix import ProxyFix
+# [NEW] Import MongoDB Client
+from pymongo import MongoClient
 
 # Load environment variables
 load_dotenv()
 
-# --- MEMBERSHIP STORE LOGIC ---
-# Try to import from separate module, otherwise use inline fallback to read members.json
+# --- MEMBERSHIP STORE LOGIC (CLOUD DATABASE) ---
 try:
-    from membership_store import add_member, get_member, remove_member, list_members
-except Exception:
-    # Fallback: Direct JSON file handling if module fails
+    # 1. Try to Connect to MongoDB (Render/Cloud)
+    mongo_uri = os.getenv("MONGO_URI")
+    
+    if not mongo_uri:
+        # If no key found, raise error to trigger the local file fallback below
+        raise Exception("No MONGO_URI found in environment variables.")
+
+    # Connect to Atlas
+    client = MongoClient(mongo_uri)
+    db = client.get_database("archimedes_db") # The database name
+    members_collection = db.members           # The collection (like a table)
+
+    print("--- STORAGE: Connected to MongoDB Atlas (Cloud) ---")
+
+    # --- CLOUD FUNCTIONS ---
+    def add_member(email, expiry_iso, name=None, note=None):
+        # 1. Delete existing entry for this email (to avoid duplicates)
+        members_collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
+        
+        # 2. Prepare new member data
+        new_member = {
+            "email": email, 
+            "expiry": expiry_iso, 
+            "name": name, 
+            "note": note, 
+            "updated_at": datetime.utcnow().isoformat()
+        }
+        
+        # 3. Insert into Cloud
+        members_collection.insert_one(new_member)
+        
+        # Remove MongoDB specific ID before returning to frontend
+        new_member.pop('_id', None)
+        return new_member
+
+    def get_member(email):
+        # Find one, case-insensitive
+        member = members_collection.find_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
+        if member:
+            member.pop('_id', None) # Clean data
+        return member
+
+    def remove_member(email):
+        result = members_collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
+        return result.deleted_count > 0
+
+    def list_members():
+        # Get all, convert to list
+        members = list(members_collection.find())
+        for m in members:
+            m.pop('_id', None)
+        return members
+
+except Exception as e:
+    # --- FALLBACK: LOCAL FILE SYSTEM (FOR LOCAL TESTING) ---
+    print(f"--- STORAGE WARNING: Using Local File System. Reason: {e} ---")
+    
     MEMBERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'members.json')
 
     def _load_members():
@@ -142,7 +197,8 @@ def health():
             is_plus = True
             expiry_str = user.get('plus_expiry') or expiry_str
 
-        # 2. Force check JSON membership store (Source of Truth)
+        # 2. Force check Membership Store (Source of Truth)
+        # (This now checks MongoDB if connected, or File if local)
         email = user.get('email')
         if email:
             try:
