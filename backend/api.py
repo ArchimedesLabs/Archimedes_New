@@ -13,7 +13,24 @@ from langchain_core.messages import HumanMessage, AIMessage
 from datetime import datetime, timedelta
 # [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
 from werkzeug.middleware.proxy_fix import ProxyFix
-import sqlite3  # Added for persistent user storage
+
+# Import the JSON-backed membership store placed alongside this file.
+# Make sure membership_store.py and members.json are in the same backend folder as api.py.
+try:
+    from membership_store import add_member, get_member, remove_member, list_members
+except Exception:
+    # Provide fallback no-op implementations if import fails (prevents server crash).
+    def add_member(email, expiry_iso, name=None, note=None):
+        return {"email": email, "expiry": expiry_iso, "name": name, "note": note, "updated_at": datetime.utcnow().isoformat()}
+
+    def get_member(email):
+        return None
+
+    def remove_member(email):
+        return False
+
+    def list_members():
+        return []
 
 # Load environment variables
 load_dotenv()
@@ -21,7 +38,6 @@ load_dotenv()
 # --- FOLDER CONFIGURATION ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
 frontend_dir = os.path.join(os.path.dirname(current_dir), 'frontend')
-DB_PATH = os.path.join(current_dir, "users.db")  # SQLite database path
 
 # Initialize Flask
 app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
@@ -64,65 +80,14 @@ oauth.register(
     userinfo_endpoint='https://api.github.com/user/emails'
 )
 
-# --- Initialize SQLite Database ---
-def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS users
-                 (email TEXT PRIMARY KEY, profile TEXT)''')
-    conn.commit()
-    conn.close()
-
-init_db()  # Call on startup
-
-# --- Helper: User Identification ---
-def get_user_identifier():
-    user = session.get('user')
-    return user.get('email') if user else None
-
 def sanitize_filename(name: str):
     name = re.sub(r'[^A-Za-z0-9\-_ ]+', '', str(name)).strip()
     name = name.replace(' ', '_')
     return name[:120]
 
-# --- NEW HELPER: User Profile Management ---
-def get_user_profile(email):
-    """Loads user profile from SQLite to check membership status."""
-    if not email:
-        return {}
-    
-    safe_email = str(email).lower()
-    
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("SELECT profile FROM users WHERE email = ?", (safe_email,))
-    result = c.fetchone()
-    conn.close()
-    
-    if result:
-        try:
-            return json.loads(result[0])
-        except:
-            pass
-    return {}
-
-def save_user_profile(email, data):
-    """Saves user profile to SQLite."""
-    if not email:
-        return
-
-    safe_email = str(email).lower()
-    
-    current_data = get_user_profile(safe_email)
-    current_data.update(data)
-    profile_json = json.dumps(current_data)
-    
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("INSERT OR REPLACE INTO users (email, profile) VALUES (?, ?)",
-              (safe_email, profile_json))
-    conn.commit()
-    conn.close()
+def get_user_identifier():
+    user = session.get('user')
+    return user.get('email') if user else None
 
 @app.route("/")
 def index():
@@ -135,32 +100,37 @@ def health():
     
     needs_claim = False
     is_plus = False
-    expiry_str = None # To store expiry date
+    expiry_str = None
     
     if user:
-        # 1. Check session first (fast)
+        # Check session first
         if user.get('isArchimedesPlus'):
             is_plus = True
-        
-        # 2. Check DB persistence
+            expiry_str = user.get('plus_expiry') or expiry_str
+
+        # Check JSON membership store
         email = user.get('email')
-        profile = get_user_profile(email)
-        
-        file_expiry = profile.get('plus_expiry')
-        
-        if file_expiry:
+        if email:
             try:
-                expiry_date = datetime.fromisoformat(file_expiry)
-                if expiry_date > datetime.now():
-                    is_plus = True
-                    expiry_str = file_expiry
-                    # sync session so frontend sees plus immediately
-                    user['isArchimedesPlus'] = True
-                    session.modified = True
+                member = get_member(email)
+                if member:
+                    member_expiry = member.get('expiry')
+                    if member_expiry:
+                        try:
+                            expiry_date = datetime.fromisoformat(member_expiry)
+                            if expiry_date > datetime.now():
+                                is_plus = True
+                                expiry_str = member_expiry
+                                # sync into session
+                                session['user']['isArchimedesPlus'] = True
+                                session['user']['plus_expiry'] = member_expiry
+                                session.modified = True
+                        except Exception:
+                            # invalid format - ignore
+                            pass
             except Exception:
-                pass
-        
-        # If logged in and NOT plus, eligible for claim popup
+                traceback.print_exc()
+
         if not is_plus:
             needs_claim = True
 
@@ -184,20 +154,20 @@ def claim_plus():
     
     # Set expiry to 1 year from now
     expiry_date = datetime.now() + timedelta(days=365)
-    
-    save_user_profile(email, {
-        "plus_expiry": expiry_date.isoformat(),
-        "plan": "plus"
-    })
-    
-    # Update current session immediately
-    if 'user' in session:
-        session['user']['isArchimedesPlus'] = True
-        session.modified = True
-    
-    return jsonify({"success": True, "expiry": expiry_date.isoformat()})
+    expiry_iso = expiry_date.isoformat()
 
-# --- AUTH ROUTES ---
+    try:
+        add_member(email, expiry_iso, name=user.get('name'))
+    except Exception:
+        traceback.print_exc()
+        return jsonify({"error": "Failed to persist membership"}), 500
+    
+    # Update session immediately
+    session['user']['isArchimedesPlus'] = True
+    session['user']['plus_expiry'] = expiry_iso
+    session.modified = True
+
+    return jsonify({"success": True, "expiry": expiry_iso})
 
 @app.route("/auth_popup")
 def auth_popup():
@@ -266,7 +236,6 @@ def login(name):
     client = oauth.create_client(name)
     if not client:
         return f"Provider {name} not configured", 404
-    # _external=True + ProxyFix ensures this becomes 'https://.'
     redirect_uri = url_for('auth', name=name, _external=True)
     return client.authorize_redirect(redirect_uri)
 
@@ -274,16 +243,14 @@ def login(name):
 def auth(name):
     """
     OAuth callback. Normalizes session user data (ensures 'email', 'name', 'picture'),
-    lowercases email for DB lookups, and syncs plus state from DB into session.
+    lowercases email for JSON store lookups, and syncs plus state from membership_store.
     """
     client = oauth.create_client(name)
     try:
         token = client.authorize_access_token()
         user_info = {}
 
-        # GOOGLE flow: token may contain 'userinfo' or we can request userinfo
         if name == 'google':
-            # token.get('userinfo') sometimes present; if not, request userinfo explicitly
             userinfo = token.get('userinfo')
             if not userinfo:
                 try:
@@ -291,20 +258,17 @@ def auth(name):
                     userinfo = resp.json()
                 except Exception:
                     userinfo = {}
-            # Normalize keys
             user_info = {
                 'email': userinfo.get('email'),
                 'name': userinfo.get('name') or userinfo.get('email'),
                 'picture': userinfo.get('picture')
             }
 
-        # GITHUB flow
         elif name == 'github':
             resp = client.get('user')
             profile = resp.json() or {}
             email_resp = client.get('user/emails')
             emails = email_resp.json() if email_resp is not None else []
-            # find primary email; fallback to first
             primary = None
             try:
                 primary = next((e for e in emails if e.get('primary') and e.get('verified')), None)
@@ -319,40 +283,34 @@ def auth(name):
                 'picture': profile.get('avatar_url')
             }
 
-        # Ensure we have an email; normalize to lowercase for DB consistency
         if user_info.get('email'):
             user_info['email'] = user_info['email'].lower().strip()
         else:
-            # If no email returned, abort (we need email to identify user)
-            # Some providers can be configured to return email; ensure scopes are correct.
             return "Authentication failed: email not available from provider.", 400
 
-        # Save minimal normalized user into session
         session['user'] = {
             'email': user_info.get('email'),
             'name': user_info.get('name') or user_info.get('email'),
             'picture': user_info.get('picture')
         }
 
-        # Immediately sync persistent profile (if any) into session so /api/health sees it
+        # Sync membership info from JSON store
         try:
-            profile = get_user_profile(user_info['email'])
-            file_expiry = profile.get('plus_expiry')
-            if file_expiry:
-                try:
-                    expiry_date = datetime.fromisoformat(file_expiry)
-                    if expiry_date > datetime.now():
-                        # mark session as plus and also attach expiry
-                        session['user']['isArchimedesPlus'] = True
-                        session['user']['plus_expiry'] = file_expiry
-                        session.modified = True
-                except Exception:
-                    pass
+            member = get_member(user_info['email'])
+            if member:
+                member_expiry = member.get('expiry')
+                if member_expiry:
+                    try:
+                        expiry_date = datetime.fromisoformat(member_expiry)
+                        if expiry_date > datetime.now():
+                            session['user']['isArchimedesPlus'] = True
+                            session['user']['plus_expiry'] = member_expiry
+                            session.modified = True
+                    except Exception:
+                        pass
         except Exception:
-            # don't block login on DB sync errors
             traceback.print_exc()
 
-        # Close popup and return to main window
         return "<script>window.close();</script>"
 
     except Exception as e:
@@ -364,7 +322,6 @@ def logout():
     session.pop('user', None)
     return redirect('/')
 
-# --- HISTORY ENDPOINTS ---
 @app.route("/api/history", methods=["GET"])
 def get_history():
     user_id = get_user_identifier()
@@ -458,7 +415,6 @@ def delete_history():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
-# --- NEW ENDPOINT: READ GREETING ---
 @app.route("/api/greetings", methods=["GET"])
 def get_greeting():
     import random
@@ -486,7 +442,6 @@ def get_greeting():
         print(f"Greeting error: {e}")
         return jsonify({"greeting": "Build Your Own Intelligence."})
 
-# --- STREAMING ASK ENDPOINT ---
 @app.route("/api/ask", methods=["POST"])
 def ask():
     if arch is None:
@@ -495,7 +450,7 @@ def ask():
     data = request.get_json(force=True) or {}
     prompt = data.get("prompt")
     raw_history = data.get("history", []) 
-    mode = data.get("mode", "efficient") # <--- GET MODE, DEFAULT TO EFFICIENT
+    mode = data.get("mode", "efficient")
     
     if not prompt:
         return jsonify({"error": "Missing 'prompt'"}), 400
@@ -509,7 +464,6 @@ def ask():
 
     def generate():
         try:
-            # Implementation left unchanged from original (streaming chains)
             yield json.dumps({"status": "Streaming not shown in snippet"}) + "\n"
         except Exception as e:
             traceback.print_exc()
