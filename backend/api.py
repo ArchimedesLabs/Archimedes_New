@@ -14,26 +14,60 @@ from datetime import datetime, timedelta
 # [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-# Import the JSON-backed membership store placed alongside this file.
-# Make sure membership_store.py and members.json are in the same backend folder as api.py.
+# Load environment variables
+load_dotenv()
+
+# --- MEMBERSHIP STORE LOGIC ---
+# Try to import from separate module, otherwise use inline fallback to read members.json
 try:
     from membership_store import add_member, get_member, remove_member, list_members
 except Exception:
-    # Provide fallback no-op implementations if import fails (prevents server crash).
+    # Fallback: Direct JSON file handling if module fails
+    MEMBERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'members.json')
+
+    def _load_members():
+        if not os.path.exists(MEMBERS_FILE):
+            return []
+        try:
+            with open(MEMBERS_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except:
+            return []
+
+    def _save_members(members):
+        with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(members, f, indent=2)
+
     def add_member(email, expiry_iso, name=None, note=None):
-        return {"email": email, "expiry": expiry_iso, "name": name, "note": note, "updated_at": datetime.utcnow().isoformat()}
+        members = _load_members()
+        # Remove existing if any
+        members = [m for m in members if m.get('email', '').lower() != email.lower()]
+        new_member = {
+            "email": email, 
+            "expiry": expiry_iso, 
+            "name": name, 
+            "note": note, 
+            "updated_at": datetime.utcnow().isoformat()
+        }
+        members.append(new_member)
+        _save_members(members)
+        return new_member
 
     def get_member(email):
-        return None
+        members = _load_members()
+        return next((m for m in members if m.get('email', '').lower() == email.lower()), None)
 
     def remove_member(email):
+        members = _load_members()
+        initial_len = len(members)
+        members = [m for m in members if m.get('email', '').lower() != email.lower()]
+        if len(members) < initial_len:
+            _save_members(members)
+            return True
         return False
 
     def list_members():
-        return []
-
-# Load environment variables
-load_dotenv()
+        return _load_members()
 
 # --- FOLDER CONFIGURATION ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -103,12 +137,12 @@ def health():
     expiry_str = None
     
     if user:
-        # Check session first
+        # 1. Check existing session data
         if user.get('isArchimedesPlus'):
             is_plus = True
             expiry_str = user.get('plus_expiry') or expiry_str
 
-        # Check JSON membership store
+        # 2. Force check JSON membership store (Source of Truth)
         email = user.get('email')
         if email:
             try:
@@ -117,16 +151,18 @@ def health():
                     member_expiry = member.get('expiry')
                     if member_expiry:
                         try:
+                            # Verify if expiry is still valid
                             expiry_date = datetime.fromisoformat(member_expiry)
                             if expiry_date > datetime.now():
                                 is_plus = True
                                 expiry_str = member_expiry
-                                # sync into session
+                                
+                                # Sync update to session
                                 session['user']['isArchimedesPlus'] = True
                                 session['user']['plus_expiry'] = member_expiry
                                 session.modified = True
                         except Exception:
-                            # invalid format - ignore
+                            # invalid date format - ignore
                             pass
             except Exception:
                 traceback.print_exc()
