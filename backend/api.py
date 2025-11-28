@@ -16,6 +16,19 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # [NEW] Import MongoDB Client
 from pymongo import MongoClient
 
+# New imports for OCR endpoint
+import base64
+import io
+try:
+    from PIL import Image
+except Exception:
+    Image = None
+try:
+    import pytesseract
+except Exception:
+    pytesseract = None
+import requests
+
 # Load environment variables
 load_dotenv()
 
@@ -566,6 +579,105 @@ def get_greeting():
     except Exception as e:
         print(f"Greeting error: {e}")
         return jsonify({"greeting": "Build Your Own Intelligence."})
+
+# -------------------- VISION / OCR ENDPOINT --------------------
+@app.route("/api/vision", methods=["POST"])
+def vision_ocr():
+    """
+    Accepts either:
+     - JSON { images: [ { name: 'file.png', content: 'data:image/png;base64,.....' }, ... ] }
+     - multipart/form-data with file fields
+    Returns:
+     { success: True, results: [ { name: 'file.png', text: '...extracted text...' }, ... ] }
+    """
+    try:
+        results = []
+        # Multipart/form-data file upload
+        if request.files:
+            for key in request.files:
+                f = request.files.get(key)
+                name = sanitize_filename(f.filename or "file")
+                raw = f.read()
+                text = _ocr_bytes(raw)
+                results.append({"name": name, "text": text})
+            return jsonify({"success": True, "results": results})
+
+        # Otherwise expect JSON with base64 images
+        data = request.get_json(silent=True) or {}
+        images = data.get("images") or []
+        if not images:
+            return jsonify({"success": False, "error": "No images provided"}), 400
+
+        for img_obj in images:
+            name = sanitize_filename(img_obj.get("name", "image"))
+            content = img_obj.get("content", "")
+            # content may be data URL "data:image/png;base64,..."
+            if isinstance(content, str) and content.startswith("data:"):
+                try:
+                    base64_part = content.split(",", 1)[1]
+                except Exception:
+                    base64_part = content
+            else:
+                base64_part = content
+
+            raw = None
+            if base64_part:
+                try:
+                    raw = base64.b64decode(base64_part)
+                except Exception:
+                    raw = None
+
+            if raw:
+                text = _ocr_bytes(raw)
+            else:
+                text = ""
+
+            results.append({"name": name, "text": text})
+
+        return jsonify({"success": True, "results": results})
+
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+def _ocr_bytes(raw_bytes: bytes) -> str:
+    """
+    Try OCR locally (pytesseract) or fallback to OCR.space if API key set.
+    Returns extracted text (may be empty string).
+    """
+    # 1) Try pytesseract + PIL if available
+    try:
+        if Image is not None and pytesseract is not None:
+            img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+            text = pytesseract.image_to_string(img)
+            return text.strip()
+    except Exception as e:
+        # continue to fallback
+        print("pytesseract OCR failed:", e)
+
+    # 2) Fallback to OCR.space if API key in env
+    ocr_space_key = os.getenv("OCR_SPACE_API_KEY")
+    if ocr_space_key:
+        try:
+            # OCR.space accepts file via multipart.
+            files = {"file": ("upload.png", io.BytesIO(raw_bytes))}
+            payload = {"apikey": ocr_space_key, "language": "eng", "isOverlayRequired": False}
+            r = requests.post("https://api.ocr.space/parse/image", data=payload, files=files, timeout=30)
+            if r.ok:
+                resp = r.json()
+                parsed = []
+                for entry in resp.get("ParsedResults") or []:
+                    parsed_text = entry.get("ParsedText") or ""
+                    parsed.append(parsed_text)
+                return "\n".join(parsed).strip()
+        except Exception as e:
+            print("OCR.space call failed:", e)
+
+    # 3) Nothing available — return empty string
+    return ""
+
+# -------------------- END VISION / OCR --------------------
 
 @app.route("/api/ask", methods=["POST"])
 def ask():

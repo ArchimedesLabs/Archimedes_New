@@ -492,6 +492,38 @@ function renderAttachments() {
     }
 }
 
+// --------- IMAGE OCR helper (calls backend /api/vision) -----------
+async function processImagesForOCR(images) {
+    // images: array of { name, type, content } where content for images is dataURL
+    if (!images || images.length === 0) return [];
+
+    const payloadImages = images
+        .filter(f => f.type === 'image')
+        .map(f => ({ name: f.name, content: f.content }));
+
+    if (payloadImages.length === 0) return [];
+
+    try {
+        const res = await fetch(apiBase + "/api/vision", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ images: payloadImages })
+        });
+        if (!res.ok) {
+            console.warn("Vision OCR failed:", await res.text());
+            return [];
+        }
+        const data = await res.json();
+        if (data && data.success && Array.isArray(data.results)) {
+            return data.results; // [{name, text}, ...]
+        }
+        return [];
+    } catch (err) {
+        console.error("processImagesForOCR error:", err);
+        return [];
+    }
+}
+
 async function loadSidebar() {
     if(!historyListEl) return;
     
@@ -652,6 +684,34 @@ async function onSubmit(e){
               fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
           }
       });
+
+      // If there are attached images, call the backend OCR endpoint first
+      const imageFiles = attachedFiles.filter(f => f.type === 'image');
+      if (imageFiles.length > 0) {
+          // show a temporary status to the user
+          const ocrStatus = document.createElement("div");
+          ocrStatus.className = "ocr-status";
+          ocrStatus.textContent = "Extracting text from attached images...";
+          if (messagesEl) messagesEl.appendChild(ocrStatus);
+          try {
+              const ocrResults = await processImagesForOCR(imageFiles);
+              // append OCR results to fileData as text blocks
+              ocrResults.forEach(r => {
+                  const safeName = r.name || 'image';
+                  const text = r.text || "";
+                  if (text.trim()) {
+                      fileData.push(`\n\n[IMAGE_OCR: ${safeName}]\n${text}\n[END_IMAGE_OCR]\n`);
+                  } else {
+                      fileData.push(`\n\n[IMAGE_OCR: ${safeName}]\n<No text extracted>\n[END_IMAGE_OCR]\n`);
+                  }
+              });
+          } catch (e) {
+              console.error("OCR processing failed", e);
+              // continue without OCR results
+          } finally {
+              if (ocrStatus && ocrStatus.parentNode) ocrStatus.parentNode.removeChild(ocrStatus);
+          }
+      }
       
       if (promptText) {
           promptText += fileData.join("\n");
@@ -1011,7 +1071,7 @@ function exitDesignMode() {
 
     // Return to Standard Chat
     designArea.style.display = 'none';
-    chatArea.style.display = 'block'; 
+    chatArea.style.display = 'block';
     if(composerArea) composerArea.style.display = 'flex';
     
     if(projectListEl) projectListEl.style.display = 'none';
