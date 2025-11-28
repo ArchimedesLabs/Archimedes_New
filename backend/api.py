@@ -20,14 +20,6 @@ from pymongo import MongoClient
 # New imports for OCR endpoint
 import base64
 import io
-try:
-    from PIL import Image
-except Exception:
-    Image = None
-try:
-    import pytesseract
-except Exception:
-    pytesseract = None
 import requests
 
 # Load environment variables
@@ -646,7 +638,7 @@ def vision_ocr():
 def _ocr_bytes(raw_bytes: bytes) -> str:
     """
     Try OCR using Hugging Face API (TrOCR) first.
-    Fallback to local pytesseract or OCR.space if needed.
+    Fallback to OCR.space if needed.
     Returns extracted text (may be empty string).
     """
     
@@ -674,17 +666,7 @@ def _ocr_bytes(raw_bytes: bytes) -> str:
         except Exception as e:
             print("HF Vision API call failed:", e)
 
-    # 2) Fallback: Try pytesseract + PIL if available
-    try:
-        if Image is not None and pytesseract is not None:
-            img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
-            text = pytesseract.image_to_string(img)
-            return text.strip()
-    except Exception as e:
-        # continue to fallback
-        print("pytesseract OCR failed:", e)
-
-    # 3) Fallback: OCR.space if API key in env
+    # 2) Fallback: OCR.space if API key in env
     ocr_space_key = os.getenv("OCR_SPACE_API_KEY")
     if ocr_space_key:
         try:
@@ -702,7 +684,7 @@ def _ocr_bytes(raw_bytes: bytes) -> str:
         except Exception as e:
             print("OCR.space call failed:", e)
 
-    # 4) Nothing available — return empty string
+    # 3) Nothing available — return empty string
     return ""
 
 # -------------------- END VISION / OCR --------------------
