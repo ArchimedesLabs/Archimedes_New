@@ -394,8 +394,8 @@ if (designAiBtn) {
             }
             upgradeModal.classList.add("active");
         } else {
-            // UNLOCKED ACTION: Enter Design Mode
-            enterDesignMode();
+            // UNLOCKED ACTION: Open new page
+            window.location.href = "/design";
         }
     });
 }

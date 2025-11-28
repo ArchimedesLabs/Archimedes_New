@@ -182,6 +182,12 @@ def get_user_identifier():
 def index():
     return app.send_static_file('index.html')
 
+# --- [NEW] ROUTE FOR DESIGN PAGE ---
+@app.route("/design")
+def design_page():
+    return app.send_static_file('design.html')
+# -----------------------------------
+
 @app.route("/api/health", methods=["GET"])
 def health():
     ok = arch is not None
