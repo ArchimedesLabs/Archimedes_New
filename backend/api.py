@@ -639,7 +639,8 @@ def vision_ocr():
 
     except Exception as e:
         traceback.print_exc()
-        return jsonify({"success": False, "error": str(e)}), 500
+        # IMPORTANT: Return JSON error so frontend doesn't hang
+        return jsonify({"success": False, "error": str(e), "results": []}), 500
 
 
 def _ocr_bytes(raw_bytes: bytes) -> str:
@@ -658,8 +659,8 @@ def _ocr_bytes(raw_bytes: bytes) -> str:
             API_URL = "https://api-inference.huggingface.co/models/microsoft/trocr-base-printed"
             headers = {"Authorization": f"Bearer {hf_token}"}
             
-            # Sending raw bytes directly
-            response = requests.post(API_URL, headers=headers, data=raw_bytes)
+            # Sending raw bytes directly with a TIMEOUT to prevent hanging
+            response = requests.post(API_URL, headers=headers, data=raw_bytes, timeout=10)
             
             if response.status_code == 200:
                 # Response is usually [{'generated_text': '...'}]
@@ -690,7 +691,7 @@ def _ocr_bytes(raw_bytes: bytes) -> str:
             # OCR.space accepts file via multipart.
             files = {"file": ("upload.png", io.BytesIO(raw_bytes))}
             payload = {"apikey": ocr_space_key, "language": "eng", "isOverlayRequired": False}
-            r = requests.post("https://api.ocr.space/parse/image", data=payload, files=files, timeout=30)
+            r = requests.post("https://api.ocr.space/parse/image", data=payload, files=files, timeout=15)
             if r.ok:
                 resp = r.json()
                 parsed = []

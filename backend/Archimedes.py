@@ -16,15 +16,20 @@ load_dotenv()
 
 if "HF_TOKEN" not in os.environ:
     print("Error: HF_TOKEN (Hugging Face token) not found in .env file.")
-    exit()
-
-os.environ["HUGGINGFACEHUB_API_TOKEN"] = os.getenv("HF_TOKEN")
+    # Do NOT exit, otherwise Flask crashes.
+else:
+    os.environ["HUGGINGFACEHUB_API_TOKEN"] = os.getenv("HF_TOKEN")
 
 print("--- [Cloud API] Specialist Coder Team ---")
 print("Using Hugging Face Inference APIs (serverless) for all roles.")
 print("This will NOT use your local RAM.\n")
 
 # --- 2. Initialize Your "Team" of Cloud Models -------------------------
+drafter_chain = None
+critic_chain = None
+refiner_chain = None
+title_chain = None
+
 try:
     # Helper to build a ChatHuggingFace from a HuggingFaceEndpoint
     def hf_chat(endpoint_kwargs: dict) -> ChatHuggingFace:
@@ -68,24 +73,15 @@ try:
     print("All models initialized successfully!")
     print("Drafter: Qwen2.5-Coder | Critic: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
 
-except Exception as e:
-    print(f"Error initializing Cloud AI models: {e}")
-    print("\nPossible fixes:")
-    print("  • Verify HF_TOKEN in .env (get from https://huggingface.co/settings/tokens).")
-    print("  • You may need to accept the license agreement for Llama 3.1 on Hugging Face website.")
-    print("  • Update packages: pip install -U langchain-huggingface huggingface-hub")
-    traceback.print_exc()
-    exit()
+    # --- 3. Prompt Templates ------------------------------------------------
+    drafter_prompt = ChatPromptTemplate.from_messages([
+        ("system",
+         "You are an expert coder. Write a complete first draft for the following request. "
+         "Provide only the code and necessary comments, no conversational preamble."),
+        ("human", "USER REQUEST: {request}\nFIRST DRAFT:")
+    ])
 
-# --- 3. Prompt Templates ------------------------------------------------
-drafter_prompt = ChatPromptTemplate.from_messages([
-    ("system",
-     "You are an expert coder. Write a complete first draft for the following request. "
-     "Provide only the code and necessary comments, no conversational preamble."),
-    ("human", "USER REQUEST: {request}\nFIRST DRAFT:")
-])
-
-critic_prompt_template = """
+    critic_prompt_template = """
 You are a harsh but fair code critic. Your job is to review the DRAFT
 and see how well it matches the ORIGINAL REQUEST.
 Provide a concise, 3-5 bullet point list of flaws, logical errors,
@@ -97,19 +93,19 @@ DRAFT:
 
 CRITIQUE (3-5 bullets):
 """
-critic_prompt = ChatPromptTemplate.from_template(critic_prompt_template)
+    critic_prompt = ChatPromptTemplate.from_template(critic_prompt_template)
 
-refiner_prompt = ChatPromptTemplate.from_messages([
-    ("system",
-     "You are a senior developer. Your job is to create a final, polished version of the DRAFT. "
-     "You must address all the points in the CRITIQUE and ensure the final version perfectly fulfills "
-     "the ORIGINAL REQUEST. Output only the final, complete code."),
-    ("human",
-     "ORIGINAL REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
-])
+    refiner_prompt = ChatPromptTemplate.from_messages([
+        ("system",
+         "You are a senior developer. Your job is to create a final, polished version of the DRAFT. "
+         "You must address all the points in the CRITIQUE and ensure the final version perfectly fulfills "
+         "the ORIGINAL REQUEST. Output only the final, complete code."),
+        ("human",
+         "ORIGINAL REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
+    ])
 
-# --- [NEW] PROMPT TEMPLATE FOR EXPLAINER ---
-explainer_prompt_template = """
+    # --- [NEW] PROMPT TEMPLATE FOR EXPLAINER ---
+    explainer_prompt_template = """
 You are a helpful AI assistant (Llama 3.1). Your job is to explain a 
 piece of code that was just generated for a user.
 
@@ -129,10 +125,10 @@ You MUST include these three sections:
 
 YOUR HELPFUL EXPLANATION:
 """
-explainer_prompt = ChatPromptTemplate.from_template(explainer_prompt_template)
+    explainer_prompt = ChatPromptTemplate.from_template(explainer_prompt_template)
 
-# --- [NEW] PROMPT TEMPLATE FOR TITLE ---
-title_prompt_template = """
+    # --- [NEW] PROMPT TEMPLATE FOR TITLE ---
+    title_prompt_template = """
 You are an assistant whose job is to create a short descriptive chat title for a conversation.
 Given the user's original request and the final generated response, produce a concise
 title of 2-6 words that the user would recognize in their chat history.
@@ -144,19 +140,28 @@ FINAL RESPONSE:
 
 Return ONLY the title (no punctuation at the end).
 """
-title_prompt = ChatPromptTemplate.from_template(title_prompt_template)
+    title_prompt = ChatPromptTemplate.from_template(title_prompt_template)
 
-# --- 4. Chains -----------------------------------------------------------
-drafter_chain = drafter_prompt | drafter_llm | StrOutputParser()
-# Critic chain now uses Llama (critic_llm)
-critic_chain  = critic_prompt  | critic_llm  | StrOutputParser()
-refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
+    # --- 4. Chains -----------------------------------------------------------
+    drafter_chain = drafter_prompt | drafter_llm | StrOutputParser()
+    # Critic chain now uses Llama (critic_llm)
+    critic_chain  = critic_prompt  | critic_llm  | StrOutputParser()
+    refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
 
-# Explainer chain now uses Llama (critic_llm)
-explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
+    # Explainer chain now uses Llama (critic_llm)
+    explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
 
-# Title chain now uses Llama (critic_llm)
-title_chain = title_prompt | critic_llm | StrOutputParser()
+    # Title chain now uses Llama (critic_llm)
+    title_chain = title_prompt | critic_llm | StrOutputParser()
+
+except Exception as e:
+    print(f"Error initializing Cloud AI models: {e}")
+    print("\nPossible fixes:")
+    print("  • Verify HF_TOKEN in .env (get from https://huggingface.co/settings/tokens).")
+    print("  • You may need to accept the license agreement for Llama 3.1 on Hugging Face website.")
+    print("  • Update packages: pip install -U langchain-huggingface huggingface-hub")
+    traceback.print_exc()
+    # DO NOT EXIT HERE. Let Flask start, so it can report the error to the user via API.
 
 # --- 5. Main Loop --------------------------------------------------------
 def main():
@@ -174,6 +179,10 @@ def main():
                 break
             if not original_request:
                 print("Please enter a valid request.\n")
+                continue
+            
+            if not drafter_chain:
+                print("Error: Chains are not initialized. Check your API token.")
                 continue
 
             # ---- DRAFT ----
