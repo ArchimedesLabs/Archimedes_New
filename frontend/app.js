@@ -430,13 +430,40 @@ if (uploadBtn && fileInput) {
             
             // CHECK IF IMAGE
             if (file.type.startsWith('image/')) {
-                reader.onload = (ev) => {
+                // make onload async so we can call OCR immediately
+                reader.onload = async (ev) => {
+                    const dataUrl = ev.target.result;
                     attachedFiles.push({
                         name: file.name,
                         type: 'image',
-                        content: ev.target.result // Base64 Data URL
+                        content: dataUrl // Base64 Data URL
                     });
                     renderAttachments();
+
+                    // AUTOMATIC: Process uploaded image immediately with OCR and show result
+                    try {
+                        const ocrResults = await processImagesForOCR([{ name: file.name, type: 'image', content: dataUrl }]);
+                        if (ocrResults && ocrResults.length > 0) {
+                            const res = ocrResults[0];
+                            const safeName = res.name || file.name;
+                            const text = res.text || "";
+
+                            // Append OCR result as a bot/system message so user gets immediate feedback
+                            if (messagesEl) {
+                                const botDiv = appendMessage("", "bot");
+                                if (text.trim()) {
+                                    botDiv.appendChild(renderMessageContent(`[OCR ${safeName}]:\n` + text));
+                                } else {
+                                    botDiv.appendChild(renderMessageContent(`[OCR ${safeName}]: No text extracted`));
+                                }
+                                messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+                                chatHistory.push({ role: "bot", content: `[OCR ${safeName}]\n` + text });
+                                saveCurrentChat(null);
+                            }
+                        }
+                    } catch (err) {
+                        console.error("Auto OCR failed:", err);
+                    }
                 };
                 reader.readAsDataURL(file); // Important for images
             } else {
