@@ -64,6 +64,11 @@ const confirmDeleteBtn = document.getElementById("confirmDeleteBtn");
 const closeDeleteModalBtn = document.getElementById("closeDeleteModalBtn");
 const closeDeleteModalOverlay = document.getElementById("closeDeleteModalOverlay");
 
+// NEW: Upload Elements
+const fileInput = document.getElementById("fileInput");
+const uploadBtn = document.getElementById("uploadBtn");
+const attachmentArea = document.getElementById("attachmentArea");
+
 // State
 let currentChatId = null;
 let chatHistory = [];
@@ -72,11 +77,13 @@ let isGenerating = false;
 let abortController = null;
 let currentMode = 'efficient'; // Default mode
 let isPlusUser = false; // NEW: Track membership status for UI
+let attachedFiles = []; // Store file contents
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
 const ICON_STOP = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>`;
 const ICON_FILE = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>`;
+const ICON_CLOSE = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
 
 document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
@@ -102,7 +109,6 @@ function selectModel(mode) {
         modelBtnText.textContent = "Fast";
     } else {
         document.getElementById('option-efficient').classList.add('selected');
-        // CHANGED TEXT HERE
         modelBtnText.textContent = "Efficient";
     }
     
@@ -422,6 +428,71 @@ if (closeUpgradeModalOverlay) {
     closeUpgradeModalOverlay.addEventListener("click", () => upgradeModal.classList.remove("active"));
 }
 
+// === NEW: UPLOAD HANDLING LOGIC ===
+if (uploadBtn && fileInput) {
+    uploadBtn.addEventListener("click", () => {
+        fileInput.click();
+    });
+    
+    fileInput.addEventListener("change", (e) => {
+        const files = Array.from(e.target.files);
+        if (files.length === 0) return;
+
+        files.forEach(file => {
+            // Check for duplicate names to avoid confusion
+            if (attachedFiles.some(f => f.name === file.name)) return;
+            
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                attachedFiles.push({
+                    name: file.name,
+                    content: ev.target.result
+                });
+                renderAttachments();
+            };
+            // Read as text (assuming coding assistant context)
+            reader.readAsText(file);
+        });
+        
+        fileInput.value = ""; // Reset input
+    });
+}
+
+function renderAttachments() {
+    if (!attachmentArea) return;
+    
+    attachmentArea.innerHTML = "";
+    if (attachedFiles.length > 0) {
+        attachmentArea.classList.add("show");
+        attachedFiles.forEach((file, index) => {
+            const chip = document.createElement("div");
+            chip.className = "attachment-chip";
+            
+            const icon = document.createElement("span");
+            icon.innerHTML = ICON_FILE;
+            icon.style.display = "flex";
+            
+            const name = document.createElement("span");
+            name.textContent = file.name;
+            
+            const remove = document.createElement("span");
+            remove.className = "attachment-remove";
+            remove.innerHTML = ICON_CLOSE;
+            remove.onclick = () => {
+                attachedFiles.splice(index, 1);
+                renderAttachments();
+            };
+            
+            chip.appendChild(icon);
+            chip.appendChild(name);
+            chip.appendChild(remove);
+            attachmentArea.appendChild(chip);
+        });
+    } else {
+        attachmentArea.classList.remove("show");
+    }
+}
+
 async function loadSidebar() {
     historyListEl.innerHTML = "";
     let savedChats = [];
@@ -483,6 +554,8 @@ async function loadConversation(chatId) {
     messagesEl.innerHTML = "";
     currentChatId = chatId;
     chatHistory = [];
+    attachedFiles = []; // Clear attachments on chat switch
+    renderAttachments();
     
     let data = null;
 
@@ -514,6 +587,8 @@ if(newBtn) {
         showEmptyState(true); 
         promptInput.value = ""; 
         chatHistory = []; 
+        attachedFiles = []; // Clear attachments
+        renderAttachments();
         currentChatId = generateUUID(); 
         promptInput.focus();
         loadSidebar();
@@ -552,15 +627,48 @@ async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
 
-  const prompt = promptInput.value.trim();
-  if(!prompt) return;
+  // Combine Prompt with Attachments
+  let promptText = promptInput.value.trim();
+  
+  if (attachedFiles.length > 0) {
+      let fileContext = "\n\n--- User Uploaded Files ---\n";
+      attachedFiles.forEach(f => {
+          fileContext += `File: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n\n`;
+      });
+      // Append file context to prompt, but show original prompt in chat bubble for cleanliness
+      // Actually, standard is to show user what they sent.
+      // We will send the combined text to backend, but maybe just show simple prompt in UI?
+      // For simplicity in this demo: We will append it effectively.
+      if (promptText) {
+          promptText += fileContext;
+      } else {
+          // If only files sent
+          promptText = "Analyze the attached files." + fileContext;
+      }
+  }
+
+  if(!promptText) return;
 
   updateButtonState('loading');
   abortController = new AbortController();
 
-  appendMessage(prompt, "user");
-  chatHistory.push({ role: "user", content: prompt });
+  // Show in UI (Truncate very long file content for UI if needed, but here we just show prompt)
+  // If files were attached, we might want to indicate that in the user message bubble
+  let uiPrompt = promptInput.value.trim();
+  if (attachedFiles.length > 0) {
+      if (!uiPrompt) uiPrompt = "Analyze the attached files.";
+      uiPrompt += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attachedFiles.map(f=>f.name).join(', ')}]</span>`;
+  }
+
+  appendMessage(uiPrompt, "user");
+  // Save exact text sent to history
+  chatHistory.push({ role: "user", content: promptText });
+  
+  // Clear Input & Attachments
   promptInput.value = "";
+  attachedFiles = [];
+  renderAttachments();
+  
   showEmptyState(false); 
 
   const botMsgDiv = appendMessage("", "bot");
@@ -577,9 +685,9 @@ async function onSubmit(e){
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ 
-          prompt: prompt,
+          prompt: promptText, // Send the full text including files
           history: historyPayload,
-          mode: currentMode // Send 'speed' or 'efficient'
+          mode: currentMode 
       }),
       signal: abortController.signal
     });
@@ -814,7 +922,12 @@ function appendMessage(text, role = "bot"){
   const div = document.createElement("div");
   div.className = `message ${role === "user" ? "user" : "bot"}`;
   if(!text) { messagesEl.appendChild(div); return div; }
-  div.appendChild(renderMessageContent(text));
+  div.innerHTML = text; // Changed to innerHTML to support <br> in formatText
+  // For bot messages we usually re-render fully, but for user prompt with span this is safer.
+  if (role === 'bot') {
+      div.innerHTML = ""; // Clear for streaming
+      div.appendChild(renderMessageContent(text));
+  }
   messagesEl.appendChild(div);
   messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
   return div;
