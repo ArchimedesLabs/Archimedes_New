@@ -677,10 +677,12 @@ async function onSubmit(e){
   if (attachedFiles.length > 0) {
       attachedFiles.forEach(f => {
           if (f.type === 'image') {
-              // For images, we send a special marker block
-              fileData.push(`\n\n[IMAGE_UPLOAD: ${f.name}]\n${f.content}\n[END_IMAGE]`);
+              // FIXED: Do NOT send the raw image base64 to the Chat LLM.
+              // Just send a placeholder saying an image was attached.
+              // The OCR content will be appended below in the 'OCR' block.
+              fileData.push(`\n\n[Attached Image: ${f.name}] (Content processed via OCR below)`);
           } else {
-              // For text files
+              // For text files, we still send content as usual
               fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
           }
       });
