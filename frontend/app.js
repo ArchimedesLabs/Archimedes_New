@@ -233,13 +233,11 @@ if (openAuthBtn) {
 // --- 5. Upgrade/Design Button Logic ---
 
 async function checkLoginStatus() {
-    console.log("Checking login status...");
     try {
         const res = await fetch('/api/health?t=' + Date.now());
         if(res.ok) {
             const data = await res.json();
             if(data.user) {
-                console.log("User logged in:", data.user);
                 isLoggedIn = true;
                 
                 if(openAuthBtn) openAuthBtn.style.display = 'none';
@@ -290,14 +288,11 @@ async function checkLoginStatus() {
                     showClaimModal();
                 }
             } else {
-                console.log("User not logged in.");
                 if(openAuthBtn) openAuthBtn.style.display = 'flex';
                 if(userTopProfile) userTopProfile.style.display = 'none';
             }
         }
-    } catch(e) {
-        console.log("Health check failed, assuming guest", e);
-    }
+    } catch(e) {}
 }
 
 function updateBranding() {
@@ -413,7 +408,7 @@ if (closeUpgradeModalOverlay) {
     closeUpgradeModalOverlay.addEventListener("click", () => upgradeModal.classList.remove("active"));
 }
 
-// === FILE UPLOAD LOGIC (Text/Code Only) ===
+// === FILE UPLOAD LOGIC (IMAGE & TEXT SUPPORT) ===
 if (uploadBtn && fileInput) {
     uploadBtn.addEventListener("click", () => {
         fileInput.click();
@@ -426,23 +421,32 @@ if (uploadBtn && fileInput) {
         files.forEach(file => {
             if (attachedFiles.some(f => f.name === file.name)) return;
             
-            // IGNORE IMAGES
-            if (file.type.startsWith('image/')) {
-                alert(`File "${file.name}" is an image. Image reading (OCR) is disabled.`);
-                return;
-            }
-
             const reader = new FileReader();
+
+            // CHECK FOR IMAGES (New Feature: Enabled)
+            if (file.type.startsWith('image/')) {
+                reader.onload = (ev) => {
+                    attachedFiles.push({
+                        name: file.name,
+                        type: 'image',
+                        content: ev.target.result // Base64 Data URL
+                    });
+                    renderAttachments();
+                };
+                reader.readAsDataURL(file);
+            } 
             // TEXT/CODE FILES
-            reader.onload = (ev) => {
-                attachedFiles.push({
-                    name: file.name,
-                    type: 'text',
-                    content: ev.target.result // Text Content
-                });
-                renderAttachments();
-            };
-            reader.readAsText(file);
+            else {
+                reader.onload = (ev) => {
+                    attachedFiles.push({
+                        name: file.name,
+                        type: 'text',
+                        content: ev.target.result // Text Content
+                    });
+                    renderAttachments();
+                };
+                reader.readAsText(file);
+            }
         });
         
         fileInput.value = ""; 
@@ -482,6 +486,20 @@ function renderAttachments() {
     } else {
         attachmentArea.classList.remove("show");
     }
+}
+
+// === HELPER: VISION ANALYSIS ===
+async function processImagesWithVision(images) {
+    if (!images || images.length === 0) return [];
+    try {
+        const res = await fetch(apiBase + "/api/vision", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ images: images })
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return data.results || [];
+    } catch (err) { console.error(err); return []; }
 }
 
 async function loadSidebar() {
@@ -631,30 +649,39 @@ async function onSubmit(e){
   if (isGenerating) return;
 
   let promptText = promptInput.value.trim();
-  
-  // PACKAGE FILES FOR BACKEND (TEXT ONLY)
   let fileData = [];
-  if (attachedFiles.length > 0) {
-      attachedFiles.forEach(f => {
-          // Send text content
-          fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
-      });
+
+  // --- NEW: PROCESS IMAGES WITH VISION BEFORE SENDING TO CODER ---
+  const imageFiles = attachedFiles.filter(f => f.type === 'image');
+  if (imageFiles.length > 0) {
+      const statusDiv = appendMessage("", "bot");
+      statusDiv.innerHTML = `<span style="color:#4D6BFE">Archimedes is viewing your images...</span>`;
       
-      if (promptText) {
-          promptText += fileData.join("\n");
-      } else {
-          promptText = "Analyze the attached files." + fileData.join("\n");
-      }
+      const visionResults = await processImagesWithVision(imageFiles);
+      statusDiv.remove(); // Remove loading status
+      
+      visionResults.forEach(r => {
+          fileData.push(`\n\n[VISION ANALYSIS: ${r.name}]\n${r.text}\n[END VISION]\n`);
+      });
   }
 
-  if(!promptText) return;
+  attachedFiles.filter(f => f.type === 'text').forEach(f => {
+      fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
+  });
+  
+  if (promptText) {
+      promptText += fileData.join("\n");
+  } else if (fileData.length > 0) {
+      promptText = "Analyze the attached files." + fileData.join("\n");
+  } else {
+      return;
+  }
 
   updateButtonState('loading');
   abortController = new AbortController();
 
-  let uiPrompt = promptInput.value.trim();
+  let uiPrompt = promptInput.value.trim() || "Analyze the attached files.";
   if (attachedFiles.length > 0) {
-      if (!uiPrompt) uiPrompt = "Analyze the attached files.";
       uiPrompt += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attachedFiles.map(f=>f.name).join(', ')}]</span>`;
   }
 
@@ -668,11 +695,7 @@ async function onSubmit(e){
   showEmptyState(false); 
 
   const botMsgDiv = appendMessage("", "bot");
-  const statusSpan = document.createElement("span");
-  statusSpan.className = "thinking-status";
-  statusSpan.style.color = "#4D6BFE"; 
-  statusSpan.textContent = currentMode === 'speed' ? "Archimedes is working..." : "Archimedes is thinking...";
-  botMsgDiv.appendChild(statusSpan);
+  botMsgDiv.innerHTML = `<span class="thinking-status" style="color:#4D6BFE">Archimedes is working...</span>`;
 
   try {
     const historyPayload = chatHistory.slice(0, -1).slice(-8);
@@ -710,7 +733,7 @@ async function onSubmit(e){
           const data = JSON.parse(line);
 
           if (data.status) {
-            statusSpan.textContent = "… " + data.status;
+             botMsgDiv.firstChild.textContent = "… " + data.status;
           } 
           else if (data.chunk) {
             if (isFirstChunk) {

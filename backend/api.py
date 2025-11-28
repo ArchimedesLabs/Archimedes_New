@@ -17,6 +17,9 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # [NEW] Import MongoDB Client
 from pymongo import MongoClient
 
+# --- NEW: Hugging Face Inference Client for Vision ---
+from huggingface_hub import InferenceClient
+
 # Load environment variables
 load_dotenv()
 
@@ -518,17 +521,83 @@ def get_greeting():
                 lines = [line.strip() for line in f if line.strip()]
         
         if not lines:
-            lines = ["From One Intelligence, Many", "Build Your Own Intelligence.", "AI: Assembled."]
+            lines = [
+                "From One Intelligence, Many",
+                "Build Your Own Intelligence.",
+                "AI: Assembled."
+            ]
             
         selected = random.choice(lines)
         cleaned = re.sub(r"'", "", selected).strip()
+        
         return jsonify({"greeting": cleaned})
         
     except Exception as e:
         return jsonify({"greeting": "Build Your Own Intelligence."})
 
+# -------------------- NEW VISION ENDPOINT (LLAMA 3.2 11B VISION) --------------------
+@app.route("/api/vision", methods=["POST"])
+def vision_analyze():
+    """
+    Accepts JSON { images: [ { name, content (base64) } ] }
+    Uses Hugging Face Llama 3.2 Vision to analyze.
+    """
+    hf_token = os.getenv("HF_TOKEN")
+    if not hf_token:
+        return jsonify({"success": False, "error": "Server missing HF_TOKEN"}), 500
+
+    try:
+        data = request.get_json(silent=True) or {}
+        images = data.get("images") or []
+        results = []
+
+        # Using meta-llama/Llama-3.2-11B-Vision-Instruct (Open Source, Free on HF)
+        client = InferenceClient(api_key=hf_token)
+        model_id = "meta-llama/Llama-3.2-11B-Vision-Instruct"
+
+        for img_obj in images:
+            name = img_obj.get("name", "image")
+            content = img_obj.get("content", "")
+            
+            # Ensure proper Data URL format
+            image_url = content
+            if not image_url.startswith("data:"):
+                # Default to png if missing prefix
+                image_url = f"data:image/png;base64,{content}"
+
+            messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Analyze this image. If it contains code, transcribe it. If it is a UI, describe the layout and elements technically so a developer can recreate it."},
+                        {"type": "image_url", "image_url": {"url": image_url}}
+                    ]
+                }
+            ]
+
+            try:
+                # Call Hugging Face Inference API
+                completion = client.chat.completions.create(
+                    model=model_id, 
+                    messages=messages, 
+                    max_tokens=800
+                )
+                text_response = completion.choices[0].message.content
+                results.append({"name": name, "text": text_response})
+            except Exception as hf_err:
+                print(f"HF Vision Error for {name}: {hf_err}")
+                results.append({"name": name, "text": "Vision analysis failed for this image."})
+
+        return jsonify({"success": True, "results": results})
+
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(e), "results": []}), 500
+# --------------------------------------------------------------------------------
+
 @app.route("/api/ask", methods=["POST"])
 def ask():
+    # If the Archimedes module failed to load, return error
     if arch is None:
         return jsonify({"error": "Backend not initialized. Check server logs."}), 500
     
@@ -540,12 +609,15 @@ def ask():
 
     def generate():
         try:
+            # 1. DRAFTER STEP
             yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
             draft = arch.drafter_chain.invoke({"request": prompt})
             
+            # 2. CRITIC STEP
             yield json.dumps({"status": "Reviewing code logic..."}) + "\n"
             critique = arch.critic_chain.invoke({"request": prompt, "draft": draft})
             
+            # 3. REFINER STEP
             yield json.dumps({"status": "Polishing final code..."}) + "\n"
             final_response = arch.refiner_chain.invoke({
                 "request": prompt, 
@@ -553,8 +625,10 @@ def ask():
                 "critique": critique
             })
             
+            # SEND FINAL RESULT
             yield json.dumps({"chunk": final_response}) + "\n"
 
+            # 4. GENERATE TITLE (Optional)
             try:
                 new_title = arch.title_chain.invoke({"request": prompt, "final_version": final_response})
                 yield json.dumps({"title": new_title}) + "\n"
