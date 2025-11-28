@@ -10,13 +10,19 @@ const newBtn = document.getElementById("newBtn");
 const designAiBtn = document.getElementById("designAiBtn"); // New button
 const historyListEl = document.getElementById("historyList");
 
-// New Design & Project Elements
+// New Design & Project Elements (Index Page SPA elements)
 const projectListEl = document.getElementById("projectList");
 const sidebarLabel = document.getElementById("sidebarLabel");
 const chatArea = document.getElementById("chatArea");
 const designArea = document.getElementById("designArea");
 const composerArea = document.getElementById("composerArea");
 const designGreeting = document.getElementById("designGreeting");
+
+// --- NEW: Design Page Specific Elements (design.html) ---
+const designPromptForm = document.getElementById("designPromptForm");
+const designPromptInput = document.getElementById("designPromptInput");
+const designMessagesEl = document.getElementById("designMessages");
+const designSendBtn = document.getElementById("designSendBtn");
 
 // New Top Right Profile Elements
 const userTopProfile = document.getElementById("user-top-profile");
@@ -89,12 +95,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
     await checkLoginStatus();
     currentChatId = generateUUID();
-    loadSidebar();
+    
+    // Only load sidebar if the element exists (index.html)
+    if (historyListEl) loadSidebar();
+    
+    // Auto-focus logic
+    if (promptInput) promptInput.focus();
+    if (designPromptInput) designPromptInput.focus();
 });
 
 // --- 0. Model Menu Logic (UPDATED) ---
 function toggleModelMenu() {
-    modelMenu.classList.toggle("show");
+    if(modelMenu) modelMenu.classList.toggle("show");
 }
 
 function selectModel(mode) {
@@ -105,15 +117,17 @@ function selectModel(mode) {
     document.querySelectorAll('.model-option').forEach(el => el.classList.remove('selected'));
     
     if (mode === 'speed') {
-        document.getElementById('option-speed').classList.add('selected');
-        modelBtnText.textContent = "Fast";
+        const speedOpt = document.getElementById('option-speed');
+        if(speedOpt) speedOpt.classList.add('selected');
+        if(modelBtnText) modelBtnText.textContent = "Fast";
     } else {
-        document.getElementById('option-efficient').classList.add('selected');
-        modelBtnText.textContent = "Efficient";
+        const effOpt = document.getElementById('option-efficient');
+        if(effOpt) effOpt.classList.add('selected');
+        if(modelBtnText) modelBtnText.textContent = "Efficient";
     }
     
     // Close menu
-    modelMenu.classList.remove("show");
+    if(modelMenu) modelMenu.classList.remove("show");
 }
 window.toggleModelMenu = toggleModelMenu;
 window.selectModel = selectModel;
@@ -134,7 +148,7 @@ document.addEventListener("click", (e) => {
         settingsMenu.classList.remove("show");
     }
     // Close Model Menu
-    if (modelMenu && modelMenu.classList.contains("show") && !modelMenu.contains(e.target) && !modelSelectorBtn.contains(e.target)) {
+    if (modelMenu && modelMenu.classList.contains("show") && !modelMenu.contains(e.target) && (!modelSelectorBtn || !modelSelectorBtn.contains(e.target))) {
         modelMenu.classList.remove("show");
     }
     // Close User Profile Menu
@@ -178,7 +192,7 @@ if (deleteHistoryBtn) {
     });
 }
 function closeDeleteModal() {
-    deleteModal.classList.remove("active");
+    if(deleteModal) deleteModal.classList.remove("active");
 }
 if (cancelDeleteBtn) cancelDeleteBtn.addEventListener("click", closeDeleteModal);
 if (closeDeleteModalBtn) closeDeleteModalBtn.addEventListener("click", closeDeleteModal);
@@ -190,8 +204,8 @@ if (confirmDeleteBtn) {
             if (isLoggedIn) await fetch('/api/delete_history', { method: 'POST' });
             localStorage.removeItem("archimedes_chats");
             
-            historyListEl.innerHTML = "";
-            messagesEl.innerHTML = "";
+            if(historyListEl) historyListEl.innerHTML = "";
+            if(messagesEl) messagesEl.innerHTML = "";
             showEmptyState(true);
             chatHistory = [];
             currentChatId = generateUUID();
@@ -495,6 +509,8 @@ function renderAttachments() {
 }
 
 async function loadSidebar() {
+    if(!historyListEl) return; // Guard for Design page which might not have this
+    
     historyListEl.innerHTML = "";
     let savedChats = [];
 
@@ -552,7 +568,7 @@ async function loadConversation(chatId) {
     if (isGenerating) return; 
     if(chatId === currentChatId) return;
 
-    messagesEl.innerHTML = "";
+    if(messagesEl) messagesEl.innerHTML = "";
     currentChatId = chatId;
     chatHistory = [];
     attachedFiles = []; // Clear attachments on chat switch
@@ -584,29 +600,36 @@ if(newBtn) {
         exitDesignMode(); 
 
         if (isGenerating) return;
-        messagesEl.innerHTML = ""; 
+        if(messagesEl) messagesEl.innerHTML = ""; 
         showEmptyState(true); 
-        promptInput.value = ""; 
+        if(promptInput) promptInput.value = ""; 
         chatHistory = []; 
         attachedFiles = []; // Clear attachments
         renderAttachments();
         currentChatId = generateUUID(); 
-        promptInput.focus();
+        if(promptInput) promptInput.focus();
         loadSidebar();
     });
 }
 
-sendBtn.addEventListener("click", (e) => {
-    if (isGenerating) {
-        e.preventDefault();
-        e.stopPropagation();
-        stopGeneration();
-    }
-});
+if (sendBtn) {
+    sendBtn.addEventListener("click", (e) => {
+        if (isGenerating) {
+            e.preventDefault();
+            e.stopPropagation();
+            stopGeneration();
+        }
+    });
+}
 
-promptForm.addEventListener("submit", onSubmit);
+if (promptForm) {
+    promptForm.addEventListener("submit", onSubmit);
+}
 
 function updateButtonState(state) {
+    // Check if element exists (might be absent on design page)
+    if (!sendBtn) return;
+    
     if (state === 'loading') {
         isGenerating = true;
         sendBtn.innerHTML = ICON_STOP;
@@ -621,6 +644,12 @@ function stopGeneration() {
         abortController.abort();
         abortController = null;
         updateButtonState('idle');
+        
+        // Handle stop for design page too
+        if(designSendBtn) {
+            isGenerating = false;
+            designSendBtn.innerHTML = ICON_SEND;
+        }
     }
 }
 
@@ -636,14 +665,9 @@ async function onSubmit(e){
       attachedFiles.forEach(f => {
           fileContext += `File: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n\n`;
       });
-      // Append file context to prompt, but show original prompt in chat bubble for cleanliness
-      // Actually, standard is to show user what they sent.
-      // We will send the combined text to backend, but maybe just show simple prompt in UI?
-      // For simplicity in this demo: We will append it effectively.
       if (promptText) {
           promptText += fileContext;
       } else {
-          // If only files sent
           promptText = "Analyze the attached files." + fileContext;
       }
   }
@@ -653,8 +677,6 @@ async function onSubmit(e){
   updateButtonState('loading');
   abortController = new AbortController();
 
-  // Show in UI (Truncate very long file content for UI if needed, but here we just show prompt)
-  // If files were attached, we might want to indicate that in the user message bubble
   let uiPrompt = promptInput.value.trim();
   if (attachedFiles.length > 0) {
       if (!uiPrompt) uiPrompt = "Analyze the attached files.";
@@ -765,6 +787,7 @@ function generateUUID() {
 }
 
 function showEmptyState(show = true){
+  if (!messagesEl) return;
   if(show){
     // DYNAMIC LOGO SELECTION
     const logoSrc = isPlusUser ? "logo-plus.png" : "logo.png";
@@ -916,26 +939,33 @@ function createCodeBlockElement(language, codeText) {
 }
 
 function appendMessage(text, role = "bot"){
-  if(messagesEl.classList.contains("empty")){
-    messagesEl.innerHTML = "";
-    messagesEl.classList.remove("empty");
+  // If elements don't exist (e.g. Design page might not have 'messagesEl'), use designMessagesEl if available
+  const targetEl = messagesEl || designMessagesEl;
+  if (!targetEl) return null;
+
+  if(targetEl.classList.contains("empty")){
+    targetEl.innerHTML = "";
+    targetEl.classList.remove("empty");
   }
   const div = document.createElement("div");
   div.className = `message ${role === "user" ? "user" : "bot"}`;
-  if(!text) { messagesEl.appendChild(div); return div; }
-  div.innerHTML = text; // Changed to innerHTML to support <br> in formatText
-  // For bot messages we usually re-render fully, but for user prompt with span this is safer.
+  if(!text) { targetEl.appendChild(div); return div; }
+  
   if (role === 'bot') {
       div.innerHTML = ""; // Clear for streaming
       div.appendChild(renderMessageContent(text));
+  } else {
+      div.innerHTML = text;
   }
-  messagesEl.appendChild(div);
-  messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+  targetEl.appendChild(div);
+  targetEl.scrollTo({ top: targetEl.scrollHeight, behavior: 'smooth' });
   return div;
 }
 
 // --- Modal Logic ---
 function openFileModal(filename, content) {
+    if(!fileModal) return;
+
     fileModalTitle.textContent = filename || "File Viewer";
     fileModalCode.textContent = content;
     
@@ -966,25 +996,26 @@ if (closeFileModalOverlay) {
     });
 }
 
-// --- Design Mode Logic (NEW) ---
-
+// --- Design Mode Logic (Index Page Toggle) ---
 async function enterDesignMode() {
+    if(!chatArea || !designArea) return; // Guard for separate page scenario
+
     // 1. UI Toggle
     chatArea.style.display = 'none';
-    composerArea.style.display = 'none'; // Hide input in design mode
-    designArea.style.display = 'flex'; // Use flex to center content like empty state
+    if(composerArea) composerArea.style.display = 'none'; 
+    designArea.style.display = 'flex'; 
     
-    historyListEl.style.display = 'none';
-    projectListEl.style.display = 'flex';
+    if(historyListEl) historyListEl.style.display = 'none';
+    if(projectListEl) projectListEl.style.display = 'flex';
     
-    sidebarLabel.textContent = "Previous Projects";
+    if(sidebarLabel) sidebarLabel.textContent = "Previous Projects";
     
     // 2. Fetch Random Greeting
     try {
         const res = await fetch('/api/greetings');
         if (res.ok) {
             const data = await res.json();
-            if (data.greeting) {
+            if (data.greeting && designGreeting) {
                 designGreeting.textContent = data.greeting;
             }
         }
@@ -994,13 +1025,120 @@ async function enterDesignMode() {
 }
 
 function exitDesignMode() {
+    if(!chatArea || !designArea) return;
+
     // Return to Standard Chat
     designArea.style.display = 'none';
     chatArea.style.display = 'block'; 
-    composerArea.style.display = 'flex';
+    if(composerArea) composerArea.style.display = 'flex';
     
-    projectListEl.style.display = 'none';
-    historyListEl.style.display = 'flex'; // Restore history list
+    if(projectListEl) projectListEl.style.display = 'none';
+    if(historyListEl) historyListEl.style.display = 'flex'; 
     
-    sidebarLabel.textContent = "Recent Chats";
+    if(sidebarLabel) sidebarLabel.textContent = "Recent Chats";
+}
+
+/* =========================================
+   NEW: DESIGN PAGE CHAT LOGIC (design.html)
+   ========================================= */
+
+if (designPromptForm) {
+    designPromptForm.addEventListener("submit", onDesignSubmit);
+}
+
+async function onDesignSubmit(e) {
+    e.preventDefault();
+    if (isGenerating) return;
+    
+    const text = designPromptInput.value.trim();
+    if (!text) return;
+
+    // 1. UI Cleanup
+    designPromptInput.value = "";
+    if (designMessagesEl && designMessagesEl.classList.contains("empty")) {
+        designMessagesEl.classList.remove("empty");
+        designMessagesEl.innerHTML = "";
+    }
+
+    // 2. Append User Message
+    const userDiv = document.createElement("div");
+    userDiv.className = "message user";
+    userDiv.textContent = text;
+    designMessagesEl.appendChild(userDiv);
+    designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
+
+    // 3. Append Bot "Thinking"
+    const botDiv = document.createElement("div");
+    botDiv.className = "message bot";
+    const statusSpan = document.createElement("span");
+    statusSpan.className = "thinking-status";
+    statusSpan.style.color = "#4D6BFE";
+    statusSpan.textContent = "Designing architecture...";
+    botDiv.appendChild(statusSpan);
+    designMessagesEl.appendChild(botDiv);
+
+    // 4. Update Button State
+    isGenerating = true;
+    if (designSendBtn) designSendBtn.innerHTML = ICON_STOP;
+    
+    abortController = new AbortController();
+
+    try {
+        // Reuse the main /api/ask endpoint but contextually prepended
+        const response = await fetch(apiBase + "/api/ask", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ 
+                prompt: "DESIGN SPECIFICATION TASK: " + text, 
+                history: [], // Design mode starts fresh usually
+                mode: 'efficient' 
+            }),
+            signal: abortController.signal
+        });
+
+        if(!response.ok) throw new Error("Server error");
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let finalFullText = "";
+        let isFirstChunk = true;
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop(); 
+
+            for (const line of lines) {
+                if (!line.trim()) continue;
+                try {
+                    const data = JSON.parse(line);
+                    // Handle chunks
+                    if (data.chunk) {
+                        if (isFirstChunk) {
+                            botDiv.innerHTML = ""; 
+                            isFirstChunk = false;
+                        }
+                        finalFullText += data.chunk;
+                        // Use renderMessageContent for formatting
+                        const frag = renderMessageContent(finalFullText);
+                        botDiv.innerHTML = ""; 
+                        botDiv.appendChild(frag);
+                        designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
+                    }
+                } catch (err) { console.error(err); }
+            }
+        }
+    } catch (err) {
+        if (err.name !== 'AbortError') {
+            botDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${err.message}</span>`;
+        }
+    } finally {
+        isGenerating = false;
+        if (designSendBtn) designSendBtn.innerHTML = ICON_SEND;
+        abortController = null;
+    }
 }

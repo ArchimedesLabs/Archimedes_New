@@ -35,7 +35,7 @@
         </a>
         
         <div class="history-label" style="font-size: 11px; font-weight: 600; color: #8e8ea0; text-transform: uppercase; letter-spacing: 1px; margin: 15px 0 5px 4px;">My Designs</div>
-        <div class="history-list">
+        <div class="history-list" id="designHistoryList">
              <div class="history-item" style="cursor: default; opacity: 0.7;">No saved models</div>
         </div>
       </nav>
@@ -46,20 +46,36 @@
         <h1 class="title">AI Designer</h1>
       </header>
 
-      <section class="chat-area" style="display: flex; align-items: center; justify-content: center; height: 100%;">
-        <div class="messages empty">
+      <section id="designChatArea" class="chat-area">
+        <div id="designMessages" class="messages empty">
             <div class="empty-state">
                 <div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" /></div>
                 <h2>Build Your Own Intelligence.</h2>
-                <p style="color: var(--text-muted); margin-top: 10px;">Configuration workspace loaded.</p>
+                <p style="color: var(--text-muted); margin-top: 10px;">Describe the AI specialist you wish to create.</p>
             </div>
         </div>
       </section>
+
+      <div class="composer-container">
+        <form id="designPromptForm" class="composer" autocomplete="off" onsubmit="return false;">
+          <input id="designPromptInput" class="prompt-input" type="text" placeholder="E.g., 'Create a Python expert for data analysis'" maxlength="4000" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          
+          <button id="designSendBtn" class="btn primary" type="submit" aria-label="Send">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+          </button>
+        </form>
+        <div class="disclaimer">AI Designer (Beta) may produce inaccurate configurations.</div>
+      </div>
     </main>
   </div>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="app.js"></script>
   <script>
-    // Minimal script to ensure theme consistency
+    // Ensure theme is applied immediately
     const theme = localStorage.getItem("archimedes_theme");
     if (theme === "light") {
         document.body.classList.add("light-theme");
