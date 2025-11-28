@@ -413,7 +413,7 @@ if (closeUpgradeModalOverlay) {
     closeUpgradeModalOverlay.addEventListener("click", () => upgradeModal.classList.remove("active"));
 }
 
-// === NEW: UPLOAD HANDLING LOGIC (Support Images) ===
+// === FILE UPLOAD LOGIC (Text/Code Only) ===
 if (uploadBtn && fileInput) {
     uploadBtn.addEventListener("click", () => {
         fileInput.click();
@@ -426,58 +426,23 @@ if (uploadBtn && fileInput) {
         files.forEach(file => {
             if (attachedFiles.some(f => f.name === file.name)) return;
             
-            const reader = new FileReader();
-            
-            // CHECK IF IMAGE
+            // IGNORE IMAGES
             if (file.type.startsWith('image/')) {
-                // make onload async so we can call OCR immediately
-                reader.onload = async (ev) => {
-                    const dataUrl = ev.target.result;
-                    attachedFiles.push({
-                        name: file.name,
-                        type: 'image',
-                        content: dataUrl // Base64 Data URL
-                    });
-                    renderAttachments();
-
-                    // AUTOMATIC: Process uploaded image immediately with OCR and show result
-                    try {
-                        const ocrResults = await processImagesForOCR([{ name: file.name, type: 'image', content: dataUrl }]);
-                        if (ocrResults && ocrResults.length > 0) {
-                            const res = ocrResults[0];
-                            const safeName = res.name || file.name;
-                            const text = res.text || "";
-
-                            // Append OCR result as a bot/system message so user gets immediate feedback
-                            if (messagesEl) {
-                                const botDiv = appendMessage("", "bot");
-                                if (text.trim()) {
-                                    botDiv.appendChild(renderMessageContent(`[OCR ${safeName}]:\n` + text));
-                                } else {
-                                    botDiv.appendChild(renderMessageContent(`[OCR ${safeName}]: No text extracted`));
-                                }
-                                messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
-                                chatHistory.push({ role: "bot", content: `[OCR ${safeName}]\n` + text });
-                                saveCurrentChat(null);
-                            }
-                        }
-                    } catch (err) {
-                        console.error("Auto OCR failed:", err);
-                    }
-                };
-                reader.readAsDataURL(file); // Important for images
-            } else {
-                // TEXT/CODE FILES
-                reader.onload = (ev) => {
-                    attachedFiles.push({
-                        name: file.name,
-                        type: 'text',
-                        content: ev.target.result // Text Content
-                    });
-                    renderAttachments();
-                };
-                reader.readAsText(file);
+                alert(`File "${file.name}" is an image. Image reading (OCR) is disabled.`);
+                return;
             }
+
+            const reader = new FileReader();
+            // TEXT/CODE FILES
+            reader.onload = (ev) => {
+                attachedFiles.push({
+                    name: file.name,
+                    type: 'text',
+                    content: ev.target.result // Text Content
+                });
+                renderAttachments();
+            };
+            reader.readAsText(file);
         });
         
         fileInput.value = ""; 
@@ -516,38 +481,6 @@ function renderAttachments() {
         });
     } else {
         attachmentArea.classList.remove("show");
-    }
-}
-
-// --------- IMAGE OCR helper (calls backend /api/vision) -----------
-async function processImagesForOCR(images) {
-    // images: array of { name, type, content } where content for images is dataURL
-    if (!images || images.length === 0) return [];
-
-    const payloadImages = images
-        .filter(f => f.type === 'image')
-        .map(f => ({ name: f.name, content: f.content }));
-
-    if (payloadImages.length === 0) return [];
-
-    try {
-        const res = await fetch(apiBase + "/api/vision", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ images: payloadImages })
-        });
-        if (!res.ok) {
-            console.warn("Vision OCR failed:", await res.text());
-            return [];
-        }
-        const data = await res.json();
-        if (data && data.success && Array.isArray(data.results)) {
-            return data.results; // [{name, text}, ...]
-        }
-        return [];
-    } catch (err) {
-        console.error("processImagesForOCR error:", err);
-        return [];
     }
 }
 
@@ -699,48 +632,13 @@ async function onSubmit(e){
 
   let promptText = promptInput.value.trim();
   
-  // PACKAGE FILES FOR BACKEND (HANDLE IMAGES VS TEXT)
+  // PACKAGE FILES FOR BACKEND (TEXT ONLY)
   let fileData = [];
   if (attachedFiles.length > 0) {
       attachedFiles.forEach(f => {
-          if (f.type === 'image') {
-              // FIXED: Do NOT send the raw image base64 to the Chat LLM.
-              // Just send a placeholder saying an image was attached.
-              // The OCR content will be appended below in the 'OCR' block.
-              fileData.push(`\n\n[Attached Image: ${f.name}] (Content processed via OCR below)`);
-          } else {
-              // For text files, we still send content as usual
-              fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
-          }
+          // Send text content
+          fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
       });
-
-      // If there are attached images, call the backend OCR endpoint first
-      const imageFiles = attachedFiles.filter(f => f.type === 'image');
-      if (imageFiles.length > 0) {
-          // show a temporary status to the user
-          const ocrStatus = document.createElement("div");
-          ocrStatus.className = "ocr-status";
-          ocrStatus.textContent = "Extracting text from attached images...";
-          if (messagesEl) messagesEl.appendChild(ocrStatus);
-          try {
-              const ocrResults = await processImagesForOCR(imageFiles);
-              // append OCR results to fileData as text blocks
-              ocrResults.forEach(r => {
-                  const safeName = r.name || 'image';
-                  const text = r.text || "";
-                  if (text.trim()) {
-                      fileData.push(`\n\n[IMAGE_OCR: ${safeName}]\n${text}\n[END_IMAGE_OCR]\n`);
-                  } else {
-                      fileData.push(`\n\n[IMAGE_OCR: ${safeName}]\n<No text extracted>\n[END_IMAGE_OCR]\n`);
-                  }
-              });
-          } catch (e) {
-              console.error("OCR processing failed", e);
-              // continue without OCR results
-          } finally {
-              if (ocrStatus && ocrStatus.parentNode) ocrStatus.parentNode.removeChild(ocrStatus);
-          }
-      }
       
       if (promptText) {
           promptText += fileData.join("\n");
