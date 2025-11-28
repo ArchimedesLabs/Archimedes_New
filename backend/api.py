@@ -569,27 +569,46 @@ def get_greeting():
 
 @app.route("/api/ask", methods=["POST"])
 def ask():
+    # If the Archimedes module failed to load, return error
     if arch is None:
-        return jsonify({"error": "Backend not initialized."}), 500
+        return jsonify({"error": "Backend not initialized. Check server logs."}), 500
     
     data = request.get_json(force=True) or {}
     prompt = data.get("prompt")
-    raw_history = data.get("history", []) 
-    mode = data.get("mode", "efficient")
+    # Note: 'mode' and 'history' are available if needed
     
     if not prompt:
         return jsonify({"error": "Missing 'prompt'"}), 400
 
-    chat_history = []
-    for msg in raw_history:
-        if msg.get('role') == 'user':
-            chat_history.append(HumanMessage(content=msg.get('content')))
-        else:
-            chat_history.append(AIMessage(content=msg.get('content')))
-
     def generate():
         try:
-            yield json.dumps({"status": "Streaming not shown in snippet"}) + "\n"
+            # 1. DRAFTER STEP
+            yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
+            draft = arch.drafter_chain.invoke({"request": prompt})
+            
+            # 2. CRITIC STEP
+            yield json.dumps({"status": "Reviewing code logic..."}) + "\n"
+            critique = arch.critic_chain.invoke({"request": prompt, "draft": draft})
+            
+            # 3. REFINER STEP
+            yield json.dumps({"status": "Polishing final code..."}) + "\n"
+            final_response = arch.refiner_chain.invoke({
+                "request": prompt, 
+                "draft": draft, 
+                "critique": critique
+            })
+            
+            # SEND FINAL RESULT
+            yield json.dumps({"chunk": final_response}) + "\n"
+
+            # 4. GENERATE TITLE (Optional)
+            try:
+                # We yield a title so the frontend sidebar updates
+                new_title = arch.title_chain.invoke({"request": prompt, "final_version": final_response})
+                yield json.dumps({"title": new_title}) + "\n"
+            except:
+                pass
+
         except Exception as e:
             traceback.print_exc()
             yield json.dumps({"error": str(e)}) + "\n"
