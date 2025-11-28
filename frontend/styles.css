@@ -465,3 +465,80 @@ body {
   .top-right-auth { top: 10px; right: 12px; }
   .model-menu { bottom: 80px; width: 280px; }
 }
+
+/* --- ATTACHMENTS & UPLOAD (NEW) --- */
+.btn-upload {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    transition: all 0.2s;
+    margin-right: 4px; /* Space between pin and input */
+    flex-shrink: 0;
+}
+
+.btn-upload:hover {
+    background: rgba(255,255,255,0.1);
+    color: var(--text-main);
+}
+
+.light-theme .btn-upload:hover {
+    background: rgba(0,0,0,0.05);
+    color: #111827;
+}
+
+/* Area above the input box for file chips */
+.attachment-area {
+    width: 100%;
+    max-width: 760px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px; 
+    display: none; /* Hidden until files are added */
+}
+
+.attachment-area.show {
+    display: flex;
+}
+
+.attachment-chip {
+    background: #2a2a2f;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    color: #ececf1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    animation: fadeIn 0.2s ease;
+}
+
+.light-theme .attachment-chip {
+    background: #ffffff;
+    border-color: #e5e7eb;
+    color: #1f2937;
+}
+
+.attachment-remove {
+    cursor: pointer;
+    opacity: 0.6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    border-radius: 4px;
+}
+
+.attachment-remove:hover {
+    opacity: 1;
+    background: rgba(255,255,255,0.1);
+    color: #ff4d4d;
+}
