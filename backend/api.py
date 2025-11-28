@@ -5,7 +5,7 @@ import traceback
 import pathlib
 import re
 import shutil
-from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context
+from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
@@ -82,6 +82,12 @@ except Exception as e:
 
     def _load_members():
         if not os.path.exists(MEMBERS_FILE):
+            # Create empty file if missing to avoid errors
+            try:
+                with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
+                    json.dump([], f)
+            except:
+                pass
             return []
         try:
             with open(MEMBERS_FILE, 'r', encoding='utf-8') as f:
@@ -90,8 +96,11 @@ except Exception as e:
             return []
 
     def _save_members(members):
-        with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(members, f, indent=2)
+        try:
+            with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
+                json.dump(members, f, indent=2)
+        except Exception as e:
+            print(f"Error saving members locally: {e}")
 
     def add_member(email, expiry_iso, name=None, note=None):
         members = _load_members()
@@ -232,13 +241,19 @@ def health():
         if not is_plus:
             needs_claim = True
 
-    return jsonify({
+    resp = make_response(jsonify({
         "ok": ok,
         "user": user,
         "needs_claim": needs_claim,
         "is_plus": is_plus,
         "expiry": expiry_str
-    })
+    }))
+    
+    # Prevent caching of health check to ensure immediate state updates
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
 
 @app.route("/api/claim_plus", methods=["POST"])
 def claim_plus():
@@ -397,6 +412,7 @@ def auth(name):
         else:
             return "Authentication failed: email not available from provider.", 400
 
+        session.permanent = True # Ensure session persists
         session['user'] = {
             'email': user_info.get('email'),
             'name': user_info.get('name') or user_info.get('email'),

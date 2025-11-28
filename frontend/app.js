@@ -230,7 +230,8 @@ if (openAuthBtn) {
 async function checkLoginStatus() {
     console.log("Checking login status...");
     try {
-        const res = await fetch('/api/health');
+        // [UPDATE] ADDED CACHE BUSTING TIMESTAMP
+        const res = await fetch('/api/health?t=' + Date.now());
         if(res.ok) {
             const data = await res.json();
             if(data.user) {
