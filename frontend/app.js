@@ -7,10 +7,10 @@ const messagesEl = document.getElementById("messages");
 const promptForm = document.getElementById("promptForm");
 const promptInput = document.getElementById("promptInput");
 const newBtn = document.getElementById("newBtn");
-const designAiBtn = document.getElementById("designAiBtn"); // New button
+const designAiBtn = document.getElementById("designAiBtn"); 
 const historyListEl = document.getElementById("historyList");
 
-// New Design & Project Elements (Index Page SPA elements)
+// New Design & Project Elements
 const projectListEl = document.getElementById("projectList");
 const sidebarLabel = document.getElementById("sidebarLabel");
 const chatArea = document.getElementById("chatArea");
@@ -29,7 +29,6 @@ const userTopProfile = document.getElementById("user-top-profile");
 const userAvatar = document.getElementById("user-avatar");
 const topDisplayName = document.getElementById("top-display-name");
 const topDisplayPlan = document.getElementById("top-display-plan");
-// [NEW] Element for expiry date
 const topDisplayExpiry = document.getElementById("top-display-expiry");
 
 const openAuthBtn = document.getElementById("openAuthBtn");
@@ -55,7 +54,7 @@ const modalSignInBtn = document.getElementById("modalSignInBtn");
 const modalUpgradeBtn = document.getElementById("modalUpgradeBtn");
 const upgradeModalText = document.getElementById("upgradeModalText");
 
-// CLAIM MODAL ELEMENTS (NEW)
+// CLAIM MODAL ELEMENTS
 const claimModal = document.getElementById("claimModal");
 const claimBtn = document.getElementById("claimBtn");
 
@@ -81,9 +80,9 @@ let chatHistory = [];
 let isLoggedIn = false; 
 let isGenerating = false;
 let abortController = null;
-let currentMode = 'efficient'; // Default mode
-let isPlusUser = false; // NEW: Track membership status for UI
-let attachedFiles = []; // Store file contents
+let currentMode = 'efficient'; 
+let isPlusUser = false; 
+let attachedFiles = []; 
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
@@ -96,15 +95,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     await checkLoginStatus();
     currentChatId = generateUUID();
     
-    // Only load sidebar if the element exists (index.html)
     if (historyListEl) loadSidebar();
     
-    // Auto-focus logic
     if (promptInput) promptInput.focus();
     if (designPromptInput) designPromptInput.focus();
 });
 
-// --- 0. Model Menu Logic (UPDATED) ---
+// --- 0. Model Menu Logic ---
 function toggleModelMenu() {
     if(modelMenu) modelMenu.classList.toggle("show");
 }
@@ -113,7 +110,6 @@ function selectModel(mode) {
     if (isGenerating) return; 
     currentMode = mode;
     
-    // Update Menu Selection UI
     document.querySelectorAll('.model-option').forEach(el => el.classList.remove('selected'));
     
     if (mode === 'speed') {
@@ -126,7 +122,6 @@ function selectModel(mode) {
         if(modelBtnText) modelBtnText.textContent = "Efficient";
     }
     
-    // Close menu
     if(modelMenu) modelMenu.classList.remove("show");
 }
 window.toggleModelMenu = toggleModelMenu;
@@ -141,17 +136,13 @@ if (userTopProfile) {
     });
 }
 
-// Close menus when clicking outside
 document.addEventListener("click", (e) => {
-    // Close Settings Menu
     if (settingsMenu && settingsMenu.classList.contains("show") && !settingsMenu.contains(e.target) && e.target !== settingsBtn) {
         settingsMenu.classList.remove("show");
     }
-    // Close Model Menu
     if (modelMenu && modelMenu.classList.contains("show") && !modelMenu.contains(e.target) && (!modelSelectorBtn || !modelSelectorBtn.contains(e.target))) {
         modelMenu.classList.remove("show");
     }
-    // Close User Profile Menu
     const userDropdown = userTopProfile ? userTopProfile.querySelector('.user-dropdown') : null;
     if (userDropdown && userDropdown.classList.contains("show") && !userTopProfile.contains(e.target)) {
         userDropdown.classList.remove("show");
@@ -244,7 +235,6 @@ if (openAuthBtn) {
 async function checkLoginStatus() {
     console.log("Checking login status...");
     try {
-        // [UPDATE] ADDED CACHE BUSTING TIMESTAMP
         const res = await fetch('/api/health?t=' + Date.now());
         if(res.ok) {
             const data = await res.json();
@@ -252,36 +242,30 @@ async function checkLoginStatus() {
                 console.log("User logged in:", data.user);
                 isLoggedIn = true;
                 
-                // --- UPDATE: Hide Sign In button, Show Top Profile ---
                 if(openAuthBtn) openAuthBtn.style.display = 'none';
                 
                 if(userTopProfile) {
-                    userTopProfile.style.display = 'flex'; // Ensure flex
+                    userTopProfile.style.display = 'flex'; 
                     
-                    // Set Name
                     const name = data.user.name || data.user.email || "User";
                     if(topDisplayName) topDisplayName.textContent = name;
                     
-                    // Set Avatar
                     if(userAvatar) {
                         userAvatar.src = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=random";
                     }
 
-                    // Set Plan & Expiry
                     if (data.is_plus || data.user.isArchimedesPlus) {
-                        isPlusUser = true; // SET GLOBAL FLAG
-                        updateBranding(); // UPDATE LOGOS
+                        isPlusUser = true; 
+                        updateBranding(); 
                         
                         if(topDisplayPlan) {
                             topDisplayPlan.textContent = "Archimedes Plus";
                             topDisplayPlan.style.color = "#4D6BFE";
                         }
                         
-                        // [NEW LOGIC] Show Expiry Date
                         if(topDisplayExpiry && data.expiry) {
                             try {
                                 const dateObj = new Date(data.expiry);
-                                // Format: "Nov 24, 2026"
                                 const dateStr = dateObj.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
                                 topDisplayExpiry.textContent = "Valid until " + dateStr;
                                 topDisplayExpiry.style.display = 'block';
@@ -294,17 +278,14 @@ async function checkLoginStatus() {
                             topDisplayPlan.textContent = "Basic Plan";
                             topDisplayPlan.style.color = "#8e8ea0";
                         }
-                        // Hide expiry for basic plan
                         if(topDisplayExpiry) topDisplayExpiry.style.display = 'none';
                     }
                 }
                 
-                // Logic to unlock "Design an AI" button if user is "plus"
                 if (data.is_plus || data.user.isArchimedesPlus) {
                     unlockDesignButton();
                 }
 
-                // Check for Claim Popup
                 if (data.needs_claim) {
                     showClaimModal();
                 }
@@ -321,15 +302,12 @@ async function checkLoginStatus() {
 
 function updateBranding() {
     if (isPlusUser) {
-        // 1. Sidebar Logo
         const brandLogo = document.querySelector('.brand-logo');
         if (brandLogo) brandLogo.src = "logo-plus.png";
 
-        // 2. Empty State Logo (if currently visible)
         const emptyLogo = document.querySelector('.empty-logo');
         if (emptyLogo) emptyLogo.src = "logo-plus.png";
 
-        // 3. Favicon
         const favicon = document.querySelector("link[rel*='icon']");
         if (favicon) favicon.href = "logo-plus.png";
     }
@@ -346,7 +324,6 @@ function unlockDesignButton() {
 // === CLAIM LOGIC ===
 function showClaimModal() {
     if (claimModal) {
-        // slight delay for effect
         setTimeout(() => {
             claimModal.classList.add("active");
         }, 1000);
@@ -364,17 +341,15 @@ if (claimBtn) {
             
             if (data.success) {
                 claimModal.classList.remove("active");
-                isPlusUser = true; // Update Local State
-                updateBranding();  // Update Logos immediately
+                isPlusUser = true; 
+                updateBranding();  
                 unlockDesignButton();
                 
-                // Update text immediately
                 if(topDisplayPlan) {
                     topDisplayPlan.textContent = "Archimedes Plus";
                     topDisplayPlan.style.color = "#4D6BFE";
                 }
                 
-                // Update expiry immediately
                 if(topDisplayExpiry && data.expiry) {
                     const dateObj = new Date(data.expiry);
                     const dateStr = dateObj.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -401,21 +376,17 @@ if (claimBtn) {
 if (designAiBtn) {
     designAiBtn.addEventListener("click", () => {
         if (designAiBtn.classList.contains("locked")) {
-            // Check login state to customize modal
             if (isLoggedIn) {
-                // User is logged in but not upgraded
                 upgradeModalText.textContent = "Upgrade to Archimedes Plus to unlock AI Design capabilities.";
                 modalSignInBtn.style.display = "none";
                 modalUpgradeBtn.style.display = "flex";
             } else {
-                // User is NOT logged in
                 upgradeModalText.textContent = "Sign in to subscribe to Archimedes Plus and design your own AI models.";
                 modalSignInBtn.style.display = "flex";
                 modalUpgradeBtn.style.display = "none";
             }
             upgradeModal.classList.add("active");
         } else {
-            // UNLOCKED ACTION: Open new page
             window.location.href = "/design";
         }
     });
@@ -432,7 +403,6 @@ if (modalSignInBtn) {
 if (modalUpgradeBtn) {
     modalUpgradeBtn.addEventListener("click", () => {
         alert("Redirecting to payment gateway... (Mock)");
-        // Logic to redirect to payment page would go here
     });
 }
 
@@ -443,7 +413,7 @@ if (closeUpgradeModalOverlay) {
     closeUpgradeModalOverlay.addEventListener("click", () => upgradeModal.classList.remove("active"));
 }
 
-// === NEW: UPLOAD HANDLING LOGIC ===
+// === NEW: UPLOAD HANDLING LOGIC (Support Images) ===
 if (uploadBtn && fileInput) {
     uploadBtn.addEventListener("click", () => {
         fileInput.click();
@@ -454,22 +424,36 @@ if (uploadBtn && fileInput) {
         if (files.length === 0) return;
 
         files.forEach(file => {
-            // Check for duplicate names to avoid confusion
             if (attachedFiles.some(f => f.name === file.name)) return;
             
             const reader = new FileReader();
-            reader.onload = (ev) => {
-                attachedFiles.push({
-                    name: file.name,
-                    content: ev.target.result
-                });
-                renderAttachments();
-            };
-            // Read as text (assuming coding assistant context)
-            reader.readAsText(file);
+            
+            // CHECK IF IMAGE
+            if (file.type.startsWith('image/')) {
+                reader.onload = (ev) => {
+                    attachedFiles.push({
+                        name: file.name,
+                        type: 'image',
+                        content: ev.target.result // Base64 Data URL
+                    });
+                    renderAttachments();
+                };
+                reader.readAsDataURL(file); // Important for images
+            } else {
+                // TEXT/CODE FILES
+                reader.onload = (ev) => {
+                    attachedFiles.push({
+                        name: file.name,
+                        type: 'text',
+                        content: ev.target.result // Text Content
+                    });
+                    renderAttachments();
+                };
+                reader.readAsText(file);
+            }
         });
         
-        fileInput.value = ""; // Reset input
+        fileInput.value = ""; 
     });
 }
 
@@ -509,7 +493,7 @@ function renderAttachments() {
 }
 
 async function loadSidebar() {
-    if(!historyListEl) return; // Guard for Design page which might not have this
+    if(!historyListEl) return;
     
     historyListEl.innerHTML = "";
     let savedChats = [];
@@ -571,7 +555,7 @@ async function loadConversation(chatId) {
     if(messagesEl) messagesEl.innerHTML = "";
     currentChatId = chatId;
     chatHistory = [];
-    attachedFiles = []; // Clear attachments on chat switch
+    attachedFiles = []; 
     renderAttachments();
     
     let data = null;
@@ -596,7 +580,6 @@ async function loadConversation(chatId) {
 
 if(newBtn) {
     newBtn.addEventListener("click", () => { 
-        // Force exit design mode if active
         exitDesignMode(); 
 
         if (isGenerating) return;
@@ -604,7 +587,7 @@ if(newBtn) {
         showEmptyState(true); 
         if(promptInput) promptInput.value = ""; 
         chatHistory = []; 
-        attachedFiles = []; // Clear attachments
+        attachedFiles = []; 
         renderAttachments();
         currentChatId = generateUUID(); 
         if(promptInput) promptInput.focus();
@@ -627,7 +610,6 @@ if (promptForm) {
 }
 
 function updateButtonState(state) {
-    // Check if element exists (might be absent on design page)
     if (!sendBtn) return;
     
     if (state === 'loading') {
@@ -645,7 +627,6 @@ function stopGeneration() {
         abortController = null;
         updateButtonState('idle');
         
-        // Handle stop for design page too
         if(designSendBtn) {
             isGenerating = false;
             designSendBtn.innerHTML = ICON_SEND;
@@ -657,18 +638,25 @@ async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
 
-  // Combine Prompt with Attachments
   let promptText = promptInput.value.trim();
   
+  // PACKAGE FILES FOR BACKEND (HANDLE IMAGES VS TEXT)
+  let fileData = [];
   if (attachedFiles.length > 0) {
-      let fileContext = "\n\n--- User Uploaded Files ---\n";
       attachedFiles.forEach(f => {
-          fileContext += `File: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n\n`;
+          if (f.type === 'image') {
+              // For images, we send a special marker block
+              fileData.push(`\n\n[IMAGE_UPLOAD: ${f.name}]\n${f.content}\n[END_IMAGE]`);
+          } else {
+              // For text files
+              fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
+          }
       });
+      
       if (promptText) {
-          promptText += fileContext;
+          promptText += fileData.join("\n");
       } else {
-          promptText = "Analyze the attached files." + fileContext;
+          promptText = "Analyze the attached files." + fileData.join("\n");
       }
   }
 
@@ -684,10 +672,8 @@ async function onSubmit(e){
   }
 
   appendMessage(uiPrompt, "user");
-  // Save exact text sent to history
   chatHistory.push({ role: "user", content: promptText });
   
-  // Clear Input & Attachments
   promptInput.value = "";
   attachedFiles = [];
   renderAttachments();
@@ -708,7 +694,7 @@ async function onSubmit(e){
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ 
-          prompt: promptText, // Send the full text including files
+          prompt: promptText, 
           history: historyPayload,
           mode: currentMode 
       }),
@@ -789,9 +775,7 @@ function generateUUID() {
 function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
-    // DYNAMIC LOGO SELECTION
     const logoSrc = isPlusUser ? "logo-plus.png" : "logo.png";
-    
     messagesEl.classList.add("empty");
     messagesEl.innerHTML = `
       <div class="empty-state">
@@ -804,7 +788,6 @@ function showEmptyState(show = true){
 }
 
 function formatText(text) {
-    // Safe basic formatting
     let formatted = text
         .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>') 
         .replace(/\*(.*?)\*/g, '<i>$1</i>')     
@@ -939,7 +922,6 @@ function createCodeBlockElement(language, codeText) {
 }
 
 function appendMessage(text, role = "bot"){
-  // If elements don't exist (e.g. Design page might not have 'messagesEl'), use designMessagesEl if available
   const targetEl = messagesEl || designMessagesEl;
   if (!targetEl) return null;
 
@@ -952,7 +934,7 @@ function appendMessage(text, role = "bot"){
   if(!text) { targetEl.appendChild(div); return div; }
   
   if (role === 'bot') {
-      div.innerHTML = ""; // Clear for streaming
+      div.innerHTML = ""; 
       div.appendChild(renderMessageContent(text));
   } else {
       div.innerHTML = text;
@@ -998,7 +980,7 @@ if (closeFileModalOverlay) {
 
 // --- Design Mode Logic (Index Page Toggle) ---
 async function enterDesignMode() {
-    if(!chatArea || !designArea) return; // Guard for separate page scenario
+    if(!chatArea || !designArea) return; 
 
     // 1. UI Toggle
     chatArea.style.display = 'none';
@@ -1090,7 +1072,7 @@ async function onDesignSubmit(e) {
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({ 
                 prompt: "DESIGN SPECIFICATION TASK: " + text, 
-                history: [], // Design mode starts fresh usually
+                history: [], 
                 mode: 'efficient' 
             }),
             signal: abortController.signal
