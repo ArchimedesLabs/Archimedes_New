@@ -5,6 +5,7 @@ import traceback
 import pathlib
 import re
 import shutil
+import time
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
@@ -643,10 +644,36 @@ def vision_ocr():
 
 def _ocr_bytes(raw_bytes: bytes) -> str:
     """
-    Try OCR locally (pytesseract) or fallback to OCR.space if API key set.
+    Try OCR using Hugging Face API (TrOCR) first.
+    Fallback to local pytesseract or OCR.space if needed.
     Returns extracted text (may be empty string).
     """
-    # 1) Try pytesseract + PIL if available
+    
+    # 1) Try Hugging Face API (Microsoft TrOCR - specialized for printed text)
+    # This acts as the "Image Reader AI" using your free HF Token.
+    hf_token = os.getenv("HF_TOKEN")
+    if hf_token:
+        try:
+            # Using microsoft/trocr-base-printed for reading printed text/code
+            API_URL = "https://api-inference.huggingface.co/models/microsoft/trocr-base-printed"
+            headers = {"Authorization": f"Bearer {hf_token}"}
+            
+            # Sending raw bytes directly
+            response = requests.post(API_URL, headers=headers, data=raw_bytes)
+            
+            if response.status_code == 200:
+                # Response is usually [{'generated_text': '...'}]
+                result_json = response.json()
+                if isinstance(result_json, list) and len(result_json) > 0:
+                    text = result_json[0].get('generated_text', '')
+                    if text:
+                        return text.strip()
+            else:
+                print(f"HF Vision API Warning: {response.text}")
+        except Exception as e:
+            print("HF Vision API call failed:", e)
+
+    # 2) Fallback: Try pytesseract + PIL if available
     try:
         if Image is not None and pytesseract is not None:
             img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
@@ -656,7 +683,7 @@ def _ocr_bytes(raw_bytes: bytes) -> str:
         # continue to fallback
         print("pytesseract OCR failed:", e)
 
-    # 2) Fallback to OCR.space if API key in env
+    # 3) Fallback: OCR.space if API key in env
     ocr_space_key = os.getenv("OCR_SPACE_API_KEY")
     if ocr_space_key:
         try:
@@ -674,7 +701,7 @@ def _ocr_bytes(raw_bytes: bytes) -> str:
         except Exception as e:
             print("OCR.space call failed:", e)
 
-    # 3) Nothing available — return empty string
+    # 4) Nothing available — return empty string
     return ""
 
 # -------------------- END VISION / OCR --------------------

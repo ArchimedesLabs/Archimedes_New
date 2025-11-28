@@ -4,7 +4,6 @@ import traceback
 from dotenv import load_dotenv
 
 # --- Cloud API Libraries -------------------------------------------------
-# Removed Google import
 from langchain_huggingface import ChatHuggingFace
 from langchain_huggingface import HuggingFaceEndpoint
 from langchain_core.prompts import ChatPromptTemplate
@@ -14,7 +13,6 @@ from langchain_core.output_parsers import StrOutputParser
 load_dotenv()
 
 # --- 1. Check for API Keys ---------------------------------------------
-# Removed GOOGLE_API_KEY check as it is no longer used for logic
 
 if "HF_TOKEN" not in os.environ:
     print("Error: HF_TOKEN (Hugging Face token) not found in .env file.")
