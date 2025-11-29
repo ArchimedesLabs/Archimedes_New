@@ -51,7 +51,7 @@ try:
     }
     drafter_llm = hf_chat(drafter_endpoint_kwargs)
 
-    # === CRITIC: Llama 3.1 8B Instruct (Replaces Gemini) ===
+    # === CRITIC/ROUTER/CHAT: Llama 3.1 8B Instruct ===
     critic_endpoint_kwargs = {
         "repo_id": "meta-llama/Llama-3.1-8B-Instruct",
         "task": "text-generation",
@@ -75,7 +75,7 @@ try:
     refiner_llm = hf_chat(refiner_endpoint_kwargs)
 
     print("All models initialized successfully!")
-    print("Drafter: Qwen2.5-Coder | Critic: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
+    print("Drafter: Qwen2.5-Coder | Critic/Chat: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
 
     # --- 3. Prompt Templates ------------------------------------------------
     drafter_prompt = ChatPromptTemplate.from_messages([
@@ -146,12 +146,13 @@ Return ONLY the title (no punctuation at the end).
 """
     title_prompt = ChatPromptTemplate.from_template(title_prompt_template)
 
-    # --- [NEW] ROUTER PROMPT ---
+    # --- [UPDATED] ROUTER PROMPT ---
+    # Explicitly sends Explanations/Reading to CHAT mode
     router_prompt_template = """
-You are an intent classifier. Determine if the user's request requires writing/analyzing code or if it is a general conversation.
+You are an intent classifier. Analyze the user's request and categorize it into 'CODE' or 'CHAT'.
 
-- Return "CODE" if the user asks for code, HTML, CSS, bug fixes, UI recreation, or technical explanations that require code blocks.
-- Return "CHAT" if the user is greeting, asking general questions, asking about an image's content (without asking for code), or making small talk.
+- Return "CODE" ONLY if the user explicitly asks you to WRITE new code, CREATE a file, REFACTOR code, FIX a bug, or GENERATE a project.
+- Return "CHAT" if the user is asking for an EXPLANATION, asking to "explain this file", "read this file", analyzing existing code, asking general questions, greeting, or discussing an image.
 
 USER REQUEST: {request}
 
@@ -159,9 +160,14 @@ CLASSIFICATION (CODE or CHAT):
 """
     router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
 
-    # --- [NEW] GENERAL CHAT PROMPT ---
+    # --- [UPDATED] GENERAL CHAT PROMPT ---
+    # Enhanced to handle code explanations directly
     chat_prompt = ChatPromptTemplate.from_messages([
-        ("system", "You are Archimedes, a helpful and intelligent AI assistant. If the user provides an image description, use it to answer their questions. If they need general help, assist them clearly."),
+        ("system", 
+         "You are Archimedes, a helpful and intelligent AI assistant. "
+         "You can analyze code, explain complex topics, and chat in a friendly manner. "
+         "If the user provides a file or code snippet and asks for an explanation, explain it clearly using Markdown formatting. "
+         "If the user asks a general question, answer it directly."),
         ("human", "{request}")
     ])
 
@@ -196,7 +202,7 @@ def main():
 
     while True:
         try:
-            original_request = input("Your Coding Prompt: ").strip()
+            original_request = input("Your Prompt: ").strip()
             if original_request.lower() == "exit":
                 print("Goodbye!")
                 break

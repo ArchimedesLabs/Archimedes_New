@@ -563,22 +563,27 @@ def ask():
     def generate():
         try:
             # 0. INTENT ROUTER: Check if this is CHAT or CODE
-            # This allows the "Image Reader" (or general assistant) to reply directly 
+            # This allows the "Reading Model" (Chat) to reply directly 
             # if no complex coding is required.
             intent = "CODE" # Default
             try:
                 if arch.router_chain:
-                    intent_resp = arch.router_chain.invoke({"request": prompt})
+                    # [TRUNCATE INPUT FOR ROUTER]
+                    # Large files in prompt can confuse the router or hit token limits.
+                    # We send only the first 2000 chars to classify intent.
+                    router_input = prompt[:2000]
+                    intent_resp = arch.router_chain.invoke({"request": router_input})
                     if "CHAT" in intent_resp.upper():
                         intent = "CHAT"
             except:
                 pass # Fail safe to CODE mode
 
             if intent == "CHAT":
-                # === CHAT MODE (FAST) ===
+                # === CHAT MODE (FAST / READ MODE) ===
                 yield json.dumps({"status": "Thinking..."}) + "\n"
                 
                 final_acc = ""
+                # Stream the reading model's response directly
                 for chunk in arch.chat_chain.stream({"request": prompt}):
                     final_acc += chunk
                     yield json.dumps({"chunk": chunk}) + "\n"
@@ -592,7 +597,7 @@ def ask():
                 return # STOP HERE
 
             # === CODE MODE (SPECIALIST TEAM) ===
-            # 1. DRAFTER STEP (Fast enough to keep invoking)
+            # 1. DRAFTER STEP
             yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
             draft = arch.drafter_chain.invoke({"request": prompt})
             
@@ -600,7 +605,7 @@ def ask():
             yield json.dumps({"status": "Reviewing code logic..."}) + "\n"
             critique = arch.critic_chain.invoke({"request": prompt, "draft": draft})
             
-            # 3. REFINER STEP (Use STREAMING here to prevent timeout)
+            # 3. REFINER STEP (Use STREAMING here)
             yield json.dumps({"status": "Polishing final code..."}) + "\n"
             
             final_response_accumulator = ""
