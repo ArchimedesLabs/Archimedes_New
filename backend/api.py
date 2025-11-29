@@ -488,12 +488,12 @@ def get_greeting():
     except Exception as e:
         return jsonify({"greeting": "Build Your Own Intelligence."})
 
-# -------------------- NEW VISION ENDPOINT (LLAMA 3.2 11B VISION) --------------------
+# -------------------- NEW VISION ENDPOINT (QWEN-2 VL 7B) --------------------
 @app.route("/api/vision", methods=["POST"])
 def vision_analyze():
     """
     Accepts JSON { images: [ { name, content (base64) } ] }
-    Uses Hugging Face Llama 3.2 Vision to analyze.
+    Uses Hugging Face Qwen-2 VL 7B Vision to analyze.
     """
     hf_token = os.getenv("HF_TOKEN")
     if not hf_token:
@@ -504,10 +504,9 @@ def vision_analyze():
         images = data.get("images") or []
         results = []
 
-        # Using meta-llama/Llama-3.2-11B-Vision-Instruct (Open Source, Free on HF)
-        # Note: Ensure you have accepted the license on HF for this model
+        # SWITCHED TO Qwen/Qwen2-VL-7B-Instruct (Ungated / Easier access)
         client = InferenceClient(api_key=hf_token)
-        model_id = "meta-llama/Llama-3.2-11B-Vision-Instruct"
+        model_id = "Qwen/Qwen2-VL-7B-Instruct"
 
         for img_obj in images:
             name = img_obj.get("name", "image")
