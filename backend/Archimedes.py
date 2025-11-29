@@ -29,6 +29,10 @@ drafter_chain = None
 critic_chain = None
 refiner_chain = None
 title_chain = None
+explainer_chain = None
+# [NEW] Router and Chat Chains
+router_chain = None
+chat_chain = None
 
 try:
     # Helper to build a ChatHuggingFace from a HuggingFaceEndpoint
@@ -104,7 +108,7 @@ CRITIQUE (3-5 bullets):
          "ORIGINAL REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
     ])
 
-    # --- [NEW] PROMPT TEMPLATE FOR EXPLAINER ---
+    # --- PROMPT TEMPLATE FOR EXPLAINER ---
     explainer_prompt_template = """
 You are a helpful AI assistant (Llama 3.1). Your job is to explain a 
 piece of code that was just generated for a user.
@@ -127,7 +131,7 @@ YOUR HELPFUL EXPLANATION:
 """
     explainer_prompt = ChatPromptTemplate.from_template(explainer_prompt_template)
 
-    # --- [NEW] PROMPT TEMPLATE FOR TITLE ---
+    # --- PROMPT TEMPLATE FOR TITLE ---
     title_prompt_template = """
 You are an assistant whose job is to create a short descriptive chat title for a conversation.
 Given the user's original request and the final generated response, produce a concise
@@ -142,17 +146,36 @@ Return ONLY the title (no punctuation at the end).
 """
     title_prompt = ChatPromptTemplate.from_template(title_prompt_template)
 
+    # --- [NEW] ROUTER PROMPT ---
+    router_prompt_template = """
+You are an intent classifier. Determine if the user's request requires writing/analyzing code or if it is a general conversation.
+
+- Return "CODE" if the user asks for code, HTML, CSS, bug fixes, UI recreation, or technical explanations that require code blocks.
+- Return "CHAT" if the user is greeting, asking general questions, asking about an image's content (without asking for code), or making small talk.
+
+USER REQUEST: {request}
+
+CLASSIFICATION (CODE or CHAT):
+"""
+    router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
+
+    # --- [NEW] GENERAL CHAT PROMPT ---
+    chat_prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are Archimedes, a helpful and intelligent AI assistant. If the user provides an image description, use it to answer their questions. If they need general help, assist them clearly."),
+        ("human", "{request}")
+    ])
+
     # --- 4. Chains -----------------------------------------------------------
     drafter_chain = drafter_prompt | drafter_llm | StrOutputParser()
-    # Critic chain now uses Llama (critic_llm)
     critic_chain  = critic_prompt  | critic_llm  | StrOutputParser()
     refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
 
-    # Explainer chain now uses Llama (critic_llm)
     explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
-
-    # Title chain now uses Llama (critic_llm)
     title_chain = title_prompt | critic_llm | StrOutputParser()
+
+    # New Chains using Llama (Critic LLM is fast enough for this)
+    router_chain = router_prompt | critic_llm | StrOutputParser()
+    chat_chain = chat_prompt | critic_llm | StrOutputParser()
 
 except Exception as e:
     print(f"Error initializing Cloud AI models: {e}")
@@ -181,43 +204,44 @@ def main():
                 print("Please enter a valid request.\n")
                 continue
             
-            if not drafter_chain:
-                print("Error: Chains are not initialized. Check your API token.")
-                continue
+            # Simple CLI Router Logic for testing
+            print("Routing...")
+            intent = router_chain.invoke({"request": original_request})
+            print(f"Intent detected: {intent}")
 
-            # ---- DRAFT ----
-            print("\n" + "="*30 + " STEP 1: DRAFTING " + "="*30)
-            print("[Team]: Calling Drafter (Qwen 2.5 Coder)…")
-            draft = drafter_chain.invoke({"request": original_request})
-            print("\n--- FIRST DRAFT ---")
-            print(draft)
+            if "CHAT" in intent.upper():
+                print("--- CHAT MODE ---")
+                res = chat_chain.invoke({"request": original_request})
+                print(res)
+            else:
+                if not drafter_chain:
+                    print("Error: Chains are not initialized. Check your API token.")
+                    continue
 
-            # ---- CRITIQUE ----
-            print("\n" + "="*30 + " STEP 2: CRITIQUING " + "="*30)
-            print("[Team]: Calling Critic (Llama 3.1 8B)…")
-            critique = critic_chain.invoke({"request": original_request, "draft": draft})
-            print("\n--- CRITIQUE ---")
-            print(critique)
+                # ---- DRAFT ----
+                print("\n" + "="*30 + " STEP 1: DRAFTING " + "="*30)
+                print("[Team]: Calling Drafter (Qwen 2.5 Coder)…")
+                draft = drafter_chain.invoke({"request": original_request})
+                print("\n--- FIRST DRAFT ---")
+                print(draft)
 
-            # ---- REFINE ----
-            print("\n" + "="*30 + " STEP 3: REFINING " + "="*30)
-            print("[Team]: Calling Refiner (Qwen 2.5 Coder)…")
-            final_version = refiner_chain.invoke({
-                "request": original_request,
-                "draft": draft,
-                "critique": critique
-            })
-            print("\n" + "==="*15 + " FINAL POLISHED VERSION " + "==="*15)
-            print(final_version)
+                # ---- CRITIQUE ----
+                print("\n" + "="*30 + " STEP 2: CRITIQUING " + "="*30)
+                print("[Team]: Calling Critic (Llama 3.1 8B)…")
+                critique = critic_chain.invoke({"request": original_request, "draft": draft})
+                print("\n--- CRITIQUE ---")
+                print(critique)
 
-            # --- Generate Short Title using Llama (title_chain) ---
-            try:
-                title = title_chain.invoke({"request": original_request, "final_version": final_version})
-                print("\n--- GENERATED TITLE ---")
-                print(title)
-            except Exception as e:
-                print("Title generation failed:", e)
-                title = "Untitled Conversation"
+                # ---- REFINE ----
+                print("\n" + "="*30 + " STEP 3: REFINING " + "="*30)
+                print("[Team]: Calling Refiner (Qwen 2.5 Coder)…")
+                final_version = refiner_chain.invoke({
+                    "request": original_request,
+                    "draft": draft,
+                    "critique": critique
+                })
+                print("\n" + "==="*15 + " FINAL POLISHED VERSION " + "==="*15)
+                print(final_version)
 
             print("\n" + "="*80 + "\n")
 

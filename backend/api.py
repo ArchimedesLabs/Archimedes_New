@@ -563,6 +563,36 @@ def ask():
 
     def generate():
         try:
+            # 0. INTENT ROUTER: Check if this is CHAT or CODE
+            # This allows the "Image Reader" (or general assistant) to reply directly 
+            # if no complex coding is required.
+            intent = "CODE" # Default
+            try:
+                if arch.router_chain:
+                    intent_resp = arch.router_chain.invoke({"request": prompt})
+                    if "CHAT" in intent_resp.upper():
+                        intent = "CHAT"
+            except:
+                pass # Fail safe to CODE mode
+
+            if intent == "CHAT":
+                # === CHAT MODE (FAST) ===
+                yield json.dumps({"status": "Thinking..."}) + "\n"
+                
+                final_acc = ""
+                for chunk in arch.chat_chain.stream({"request": prompt}):
+                    final_acc += chunk
+                    yield json.dumps({"chunk": chunk}) + "\n"
+                    
+                # Optional: Generate title for chat too
+                try:
+                    t = arch.title_chain.invoke({"request": prompt, "final_version": final_acc})
+                    yield json.dumps({"title": t}) + "\n"
+                except: pass
+                
+                return # STOP HERE
+
+            # === CODE MODE (SPECIALIST TEAM) ===
             # 1. DRAFTER STEP (Fast enough to keep invoking)
             yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
             draft = arch.drafter_chain.invoke({"request": prompt})
