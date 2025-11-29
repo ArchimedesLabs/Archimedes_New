@@ -5,7 +5,7 @@ import traceback
 import pathlib
 import re
 import shutil
-import time
+import sys
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
@@ -16,25 +16,41 @@ from datetime import datetime, timedelta
 from werkzeug.middleware.proxy_fix import ProxyFix
 # Import MongoDB Client
 from pymongo import MongoClient
+from pymongo.errors import ConfigurationError, OperationFailure
 
 # Load environment variables
 load_dotenv()
 
-# --- MEMBERSHIP STORE LOGIC (CLOUD DATABASE) ---
-try:
-    # 1. Try to Connect to MongoDB (Render/Cloud)
-    mongo_uri = os.getenv("MONGO_URI")
-    
-    if not mongo_uri:
-        raise Exception("No MONGO_URI found in environment variables.")
+# --- MEMBERSHIP STORE LOGIC (STRICT CLOUD ONLY) ---
+# We removed the try/except block that fell back to local files.
+# Now, if MongoDB fails, the app will exit or raise an error.
 
-    client = MongoClient(mongo_uri)
+print("--- STORAGE: Initializing MongoDB Connection... ---")
+
+mongo_uri = os.getenv("MONGO_URI")
+
+if not mongo_uri:
+    print("!!!!! CRITICAL ERROR: MONGO_URI is missing !!!!!")
+    print("Please add MONGO_URI to your .env file or Render Environment Variables.")
+    sys.exit(1) # Stop the app if no URI
+
+try:
+    # Initialize Client
+    client = MongoClient(mongo_uri, serverSelectionTimeoutMS=5000)
+    
+    # CRITICAL: Force a connection test ("Ping")
+    # If the password is wrong or characters need escaping, this will crash here
+    # which is GOOD because it prevents "fake" local saving.
+    client.admin.command('ping')
+
     db = client.get_database("archimedes_db")
     members_collection = db.members
 
-    print("--- STORAGE: Connected to MongoDB Atlas (Cloud) ---")
+    print("--- STORAGE SUCCESS: Connected to MongoDB Atlas (Cloud) ---")
 
+    # Define Cloud DB Functions
     def add_member(email, expiry_iso, name=None, note=None):
+        # Delete existing if any, then insert new
         members_collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
         new_member = {
             "email": email, 
@@ -64,61 +80,16 @@ try:
         return members
 
 except Exception as e:
-    # --- FALLBACK: LOCAL FILE SYSTEM ---
-    print(f"--- STORAGE WARNING: Using Local File System. Reason: {e} ---")
-    
-    MEMBERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'members.json')
-
-    def _load_members():
-        if not os.path.exists(MEMBERS_FILE):
-            try:
-                with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
-                    json.dump([], f)
-            except:
-                pass
-            return []
-        try:
-            with open(MEMBERS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except:
-            return []
-
-    def _save_members(members):
-        try:
-            with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
-                json.dump(members, f, indent=2)
-        except Exception as e:
-            print(f"Error saving members locally: {e}")
-
-    def add_member(email, expiry_iso, name=None, note=None):
-        members = _load_members()
-        members = [m for m in members if m.get('email', '').lower() != email.lower()]
-        new_member = {
-            "email": email, 
-            "expiry": expiry_iso, 
-            "name": name, 
-            "note": note, 
-            "updated_at": datetime.utcnow().isoformat()
-        }
-        members.append(new_member)
-        _save_members(members)
-        return new_member
-
-    def get_member(email):
-        members = _load_members()
-        return next((m for m in members if m.get('email', '').lower() == email.lower()), None)
-
-    def remove_member(email):
-        members = _load_members()
-        initial_len = len(members)
-        members = [m for m in members if m.get('email', '').lower() != email.lower()]
-        if len(members) < initial_len:
-            _save_members(members)
-            return True
-        return False
-
-    def list_members():
-        return _load_members()
+    print("\n!!!!! MONGODB CONNECTION FAILED !!!!!")
+    print(f"Error Details: {e}")
+    print("-" * 40)
+    print("POSSIBLE FIXES:")
+    print("1. Check if your password has special characters (@, :, %, /). If so, update your password in MongoDB Atlas to be ONLY letters and numbers.")
+    print("2. Ensure your IP is whitelisted (0.0.0.0/0) in MongoDB Network Access.")
+    print("3. Check if MONGO_URI is pasted correctly in Render Environment Variables.")
+    print("-" * 40)
+    # Reraise the error to stop the app. We do NOT want to fall back to local files.
+    raise e
 
 # --- FOLDER CONFIGURATION ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -144,7 +115,6 @@ except Exception as e:
 # --- OAuth Configuration ---
 oauth = OAuth(app)
 
-# FIX: Removed Markdown formatting [url](url) from URLs below
 oauth.register(
     name='google',
     client_id=os.getenv("GOOGLE_CLIENT_ID"),
@@ -153,7 +123,6 @@ oauth.register(
     client_kwargs={'scope': 'openid email profile'}
 )
 
-# FIX: Removed Markdown formatting from GitHub URLs below
 oauth.register(
     name='github',
     client_id=os.getenv("GITHUB_CLIENT_ID"),
@@ -246,9 +215,10 @@ def claim_plus():
 
     try:
         add_member(email, expiry_iso, name=user.get('name'))
-    except Exception:
+    except Exception as e:
         traceback.print_exc()
-        return jsonify({"error": "Failed to persist membership"}), 500
+        # Return a clear error to the frontend if DB writes fail
+        return jsonify({"error": f"Database Error: {str(e)}"}), 500
     
     session['user']['isArchimedesPlus'] = True
     session['user']['plus_expiry'] = expiry_iso
@@ -258,8 +228,6 @@ def claim_plus():
 
 @app.route("/auth_popup")
 def auth_popup():
-    # Note: Ensure the SVGs here are single strings without line breaks in Python 
-    # (Triple quotes handle it, but kept cleaner for safety)
     return """
     <!doctype html>
     <html lang="en">
