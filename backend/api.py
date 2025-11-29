@@ -563,7 +563,7 @@ def ask():
 
     def generate():
         try:
-            # 1. DRAFTER STEP
+            # 1. DRAFTER STEP (Fast enough to keep invoking)
             yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
             draft = arch.drafter_chain.invoke({"request": prompt})
             
@@ -571,20 +571,25 @@ def ask():
             yield json.dumps({"status": "Reviewing code logic..."}) + "\n"
             critique = arch.critic_chain.invoke({"request": prompt, "draft": draft})
             
-            # 3. REFINER STEP
+            # 3. REFINER STEP (Use STREAMING here to prevent timeout)
             yield json.dumps({"status": "Polishing final code..."}) + "\n"
-            final_response = arch.refiner_chain.invoke({
+            
+            final_response_accumulator = ""
+            
+            # Streaming the Refiner response token by token
+            for chunk in arch.refiner_chain.stream({
                 "request": prompt, 
                 "draft": draft, 
                 "critique": critique
-            })
-            
-            # SEND FINAL RESULT
-            yield json.dumps({"chunk": final_response}) + "\n"
+            }):
+                final_response_accumulator += chunk
+                # Send chunk to frontend immediately
+                yield json.dumps({"chunk": chunk}) + "\n"
 
             # 4. GENERATE TITLE (Optional)
             try:
-                new_title = arch.title_chain.invoke({"request": prompt, "final_version": final_response})
+                # Use the accumulated text for the title generator
+                new_title = arch.title_chain.invoke({"request": prompt, "final_version": final_response_accumulator})
                 yield json.dumps({"title": new_title}) + "\n"
             except:
                 pass

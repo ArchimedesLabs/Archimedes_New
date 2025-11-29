@@ -63,7 +63,7 @@ try:
         "repo_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
         "task": "text-generation",
         "temperature": 0.6,
-        "max_new_tokens": 4096,
+        "max_new_tokens": 2048,
         "top_p": 0.9,
         "do_sample": True,
         "repetition_penalty": 1.1,
