@@ -488,12 +488,12 @@ def get_greeting():
     except Exception as e:
         return jsonify({"greeting": "Build Your Own Intelligence."})
 
-# -------------------- NEW VISION ENDPOINT (QWEN-2 VL 7B) --------------------
+# -------------------- REVISED VISION ENDPOINT --------------------
 @app.route("/api/vision", methods=["POST"])
 def vision_analyze():
     """
-    Accepts JSON { images: [ { name, content (base64) } ] }
-    Uses Hugging Face Qwen-2 VL 7B Vision to analyze.
+    Revised endpoint: Uses Llama 3.2 Vision (11B) by default as it's more 
+    robust with API payload formats. Falls back to Qwen if needed.
     """
     hf_token = os.getenv("HF_TOKEN")
     if not hf_token:
@@ -504,42 +504,63 @@ def vision_analyze():
         images = data.get("images") or []
         results = []
 
-        # SWITCHED TO Qwen/Qwen2-VL-7B-Instruct (Ungated / Easier access)
         client = InferenceClient(api_key=hf_token)
-        model_id = "Qwen/Qwen2-VL-7B-Instruct"
+        
+        # Primary: Llama 3.2 Vision (Stable)
+        model_id = "meta-llama/Llama-3.2-11B-Vision-Instruct" 
 
         for img_obj in images:
             name = img_obj.get("name", "image")
             content = img_obj.get("content", "")
             
-            # Ensure proper Data URL format for Hugging Face Inference API
+            # 1. Format URL strictly
             image_url = content
             if not image_url.startswith("data:"):
-                # Default to png if missing prefix
+                # Clean up if just raw base64
                 image_url = f"data:image/png;base64,{content}"
 
+            # 2. Construct Messages
             messages = [
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": "Analyze this image. If it contains code, transcribe it. If it is a UI, describe the layout and elements technically so a developer can recreate it."},
+                        {"type": "text", "text": "Analyze this image in detail. If it is code, transcribe it. If it is a UI, describe it."},
                         {"type": "image_url", "image_url": {"url": image_url}}
                     ]
                 }
             ]
 
             try:
-                # Call Hugging Face Inference API (Standard Chat Completion style)
+                # 3. Call API with lower token count to avoid 'Bad Request' on timeouts
                 completion = client.chat.completions.create(
                     model=model_id, 
                     messages=messages, 
-                    max_tokens=800
+                    max_tokens=500 
                 )
                 text_response = completion.choices[0].message.content
                 results.append({"name": name, "text": text_response})
+
             except Exception as hf_err:
-                print(f"HF Vision Error for {name}: {hf_err}")
-                results.append({"name": name, "text": f"Vision analysis failed: {str(hf_err)}"})
+                # 4. Fallback or Error Reporting
+                print(f"HF Vision Error ({model_id}) for {name}: {hf_err}")
+                
+                # If Llama fails (e.g. gated repo), try Qwen
+                try:
+                    fallback_id = "Qwen/Qwen2-VL-7B-Instruct"
+                    completion = client.chat.completions.create(
+                        model=fallback_id, 
+                        messages=messages, 
+                        max_tokens=500
+                    )
+                    text_response = completion.choices[0].message.content
+                    results.append({"name": name, "text": f"[Fallback Analysis]: {text_response}"})
+                except Exception as fallback_err:
+                    print(f"Fallback Vision Error for {name}: {fallback_err}")
+                    # CRITICAL: Return the error as text so the Chat Model knows what happened
+                    results.append({
+                        "name": name, 
+                        "text": f"[System Error]: Could not analyze image due to API rejection. (Details: {str(hf_err)})"
+                    })
 
         return jsonify({"success": True, "results": results})
 
@@ -563,32 +584,28 @@ def ask():
     def generate():
         try:
             # 0. INTENT ROUTER: Check if this is CHAT or CODE
-            # This allows the "Reading Model" (Chat) to reply directly 
-            # if no complex coding is required.
             intent = "CODE" # Default
             try:
                 if arch.router_chain:
-                    # [TRUNCATE INPUT FOR ROUTER]
-                    # Large files in prompt can confuse the router or hit token limits.
-                    # We send only the first 2000 chars to classify intent.
+                    # Send limited context to router to avoid token overflow
                     router_input = prompt[:2000]
                     intent_resp = arch.router_chain.invoke({"request": router_input})
                     if "CHAT" in intent_resp.upper():
                         intent = "CHAT"
             except:
-                pass # Fail safe to CODE mode
+                pass 
 
             if intent == "CHAT":
                 # === CHAT MODE (FAST / READ MODE) ===
                 yield json.dumps({"status": "Thinking..."}) + "\n"
                 
                 final_acc = ""
-                # Stream the reading model's response directly
+                # Stream response
                 for chunk in arch.chat_chain.stream({"request": prompt}):
                     final_acc += chunk
                     yield json.dumps({"chunk": chunk}) + "\n"
                     
-                # Optional: Generate title for chat too
+                # Optional: Generate title
                 try:
                     t = arch.title_chain.invoke({"request": prompt, "final_version": final_acc})
                     yield json.dumps({"title": t}) + "\n"
@@ -622,7 +639,6 @@ def ask():
 
             # 4. GENERATE TITLE (Optional)
             try:
-                # Use the accumulated text for the title generator
                 new_title = arch.title_chain.invoke({"request": prompt, "final_version": final_response_accumulator})
                 yield json.dumps({"title": new_title}) + "\n"
             except:
