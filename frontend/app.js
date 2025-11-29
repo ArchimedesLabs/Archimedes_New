@@ -77,12 +77,12 @@ const attachmentArea = document.getElementById("attachmentArea");
 // State
 let currentChatId = null;
 let chatHistory = [];
-let isLoggedIn = false; 
+let isLoggedIn = false;
 let isGenerating = false;
 let abortController = null;
-let currentMode = 'efficient'; 
-let isPlusUser = false; 
-let attachedFiles = []; 
+let currentMode = 'efficient';
+let isPlusUser = false;
+let attachedFiles = [];
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
@@ -409,8 +409,9 @@ if (closeUpgradeModalOverlay) {
 }
 
 /* =============================================================================
-  UPDATED FILE UPLOAD & VISION LOGIC (FIX FOR GROK REPORT)
-  Now triggers analysis IMMEDIATELY upon upload, not on submit.
+  UPDATED FILE UPLOAD & VISION LOGIC
+  - Triggers image analysis immediately upon upload
+  - Stores analysis in attachedFiles[].analysis
   =============================================================================
 */
 if (uploadBtn && fileInput) {
@@ -429,7 +430,6 @@ if (uploadBtn && fileInput) {
             }
             if (attachedFiles.some(f => f.name === file.name)) continue;
 
-            // Create file object
             const fileObj = {
                 name: file.name,
                 type: file.type.startsWith('image/') ? 'image' : 'text',
@@ -440,18 +440,15 @@ if (uploadBtn && fileInput) {
             
             attachedFiles.push(fileObj);
 
-            // Read File
             const reader = new FileReader();
             
-            // IMAGE HANDLING
             if (fileObj.type === 'image') {
                 reader.onload = async (ev) => {
                     fileObj.content = ev.target.result; // Base64 Data URL
                     fileObj.isAnalyzing = true;
-                    renderAttachments(); // Show "Analyzing..."
+                    renderAttachments(); // update UI
 
                     try {
-                        // Call Vision API immediately
                         const res = await fetch("/api/vision", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
@@ -461,8 +458,12 @@ if (uploadBtn && fileInput) {
                         });
                         const data = await res.json();
                         
-                        if (data.success && data.results && data.results[0]) {
+                        if (data && data.success && Array.isArray(data.results) && data.results[0]) {
+                            fileObj.analysis = data.results[0].text || "(No text returned)";
+                        } else if (data && data.results && data.results[0] && data.results[0].text) {
                             fileObj.analysis = data.results[0].text;
+                        } else if (data && data.error) {
+                            fileObj.analysis = `(Analysis error: ${data.error})`;
                         } else {
                             fileObj.analysis = "(Analysis failed)";
                         }
@@ -471,21 +472,19 @@ if (uploadBtn && fileInput) {
                         fileObj.analysis = "(Network error)";
                     } finally {
                         fileObj.isAnalyzing = false;
-                        renderAttachments(); // Show "Analyzed"
+                        renderAttachments();
                     }
                 };
                 reader.readAsDataURL(file);
-            } 
-            // TEXT FILE HANDLING
-            else {
+            } else {
                 reader.onload = (ev) => {
-                    fileObj.content = ev.target.result; 
+                    fileObj.content = ev.target.result;
                     renderAttachments();
                 };
                 reader.readAsText(file);
             }
         }
-        fileInput.value = ""; 
+        fileInput.value = "";
     });
 }
 
@@ -513,7 +512,6 @@ function renderAttachments() {
             name.textContent = file.name;
             nameContainer.appendChild(name);
 
-            // Status Indicator for Images
             if (file.type === 'image') {
                 const status = document.createElement("span");
                 status.style.fontSize = "10px";
@@ -522,6 +520,9 @@ function renderAttachments() {
                     status.style.color = "#4D6BFE";
                 } else if (file.analysis) {
                     status.textContent = "(viewed)";
+                    status.style.color = "#8e8ea0";
+                } else {
+                    status.textContent = "(pending)";
                     status.style.color = "#8e8ea0";
                 }
                 nameContainer.appendChild(status);
@@ -687,14 +688,35 @@ function stopGeneration() {
     }
 }
 
-/* =============================================================================
-  UPDATED ONSUBMIT (FIX FOR GROK REPORT)
-  Constructs the prompt using the PRE-CALCULATED analysis stored in attachedFiles.
-  =============================================================================
-*/
+/**
+ * Wait for any in-progress image analysis to finish (or time out).
+ * Returns true if all analyses finished, false on timeout.
+ * Timeout default: 8000 ms
+ */
+function waitForAnalyses(timeout = 8000) {
+    return new Promise((resolve) => {
+        const start = Date.now();
+
+        function check() {
+            const inProgress = attachedFiles.some(f => f.type === 'image' && f.isAnalyzing);
+            if (!inProgress) return resolve(true);
+            if (Date.now() - start > timeout) return resolve(false);
+            setTimeout(check, 200);
+        }
+        check();
+    });
+}
+
 async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
+
+  // WAIT for any in-progress image analysis to finish (so vision text will be included)
+  const analysesFinished = await waitForAnalyses(8000); // wait up to 8s
+  if (!analysesFinished) {
+      // non-blocking: if analyses didn't finish within timeout, continue anyway
+      console.warn("Some image analyses did not finish before submit (timeout). Proceeding.");
+  }
 
   let rawInput = promptInput.value.trim();
   
@@ -746,7 +768,7 @@ async function onSubmit(e){
   showEmptyState(false); 
 
   const botMsgDiv = appendMessage("", "bot");
-  botMsgDiv.innerHTML = `<span class="thinking-status" style="color:#4D6BFE">Archimedes is working...</span>`;
+  botMsgDiv.innerHTML = `<span class="thinking-status" style="color:#4D6BFE">Archimedes is working.</span>`;
 
   try {
     const historyPayload = chatHistory.slice(0, -1).slice(-8);
@@ -812,15 +834,13 @@ async function onSubmit(e){
 
   } catch(err){
     if (err.name === 'AbortError') {
-        botMsgDiv.innerHTML += "<br><span style='color:#8e8ea0; font-size:12px;'>[Stopped]</span>";
-        chatHistory.push({ role: "bot", content: botMsgDiv.textContent.replace("[Stopped]", "") });
-        saveCurrentChat(null);
+        botMsgDiv.innerHTML += "<br><span style='color:#8e8ea0; font-size:12px'>Generation stopped.</span>";
     } else {
-        botMsgDiv.innerHTML = `<span style="color:#ff4d4d">Network error: ${err.message}</span>`;
+        console.error("Submit error", err);
+        botMsgDiv.innerHTML += "<br><span style='color:#ff4d4d'>Server error.</span>";
     }
   } finally {
-      updateButtonState('idle');
-      abortController = null;
+    updateButtonState('idle');
   }
 }
 
