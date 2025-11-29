@@ -6,6 +6,7 @@ import pathlib
 import re
 import shutil
 import time
+import base64  # Added missing import
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
@@ -510,27 +511,37 @@ def vision_analyze():
             name = img_obj.get("name", "image")
             content = img_obj.get("content", "")
             
-            # Format URL
-            image_url = content
-            if not image_url.startswith("data:"):
-                image_url = f"data:image/png;base64,{content}"
+            # Handle both base64 data URLs and raw base64
+            if content.startswith("data:image"):
+                # Extract base64 from data URL
+                header, base64_data = content.split(",", 1)
+            else:
+                base64_data = content
 
-            messages = [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": "Describe this image in detail. If it is code, transcribe it exactly."},
-                        {"type": "image_url", "image_url": {"url": image_url}}
-                    ]
-                }
-            ]
+            # Convert base64 to bytes
+            try:
+                image_bytes = base64.b64decode(base64_data)
+            except Exception as decode_err:
+                results.append({
+                    "name": name,
+                    "text": f"[System Error]: Could not decode image data. {str(decode_err)}"
+                })
+                continue
 
             # 1. Try Qwen (Primary)
             try:
                 completion = client.chat.completions.create(
-                    model="Qwen/Qwen2-VL-7B-Instruct", 
-                    messages=messages, 
-                    max_tokens=800 
+                    model="Qwen/Qwen2-VL-7B-Instruct",
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "Describe this image in detail. If it is code, transcribe it exactly."},
+                                {"type": "image", "image": image_bytes}
+                            ]
+                        }
+                    ],
+                    max_tokens=800
                 )
                 text_response = completion.choices[0].message.content
                 results.append({"name": name, "text": text_response})
@@ -541,7 +552,15 @@ def vision_analyze():
                 try:
                     fallback_completion = client.chat.completions.create(
                         model="llava-hf/llava-1.5-7b-hf",
-                        messages=messages,
+                        messages=[
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": "Describe this image in detail. If it is code, transcribe it exactly."},
+                                    {"type": "image", "image": image_bytes}
+                                ]
+                            }
+                        ],
                         max_tokens=800
                     )
                     text_response = fallback_completion.choices[0].message.content
