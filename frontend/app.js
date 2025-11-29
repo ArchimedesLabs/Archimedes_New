@@ -423,7 +423,7 @@ if (uploadBtn && fileInput) {
             
             const reader = new FileReader();
 
-            // CHECK FOR IMAGES (New Feature: Enabled)
+            // CHECK FOR IMAGES
             if (file.type.startsWith('image/')) {
                 reader.onload = (ev) => {
                     attachedFiles.push({
