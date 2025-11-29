@@ -408,47 +408,83 @@ if (closeUpgradeModalOverlay) {
     closeUpgradeModalOverlay.addEventListener("click", () => upgradeModal.classList.remove("active"));
 }
 
-// === FILE UPLOAD LOGIC (IMAGE & TEXT SUPPORT) ===
+/* =============================================================================
+  UPDATED FILE UPLOAD & VISION LOGIC (FIX FOR GROK REPORT)
+  Now triggers analysis IMMEDIATELY upon upload, not on submit.
+  =============================================================================
+*/
 if (uploadBtn && fileInput) {
     uploadBtn.addEventListener("click", () => {
         fileInput.click();
     });
     
-    fileInput.addEventListener("change", (e) => {
+    fileInput.addEventListener("change", async (e) => {
         const files = Array.from(e.target.files);
         if (files.length === 0) return;
 
-        files.forEach(file => {
-            if (attachedFiles.some(f => f.name === file.name)) return;
-            
-            const reader = new FileReader();
+        for (const file of files) {
+            if (file.size > 10 * 1024 * 1024) {
+                alert(`File ${file.name} is too large (max 10MB)`);
+                continue;
+            }
+            if (attachedFiles.some(f => f.name === file.name)) continue;
 
-            // CHECK FOR IMAGES
-            if (file.type.startsWith('image/')) {
-                reader.onload = (ev) => {
-                    attachedFiles.push({
-                        name: file.name,
-                        type: 'image',
-                        content: ev.target.result // Base64 Data URL
-                    });
-                    renderAttachments();
+            // Create file object
+            const fileObj = {
+                name: file.name,
+                type: file.type.startsWith('image/') ? 'image' : 'text',
+                content: null,
+                analysis: null,
+                isAnalyzing: false
+            };
+            
+            attachedFiles.push(fileObj);
+
+            // Read File
+            const reader = new FileReader();
+            
+            // IMAGE HANDLING
+            if (fileObj.type === 'image') {
+                reader.onload = async (ev) => {
+                    fileObj.content = ev.target.result; // Base64 Data URL
+                    fileObj.isAnalyzing = true;
+                    renderAttachments(); // Show "Analyzing..."
+
+                    try {
+                        // Call Vision API immediately
+                        const res = await fetch("/api/vision", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                images: [{ name: fileObj.name, content: fileObj.content }]
+                            })
+                        });
+                        const data = await res.json();
+                        
+                        if (data.success && data.results && data.results[0]) {
+                            fileObj.analysis = data.results[0].text;
+                        } else {
+                            fileObj.analysis = "(Analysis failed)";
+                        }
+                    } catch (err) {
+                        console.error("Vision error", err);
+                        fileObj.analysis = "(Network error)";
+                    } finally {
+                        fileObj.isAnalyzing = false;
+                        renderAttachments(); // Show "Analyzed"
+                    }
                 };
                 reader.readAsDataURL(file);
             } 
-            // TEXT/CODE FILES
+            // TEXT FILE HANDLING
             else {
                 reader.onload = (ev) => {
-                    attachedFiles.push({
-                        name: file.name,
-                        type: 'text',
-                        content: ev.target.result // Text Content
-                    });
+                    fileObj.content = ev.target.result; 
                     renderAttachments();
                 };
                 reader.readAsText(file);
             }
-        });
-        
+        }
         fileInput.value = ""; 
     });
 }
@@ -459,6 +495,7 @@ function renderAttachments() {
     attachmentArea.innerHTML = "";
     if (attachedFiles.length > 0) {
         attachmentArea.classList.add("show");
+        
         attachedFiles.forEach((file, index) => {
             const chip = document.createElement("div");
             chip.className = "attachment-chip";
@@ -467,8 +504,28 @@ function renderAttachments() {
             icon.innerHTML = ICON_FILE;
             icon.style.display = "flex";
             
+            const nameContainer = document.createElement("div");
+            nameContainer.style.display = "flex";
+            nameContainer.style.alignItems = "center";
+            nameContainer.style.gap = "6px";
+            
             const name = document.createElement("span");
             name.textContent = file.name;
+            nameContainer.appendChild(name);
+
+            // Status Indicator for Images
+            if (file.type === 'image') {
+                const status = document.createElement("span");
+                status.style.fontSize = "10px";
+                if (file.isAnalyzing) {
+                    status.textContent = "(analyzing...)";
+                    status.style.color = "#4D6BFE";
+                } else if (file.analysis) {
+                    status.textContent = "(viewed)";
+                    status.style.color = "#8e8ea0";
+                }
+                nameContainer.appendChild(status);
+            }
             
             const remove = document.createElement("span");
             remove.className = "attachment-remove";
@@ -479,27 +536,13 @@ function renderAttachments() {
             };
             
             chip.appendChild(icon);
-            chip.appendChild(name);
+            chip.appendChild(nameContainer);
             chip.appendChild(remove);
             attachmentArea.appendChild(chip);
         });
     } else {
         attachmentArea.classList.remove("show");
     }
-}
-
-// === HELPER: VISION ANALYSIS ===
-async function processImagesWithVision(images) {
-    if (!images || images.length === 0) return [];
-    try {
-        const res = await fetch(apiBase + "/api/vision", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ images: images })
-        });
-        if (!res.ok) return [];
-        const data = await res.json();
-        return data.results || [];
-    } catch (err) { console.error(err); return []; }
 }
 
 async function loadSidebar() {
@@ -644,49 +687,57 @@ function stopGeneration() {
     }
 }
 
+/* =============================================================================
+  UPDATED ONSUBMIT (FIX FOR GROK REPORT)
+  Constructs the prompt using the PRE-CALCULATED analysis stored in attachedFiles.
+  =============================================================================
+*/
 async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
 
-  let promptText = promptInput.value.trim();
-  let fileData = [];
-
-  // --- NEW: PROCESS IMAGES WITH VISION BEFORE SENDING TO CODER ---
-  const imageFiles = attachedFiles.filter(f => f.type === 'image');
-  if (imageFiles.length > 0) {
-      const statusDiv = appendMessage("", "bot");
-      statusDiv.innerHTML = `<span style="color:#4D6BFE">Archimedes is viewing your images...</span>`;
-      
-      const visionResults = await processImagesWithVision(imageFiles);
-      statusDiv.remove(); // Remove loading status
-      
-      visionResults.forEach(r => {
-          fileData.push(`\n\n[VISION ANALYSIS: ${r.name}]\n${r.text}\n[END VISION]\n`);
-      });
-  }
-
-  attachedFiles.filter(f => f.type === 'text').forEach(f => {
-      fileData.push(`\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`);
-  });
+  let rawInput = promptInput.value.trim();
   
-  if (promptText) {
-      promptText += fileData.join("\n");
-  } else if (fileData.length > 0) {
-      promptText = "Analyze the attached files." + fileData.join("\n");
-  } else {
-      return;
+  // 1. Build Enhanced Prompt (Text + Vision Analysis + Code Files)
+  let enhancedPrompt = rawInput;
+  let hasContent = !!rawInput;
+
+  // Append Vision Analysis for Images
+  const analyzedImages = attachedFiles.filter(f => f.type === 'image' && f.analysis);
+  if (analyzedImages.length > 0) {
+      const visionBlock = analyzedImages.map(f => 
+          `\n[Image: ${f.name}]\n[VISION ANALYSIS]:\n${f.analysis}\n[END VISION]`
+      ).join("\n");
+      
+      enhancedPrompt = (enhancedPrompt ? enhancedPrompt + "\n\n" : "") + visionBlock;
+      hasContent = true;
   }
 
+  // Append Text/Code Files
+  const textFiles = attachedFiles.filter(f => f.type === 'text');
+  if (textFiles.length > 0) {
+      const fileBlock = textFiles.map(f => 
+          `\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`
+      ).join("");
+      
+      enhancedPrompt = (enhancedPrompt ? enhancedPrompt : "Analyze the attached files.") + fileBlock;
+      hasContent = true;
+  }
+
+  if (!hasContent) return;
+
+  // 2. UI Updates
   updateButtonState('loading');
   abortController = new AbortController();
 
-  let uiPrompt = promptInput.value.trim() || "Analyze the attached files.";
+  let userDisplay = rawInput || "Analyze the attached files.";
   if (attachedFiles.length > 0) {
-      uiPrompt += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attachedFiles.map(f=>f.name).join(', ')}]</span>`;
+      userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attachedFiles.map(f=>f.name).join(', ')}]</span>`;
   }
 
-  appendMessage(uiPrompt, "user");
-  chatHistory.push({ role: "user", content: promptText });
+  appendMessage(userDisplay, "user");
+  // Important: We send the enhancedPrompt (with vision text) to the LLM
+  chatHistory.push({ role: "user", content: enhancedPrompt });
   
   promptInput.value = "";
   attachedFiles = [];
@@ -704,7 +755,7 @@ async function onSubmit(e){
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ 
-          prompt: promptText, 
+          prompt: enhancedPrompt, // Send the vision-enhanced text
           history: historyPayload,
           mode: currentMode 
       }),
