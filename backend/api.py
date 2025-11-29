@@ -488,12 +488,12 @@ def get_greeting():
     except Exception as e:
         return jsonify({"greeting": "Build Your Own Intelligence."})
 
-# -------------------- QWEN-2 VISION ENDPOINT (FIXED) --------------------
+# -------------------- ROBUST VISION ENDPOINT --------------------
 @app.route("/api/vision", methods=["POST"])
 def vision_analyze():
     """
-    Uses Qwen2-VL-7B-Instruct.
-    This model is Open/Ungated and works reliably on Hugging Face Serverless.
+    Tries Qwen2-VL-7B-Instruct. If that fails (serverless overload/error),
+    automatically falls back to LLaVA 1.5.
     """
     hf_token = os.getenv("HF_TOKEN")
     if not hf_token:
@@ -506,9 +506,6 @@ def vision_analyze():
 
         client = InferenceClient(api_key=hf_token)
         
-        # Explicitly using the requested Qwen model
-        model_id = "Qwen/Qwen2-VL-7B-Instruct"
-
         for img_obj in images:
             name = img_obj.get("name", "image")
             content = img_obj.get("content", "")
@@ -528,21 +525,34 @@ def vision_analyze():
                 }
             ]
 
+            # 1. Try Qwen (Primary)
             try:
                 completion = client.chat.completions.create(
-                    model=model_id, 
+                    model="Qwen/Qwen2-VL-7B-Instruct", 
                     messages=messages, 
-                    max_tokens=1000 
+                    max_tokens=800 
                 )
                 text_response = completion.choices[0].message.content
                 results.append({"name": name, "text": text_response})
 
-            except Exception as hf_err:
-                print(f"HF Vision Error ({model_id}) for {name}: {hf_err}")
-                results.append({
-                    "name": name, 
-                    "text": f"[Vision Error]: Could not analyze image. Details: {str(hf_err)}"
-                })
+            except Exception as qwen_err:
+                # 2. Fallback to LLaVA (Reliable Backup)
+                print(f"Qwen Vision Error for {name}: {qwen_err}. Falling back to LLaVA.")
+                try:
+                    fallback_completion = client.chat.completions.create(
+                        model="llava-hf/llava-1.5-7b-hf",
+                        messages=messages,
+                        max_tokens=800
+                    )
+                    text_response = fallback_completion.choices[0].message.content
+                    results.append({"name": name, "text": f"[Backup Model]: {text_response}"})
+                
+                except Exception as fallback_err:
+                    print(f"Fallback Vision Error for {name}: {fallback_err}")
+                    results.append({
+                        "name": name, 
+                        "text": f"[System Error]: Could not analyze image. (Qwen Error: {str(qwen_err)}) (Fallback Error: {str(fallback_err)})"
+                    })
 
         return jsonify({"success": True, "results": results})
 

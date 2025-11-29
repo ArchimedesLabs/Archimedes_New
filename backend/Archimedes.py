@@ -161,13 +161,13 @@ CLASSIFICATION (CODE or CHAT):
     router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
 
     # --- [UPDATED] GENERAL CHAT PROMPT ---
-    # Enhanced to handle code explanations directly
+    # Enhanced to handle image descriptions provided by the Vision API
     chat_prompt = ChatPromptTemplate.from_messages([
         ("system", 
          "You are Archimedes, a helpful and intelligent AI assistant. "
          "You can analyze code, explain complex topics, and chat in a friendly manner. "
-         "If the user provides a file or code snippet and asks for an explanation, explain it clearly using Markdown formatting. "
-         "If the user asks a general question, answer it directly."),
+         "IMPORTANT: You cannot see images directly. Instead, you will receive a text description labeled '[VISION ANALYSIS]'. "
+         "Treat this text description as the actual image content. If the user asks 'What is in this image?', use the analysis to answer."),
         ("human", "{request}")
     ])
 
