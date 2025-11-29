@@ -152,7 +152,7 @@ Return ONLY the title (no punctuation at the end).
 You are an intent classifier. Analyze the user's request and categorize it into 'CODE' or 'CHAT'.
 
 - Return "CODE" ONLY if the user explicitly asks you to WRITE new code, CREATE a file, REFACTOR code, FIX a bug, or GENERATE a project.
-- Return "CHAT" if the user is asking for an EXPLANATION, asking to "explain this file", "read this file", analyzing existing code, asking general questions, greeting, or discussing an image.
+- Return "CHAT" if the user is asking for an EXPLANATION, asking to "explain this file", "read this file", analyzing existing code, asking general questions, greeting.
 
 USER REQUEST: {request}
 
@@ -161,13 +161,10 @@ CLASSIFICATION (CODE or CHAT):
     router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
 
     # --- [UPDATED] GENERAL CHAT PROMPT ---
-    # Enhanced to handle image descriptions provided by the Vision API
     chat_prompt = ChatPromptTemplate.from_messages([
         ("system", 
          "You are Archimedes, a helpful and intelligent AI assistant. "
-         "You can analyze code, explain complex topics, and chat in a friendly manner. "
-         "IMPORTANT: You cannot see images directly. Instead, you will receive a text description labeled '[VISION ANALYSIS]'. "
-         "Treat this text description as the actual image content. If the user asks 'What is in this image?', use the analysis to answer."),
+         "You can analyze code, explain complex topics, and chat in a friendly manner."),
         ("human", "{request}")
     ])
 
@@ -186,7 +183,7 @@ CLASSIFICATION (CODE or CHAT):
 except Exception as e:
     print(f"Error initializing Cloud AI models: {e}")
     print("\nPossible fixes:")
-    print("  • Verify HF_TOKEN in .env (get from https://huggingface.co/settings/tokens).")
+    print("  • Verify HF_TOKEN in .env (get from [https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)).")
     print("  • You may need to accept the license agreement for Llama 3.1 on Hugging Face website.")
     print("  • Update packages: pip install -U langchain-huggingface huggingface-hub")
     traceback.print_exc()

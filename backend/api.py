@@ -6,7 +6,6 @@ import pathlib
 import re
 import shutil
 import time
-import base64  # Added missing import
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
@@ -17,9 +16,6 @@ from datetime import datetime, timedelta
 from werkzeug.middleware.proxy_fix import ProxyFix
 # Import MongoDB Client
 from pymongo import MongoClient
-
-# --- NEW: Hugging Face Inference Client for Vision ---
-from huggingface_hub import InferenceClient
 
 # Load environment variables
 load_dotenv()
@@ -152,7 +148,7 @@ oauth.register(
     name='google',
     client_id=os.getenv("GOOGLE_CLIENT_ID"),
     client_secret=os.getenv("GOOGLE_CLIENT_SECRET"),
-    server_metadata_url='https://accounts.google.com/.well-known/openid-configuration',
+    server_metadata_url='[https://accounts.google.com/.well-known/openid-configuration](https://accounts.google.com/.well-known/openid-configuration)',
     client_kwargs={'scope': 'openid email profile'}
 )
 
@@ -160,11 +156,11 @@ oauth.register(
     name='github',
     client_id=os.getenv("GITHUB_CLIENT_ID"),
     client_secret=os.getenv("GITHUB_CLIENT_SECRET"),
-    api_base_url='https://api.github.com/',
-    access_token_url='https://github.com/login/oauth/access_token',
-    authorize_url='https://github.com/login/oauth/authorize',
+    api_base_url='[https://api.github.com/](https://api.github.com/)',
+    access_token_url='[https://github.com/login/oauth/access_token](https://github.com/login/oauth/access_token)',
+    authorize_url='[https://github.com/login/oauth/authorize](https://github.com/login/oauth/authorize)',
     client_kwargs={'scope': 'user:email'},
-    userinfo_endpoint='https://api.github.com/user/emails'
+    userinfo_endpoint='[https://api.github.com/user/emails](https://api.github.com/user/emails)'
 )
 
 def sanitize_filename(name: str):
@@ -266,15 +262,15 @@ def auth_popup():
     <head>
         <meta charset="utf-8">
         <title>Sign In - Archimedes</title>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+        <link href="[https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap](https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap)" rel="stylesheet">
         <style>
             body { background-color: #050505; color: #ececf1; font-family: 'Inter', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; border-top: 2px solid #4D6BFE; }
             h3 { margin-top: 0; margin-bottom: 24px; font-weight: 500; font-size: 18px; }
             .auth-btn { position: relative; display: flex; align-items: center; width: 260px; padding: 14px 14px 14px 48px; margin-bottom: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; color: #e0e0e0; text-decoration: none; font-size: 14px; transition: all 0.2s ease; box-sizing: border-box; }
             .auth-btn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); }
             .auth-btn::before { content: ''; position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; background-size: contain; background-repeat: no-repeat; background-position: center; }
-            .btn-google::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23EA4335' d='M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'/%3E%3Cpath fill='%234285F4' d='M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'/%3E%3Cpath fill='%23FBBC05' d='M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'/%3E%3Cpath fill='%2334A853' d='M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'/%3E%3C/svg%3E"); }
-            .btn-github::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z'/%3E%3C/svg%3E"); }
+            .btn-google::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)' viewBox='0 0 48 48'%3E%3Cpath fill='%23EA4335' d='M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'/%3E%3Cpath fill='%234285F4' d='M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'/%3E%3Cpath fill='%23FBBC05' d='M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'/%3E%3Cpath fill='%2334A853' d='M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'/%3E%3C/svg%3E"); }
+            .btn-github::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z'/%3E%3C/svg%3E"); }
         </style>
     </head>
     <body>
@@ -488,97 +484,6 @@ def get_greeting():
         
     except Exception as e:
         return jsonify({"greeting": "Build Your Own Intelligence."})
-
-# -------------------- ROBUST VISION ENDPOINT --------------------
-@app.route("/api/vision", methods=["POST"])
-def vision_analyze():
-    """
-    Tries Qwen2-VL-7B-Instruct. If that fails (serverless overload/error),
-    automatically falls back to LLaVA 1.5.
-    """
-    hf_token = os.getenv("HF_TOKEN")
-    if not hf_token:
-        return jsonify({"success": False, "error": "Server missing HF_TOKEN"}), 500
-
-    try:
-        data = request.get_json(silent=True) or {}
-        images = data.get("images") or []
-        results = []
-
-        client = InferenceClient(api_key=hf_token)
-        
-        for img_obj in images:
-            name = img_obj.get("name", "image")
-            content = img_obj.get("content", "")
-            
-            # Handle both base64 data URLs and raw base64
-            if content.startswith("data:image"):
-                # Extract base64 from data URL
-                header, base64_data = content.split(",", 1)
-            else:
-                base64_data = content
-
-            # Convert base64 to bytes
-            try:
-                image_bytes = base64.b64decode(base64_data)
-            except Exception as decode_err:
-                results.append({
-                    "name": name,
-                    "text": f"[System Error]: Could not decode image data. {str(decode_err)}"
-                })
-                continue
-
-            # 1. Try Qwen (Primary)
-            try:
-                completion = client.chat.completions.create(
-                    model="Qwen/Qwen2-VL-7B-Instruct",
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": "Describe this image in detail. If it is code, transcribe it exactly."},
-                                {"type": "image", "image": image_bytes}
-                            ]
-                        }
-                    ],
-                    max_tokens=800
-                )
-                text_response = completion.choices[0].message.content
-                results.append({"name": name, "text": text_response})
-
-            except Exception as qwen_err:
-                # 2. Fallback to LLaVA (Reliable Backup)
-                print(f"Qwen Vision Error for {name}: {qwen_err}. Falling back to LLaVA.")
-                try:
-                    fallback_completion = client.chat.completions.create(
-                        model="llava-hf/llava-1.5-7b-hf",
-                        messages=[
-                            {
-                                "role": "user",
-                                "content": [
-                                    {"type": "text", "text": "Describe this image in detail. If it is code, transcribe it exactly."},
-                                    {"type": "image", "image": image_bytes}
-                                ]
-                            }
-                        ],
-                        max_tokens=800
-                    )
-                    text_response = fallback_completion.choices[0].message.content
-                    results.append({"name": name, "text": f"[Backup Model]: {text_response}"})
-                
-                except Exception as fallback_err:
-                    print(f"Fallback Vision Error for {name}: {fallback_err}")
-                    results.append({
-                        "name": name, 
-                        "text": f"[System Error]: Could not analyze image. (Qwen Error: {str(qwen_err)}) (Fallback Error: {str(fallback_err)})"
-                    })
-
-        return jsonify({"success": True, "results": results})
-
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"success": False, "error": str(e), "results": []}), 500
-# --------------------------------------------------------------------------------
 
 @app.route("/api/ask", methods=["POST"])
 def ask():

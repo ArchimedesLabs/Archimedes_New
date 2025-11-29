@@ -409,9 +409,8 @@ if (closeUpgradeModalOverlay) {
 }
 
 /* =============================================================================
-  UPDATED FILE UPLOAD & VISION LOGIC
-  - Triggers image analysis immediately upon upload
-  - Stores analysis in attachedFiles[].analysis
+  FILE UPLOAD LOGIC (TEXT ONLY - IMAGE LOGIC REMOVED)
+  - Supports only text/code files
   =============================================================================
 */
 if (uploadBtn && fileInput) {
@@ -429,60 +428,27 @@ if (uploadBtn && fileInput) {
                 continue;
             }
             if (attachedFiles.some(f => f.name === file.name)) continue;
+            
+            // IGNORE IMAGES
+            if (file.type.startsWith('image/')) {
+                alert(`Image analysis is disabled. Skipping ${file.name}`);
+                continue;
+            }
 
             const fileObj = {
                 name: file.name,
-                type: file.type.startsWith('image/') ? 'image' : 'text',
-                content: null,
-                analysis: null,
-                isAnalyzing: false
+                type: 'text',
+                content: null
             };
             
             attachedFiles.push(fileObj);
-
             const reader = new FileReader();
             
-            if (fileObj.type === 'image') {
-                reader.onload = async (ev) => {
-                    fileObj.content = ev.target.result; // Base64 Data URL
-                    fileObj.isAnalyzing = true;
-                    renderAttachments(); // update UI
-
-                    try {
-                        const res = await fetch("/api/vision", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                images: [{ name: fileObj.name, content: fileObj.content }]
-                            })
-                        });
-                        const data = await res.json();
-                        
-                        if (data && data.success && Array.isArray(data.results) && data.results[0]) {
-                            fileObj.analysis = data.results[0].text || "(No text returned)";
-                        } else if (data && data.results && data.results[0] && data.results[0].text) {
-                            fileObj.analysis = data.results[0].text;
-                        } else if (data && data.error) {
-                            fileObj.analysis = `(Analysis error: ${data.error})`;
-                        } else {
-                            fileObj.analysis = "(Analysis failed)";
-                        }
-                    } catch (err) {
-                        console.error("Vision error", err);
-                        fileObj.analysis = "(Network error)";
-                    } finally {
-                        fileObj.isAnalyzing = false;
-                        renderAttachments();
-                    }
-                };
-                reader.readAsDataURL(file);
-            } else {
-                reader.onload = (ev) => {
-                    fileObj.content = ev.target.result;
-                    renderAttachments();
-                };
-                reader.readAsText(file);
-            }
+            reader.onload = (ev) => {
+                fileObj.content = ev.target.result;
+                renderAttachments();
+            };
+            reader.readAsText(file);
         }
         fileInput.value = "";
     });
@@ -511,22 +477,6 @@ function renderAttachments() {
             const name = document.createElement("span");
             name.textContent = file.name;
             nameContainer.appendChild(name);
-
-            if (file.type === 'image') {
-                const status = document.createElement("span");
-                status.style.fontSize = "10px";
-                if (file.isAnalyzing) {
-                    status.textContent = "(analyzing...)";
-                    status.style.color = "#4D6BFE";
-                } else if (file.analysis) {
-                    status.textContent = "(viewed)";
-                    status.style.color = "#8e8ea0";
-                } else {
-                    status.textContent = "(pending)";
-                    status.style.color = "#8e8ea0";
-                }
-                nameContainer.appendChild(status);
-            }
             
             const remove = document.createElement("span");
             remove.className = "attachment-remove";
@@ -688,52 +638,15 @@ function stopGeneration() {
     }
 }
 
-/**
- * Wait for any in-progress image analysis to finish (or time out).
- * Returns true if all analyses finished, false on timeout.
- * Timeout default: 8000 ms
- */
-function waitForAnalyses(timeout = 8000) {
-    return new Promise((resolve) => {
-        const start = Date.now();
-
-        function check() {
-            const inProgress = attachedFiles.some(f => f.type === 'image' && f.isAnalyzing);
-            if (!inProgress) return resolve(true);
-            if (Date.now() - start > timeout) return resolve(false);
-            setTimeout(check, 200);
-        }
-        check();
-    });
-}
-
 async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
 
-  // WAIT for any in-progress image analysis to finish (so vision text will be included)
-  const analysesFinished = await waitForAnalyses(8000); // wait up to 8s
-  if (!analysesFinished) {
-      // non-blocking: if analyses didn't finish within timeout, continue anyway
-      console.warn("Some image analyses did not finish before submit (timeout). Proceeding.");
-  }
-
   let rawInput = promptInput.value.trim();
   
-  // 1. Build Enhanced Prompt (Text + Vision Analysis + Code Files)
+  // 1. Build Enhanced Prompt (Text + Code Files)
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
-
-  // Append Vision Analysis for Images
-  const analyzedImages = attachedFiles.filter(f => f.type === 'image' && f.analysis);
-  if (analyzedImages.length > 0) {
-      const visionBlock = analyzedImages.map(f => 
-          `\n[Image: ${f.name}]\n[VISION ANALYSIS]:\n${f.analysis}\n[END VISION]`
-      ).join("\n");
-      
-      enhancedPrompt = (enhancedPrompt ? enhancedPrompt + "\n\n" : "") + visionBlock;
-      hasContent = true;
-  }
 
   // Append Text/Code Files
   const textFiles = attachedFiles.filter(f => f.type === 'text');
@@ -758,7 +671,7 @@ async function onSubmit(e){
   }
 
   appendMessage(userDisplay, "user");
-  // Important: We send the enhancedPrompt (with vision text) to the LLM
+  // Important: We send the enhancedPrompt to the LLM
   chatHistory.push({ role: "user", content: enhancedPrompt });
   
   promptInput.value = "";
@@ -777,7 +690,7 @@ async function onSubmit(e){
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ 
-          prompt: enhancedPrompt, // Send the vision-enhanced text
+          prompt: enhancedPrompt, 
           history: historyPayload,
           mode: currentMode 
       }),
