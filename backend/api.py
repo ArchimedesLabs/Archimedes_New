@@ -506,29 +506,43 @@ def ask():
                     yield json.dumps({"error": "Design module not initialized."}) + "\n"
                     return
                 
-                # 1. ARCHITECT Stream thinking
+                # 1. Architect (Invoke + Fake Stream)
                 yield json.dumps({"status": "Architect: Designing your custom AI..."}) + "\n"
-                blueprint = ""
-                for chunk in arch.architect_chain.stream({"request": prompt}):
-                    blueprint += chunk
-                    # Optional: send partial blueprint if you want
-                    # yield json.dumps({"chunk": chunk}) + "\n"
+                blueprint = arch.architect_chain.invoke({"request": prompt})
                 
-                # 2. DRAFTER NOW TRUE STREAMING
+                # Send blueprint to user
+                words = blueprint.split()
+                for i, word in enumerate(words):
+                    yield json.dumps({"chunk": word + " "}) + "\n"
+                    time.sleep(0.03)
+
+                # 2. Drafter (Invoke + Fake Stream) - THE FIX
                 yield json.dumps({"status": "Drafter: Building Flask backend + HTML frontend..."}) + "\n"
-                draft = ""
-                for chunk in arch.drafter_chain.stream({"request": blueprint}):
-                    draft += chunk
-                    yield json.dumps({"chunk": chunk}) + "\n" # THIS IS KEY
                 
-                # 3. CRITIC Stream critique
+                try:
+                    draft = arch.drafter_chain.invoke({"request": blueprint})
+                except Exception as e:
+                     draft = f"# Error generating draft: {str(e)}"
+                     yield json.dumps({"chunk": f"Error: {str(e)}\n"}) + "\n"
+
+                lines = draft.splitlines()
+                for i, line in enumerate(lines):
+                    if line.strip():
+                        yield json.dumps({"chunk": line + "\n"}) + "\n"
+                        time.sleep(0.02)
+                        if i % 10 == 0:
+                            time.sleep(0.05) # Breathing room
+                
+                # 3. Critic (Invoke + Fake Stream)
                 yield json.dumps({"status": "Critic: Reviewing code quality..."}) + "\n"
-                critique = ""
-                for chunk in arch.critic_chain.stream({"request": blueprint, "draft": draft}):
-                    critique += chunk
-                    yield json.dumps({"chunk": chunk}) + "\n"
+                critique = arch.critic_chain.invoke({"request": blueprint, "draft": draft})
                 
-                # 4. REFINER Already streaming (good!)
+                for line in critique.splitlines():
+                    if line.strip():
+                        yield json.dumps({"chunk": line + "\n"}) + "\n"
+                        time.sleep(0.03)
+                
+                # 4. Refiner (Real Stream - usually works fine for final step)
                 yield json.dumps({"status": "Refiner: Polishing final version..."}) + "\n"
                 for chunk in arch.refiner_chain.stream({
                     "request": blueprint, 
