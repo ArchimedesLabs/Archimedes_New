@@ -17,13 +17,11 @@ load_dotenv()
 
 if "HF_TOKEN" not in os.environ:
     print("Error: HF_TOKEN (Hugging Face token) not found in .env file.")
-    # Do NOT exit, otherwise Flask crashes.
 else:
     os.environ["HUGGINGFACEHUB_API_TOKEN"] = os.getenv("HF_TOKEN")
 
 print("--- [Cloud API] Specialist Coder Team ---")
 print("Using Hugging Face Inference APIs (serverless) for all roles.")
-print("This will NOT use your local RAM.\n")
 
 # --- 2. Initialize Your "Team" of Cloud Models -------------------------
 drafter_chain = None
@@ -31,7 +29,6 @@ critic_chain = None
 refiner_chain = None
 title_chain = None
 explainer_chain = None
-# [NEW] Router, Architect and Chat Chains
 router_chain = None
 chat_chain = None
 architect_chain = None
@@ -42,12 +39,13 @@ try:
         endpoint = HuggingFaceEndpoint(**endpoint_kwargs)
         return ChatHuggingFace(llm=endpoint)
 
-    # === DRAFTER: Qwen 2.5 Coder (32B) ===
+    # === DRAFTER: Qwen 2.5 Coder (Updated to 7B for Speed/Reliability) ===
+    # Changed per Developer Report  to avoid timeouts/cutoff
     drafter_endpoint_kwargs = {
-        "repo_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+        "repo_id": "Qwen/Qwen2.5-Coder-7B-Instruct", 
         "task": "text-generation",
         "temperature": 0.7,
-        "max_new_tokens": 4096,
+        "max_new_tokens": 8000, # Increased limit [cite: 78]
         "top_p": 0.9,
         "do_sample": True,
     }
@@ -65,11 +63,12 @@ try:
     critic_llm = hf_chat(critic_endpoint_kwargs)
 
     # === REFINER: Qwen2.5-Coder-32B-Instruct ===
+    # We keep 32B here for final polish, but with higher tokens
     refiner_endpoint_kwargs = {
         "repo_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
         "task": "text-generation",
         "temperature": 0.6,
-        "max_new_tokens": 2048,
+        "max_new_tokens": 4096,
         "top_p": 0.9,
         "do_sample": True,
         "repetition_penalty": 1.1,
@@ -77,7 +76,7 @@ try:
     refiner_llm = hf_chat(refiner_endpoint_kwargs)
 
     print("All models initialized successfully!")
-    print("Drafter: Qwen2.5-Coder | Critic/Chat/Architect: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
+    print("Drafter: Qwen2.5-Coder-7B | Critic: Llama 3.1 | Refiner: Qwen2.5-Coder-32B")
 
     # --- 3. Prompt Templates ------------------------------------------------
     
@@ -157,7 +156,7 @@ USER REQUEST: {request}
         ("human", "{request}")
     ])
 
-    # --- [NEW] ARCHITECT PROMPT (For Design Mode) ---
+    # --- ARCHITECT PROMPT (For Design Mode) ---
     architect_prompt_template = """
 You are an expert AI Architect. Your goal is to design a custom AI system based on the user's request.
 You must select the best FREE Hugging Face inference models for the task.
@@ -195,7 +194,6 @@ A detailed prompt for the coding team that says: "Create a complete Flask applic
     router_chain = router_prompt | critic_llm | StrOutputParser()
     chat_chain = chat_prompt | critic_llm | StrOutputParser()
     
-    # New Architect Chain
     architect_chain = architect_prompt | critic_llm | StrOutputParser()
 
 except Exception as e:
