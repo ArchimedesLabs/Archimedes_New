@@ -144,7 +144,6 @@ except Exception as e:
 # --- OAuth Configuration ---
 oauth = OAuth(app)
 
-# FIX: Removed Markdown syntax from URLs
 oauth.register(
     name='google',
     client_id=os.getenv("GOOGLE_CLIENT_ID"),
@@ -511,13 +510,23 @@ def ask():
                 yield json.dumps({"status": "Architect: Selecting best free AI models..."}) + "\n"
                 blueprint = arch.architect_chain.invoke({"request": prompt})
                 
-                # 2. DRAFTER STEP (Coding Team)
+                # 2. DRAFTER STEP (Coding Team) - UPDATED TO STREAM TO PREVENT TIMEOUT
                 yield json.dumps({"status": "Drafter: Generating backend and frontend..."}) + "\n"
-                draft = arch.drafter_chain.invoke({"request": blueprint})
+                draft = ""
+                # We iterate over the stream to keep the connection alive
+                for i, chunk in enumerate(arch.drafter_chain.stream({"request": blueprint})):
+                    draft += chunk
+                    # Send a heartbeat status update every 10 tokens
+                    if i % 10 == 0:
+                        yield json.dumps({"status": "Drafter: Generating backend and frontend..."}) + "\n"
                 
-                # 3. CRITIC STEP (Self-Correction)
+                # 3. CRITIC STEP (Self-Correction) - UPDATED TO STREAM
                 yield json.dumps({"status": "Critic: Checking for logic and syntax errors..."}) + "\n"
-                critique = arch.critic_chain.invoke({"request": blueprint, "draft": draft})
+                critique = ""
+                for i, chunk in enumerate(arch.critic_chain.stream({"request": blueprint, "draft": draft})):
+                    critique += chunk
+                    if i % 10 == 0:
+                        yield json.dumps({"status": "Critic: Checking for logic and syntax errors..."}) + "\n"
                 
                 # 4. REFINER STEP (Final Code)
                 yield json.dumps({"status": "Refiner: Finalizing implementation..."}) + "\n"
