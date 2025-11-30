@@ -10,7 +10,6 @@ from flask import Flask, request, jsonify, redirect, url_for, session, Response,
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
-from langchain_core.messages import HumanMessage, AIMessage
 from datetime import datetime, timedelta
 # [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -26,6 +25,7 @@ try:
     mongo_uri = os.getenv("MONGO_URI")
     
     if not mongo_uri:
+        # Fallback to local if no URI provided (for local testing)
         raise Exception("No MONGO_URI found in environment variables.")
 
     client = MongoClient(mongo_uri)
@@ -500,43 +500,41 @@ def ask():
 
     def generate():
         try:
-            # === DESIGN MODE BRANCH ===
+            # === DESIGN MODE BRANCH (FIXED VERSION) ===
             if mode == 'design':
                 if not arch.architect_chain:
                     yield json.dumps({"error": "Design module not initialized."}) + "\n"
                     return
                 
-                # 1. ARCHITECT STEP (Select Models)
-                yield json.dumps({"status": "Architect: Selecting best free AI models..."}) + "\n"
-                blueprint = arch.architect_chain.invoke({"request": prompt})
+                # 1. ARCHITECT Stream thinking
+                yield json.dumps({"status": "Architect: Designing your custom AI..."}) + "\n"
+                blueprint = ""
+                for chunk in arch.architect_chain.stream({"request": prompt}):
+                    blueprint += chunk
+                    # Optional: send partial blueprint if you want
+                    # yield json.dumps({"chunk": chunk}) + "\n"
                 
-                # 2. DRAFTER STEP (Coding Team) - UPDATED TO STREAM TO PREVENT TIMEOUT
-                yield json.dumps({"status": "Drafter: Generating backend and frontend..."}) + "\n"
+                # 2. DRAFTER NOW TRUE STREAMING
+                yield json.dumps({"status": "Drafter: Building Flask backend + HTML frontend..."}) + "\n"
                 draft = ""
-                # We iterate over the stream to keep the connection alive
-                for i, chunk in enumerate(arch.drafter_chain.stream({"request": blueprint})):
+                for chunk in arch.drafter_chain.stream({"request": blueprint}):
                     draft += chunk
-                    # Send a heartbeat status update every 10 tokens
-                    if i % 10 == 0:
-                        yield json.dumps({"status": "Drafter: Generating backend and frontend..."}) + "\n"
+                    yield json.dumps({"chunk": chunk}) + "\n" # THIS IS KEY
                 
-                # 3. CRITIC STEP (Self-Correction) - UPDATED TO STREAM
-                yield json.dumps({"status": "Critic: Checking for logic and syntax errors..."}) + "\n"
+                # 3. CRITIC Stream critique
+                yield json.dumps({"status": "Critic: Reviewing code quality..."}) + "\n"
                 critique = ""
-                for i, chunk in enumerate(arch.critic_chain.stream({"request": blueprint, "draft": draft})):
+                for chunk in arch.critic_chain.stream({"request": blueprint, "draft": draft}):
                     critique += chunk
-                    if i % 10 == 0:
-                        yield json.dumps({"status": "Critic: Checking for logic and syntax errors..."}) + "\n"
+                    yield json.dumps({"chunk": chunk}) + "\n"
                 
-                # 4. REFINER STEP (Final Code)
-                yield json.dumps({"status": "Refiner: Finalizing implementation..."}) + "\n"
-                final_acc = ""
+                # 4. REFINER Already streaming (good!)
+                yield json.dumps({"status": "Refiner: Polishing final version..."}) + "\n"
                 for chunk in arch.refiner_chain.stream({
                     "request": blueprint, 
                     "draft": draft, 
                     "critique": critique
                 }):
-                    final_acc += chunk
                     yield json.dumps({"chunk": chunk}) + "\n"
                 return
 
