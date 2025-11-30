@@ -84,6 +84,8 @@ let abortController = null;
 let currentMode = 'efficient';
 let isPlusUser = false;
 let attachedFiles = [];
+// Fix: Add a loading flag for sidebar to prevent overlaps
+let isSidebarReloading = false;
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
@@ -501,24 +503,37 @@ function renderAttachments() {
 async function loadSidebar() {
     if(!historyListEl) return;
     
-    // NOTE: Removed historyListEl.innerHTML = "" here to prevent race conditions causing duplication.
+    // Fix: Debounce/Lock to prevent overlapping calls
+    if (isSidebarReloading) return;
+    isSidebarReloading = true;
     
     let savedChats = [];
 
-    if (isLoggedIn) {
-        try {
+    try {
+        if (isLoggedIn) {
             const res = await fetch('/api/history');
             if(res.ok) savedChats = await res.json();
-        } catch(e) { console.error("Fetch history error", e); }
-    } else {
-        const raw = localStorage.getItem("archimedes_chats");
-        if(raw) savedChats = JSON.parse(raw);
+        } else {
+            const raw = localStorage.getItem("archimedes_chats");
+            if(raw) savedChats = JSON.parse(raw);
+        }
+    } catch(e) { 
+        console.error("Fetch history error", e); 
+    } finally {
+        // Always release lock even if error
+        isSidebarReloading = false;
     }
 
     // Clear and render ONLY after data is received
     historyListEl.innerHTML = ""; 
 
+    // Fix: Client-side deduplication (Just in case)
+    const seenIds = new Set();
+
     savedChats.forEach(chat => {
+        if (seenIds.has(chat.chatId)) return; // Skip duplicates
+        seenIds.add(chat.chatId);
+
         const div = document.createElement("div");
         div.className = "history-item";
         if(chat.chatId === currentChatId) div.classList.add("active");
