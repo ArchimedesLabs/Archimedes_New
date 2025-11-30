@@ -1095,9 +1095,9 @@ async function onDesignSubmit(e) {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({ 
-                prompt: "DESIGN SPECIFICATION TASK: " + text, 
+                prompt: text, // Raw text, backend will handle parsing
                 history: [], 
-                mode: 'efficient' 
+                mode: 'design' // <--- CHANGED: Set mode to 'design'
             }),
             signal: abortController.signal
         });
@@ -1122,8 +1122,11 @@ async function onDesignSubmit(e) {
                 if (!line.trim()) continue;
                 try {
                     const data = JSON.parse(line);
-                    // Handle chunks
-                    if (data.chunk) {
+                    
+                    if (data.status) {
+                         botDiv.firstChild.textContent = "… " + data.status;
+                    } 
+                    else if (data.chunk) {
                         if (isFirstChunk) {
                             botDiv.innerHTML = ""; 
                             isFirstChunk = false;

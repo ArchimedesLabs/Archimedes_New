@@ -144,7 +144,7 @@ except Exception as e:
 # --- OAuth Configuration ---
 oauth = OAuth(app)
 
-# FIX: Removed Markdown formatting [url](url) from URLs below
+# FIX: Removed Markdown syntax from URLs
 oauth.register(
     name='google',
     client_id=os.getenv("GOOGLE_CLIENT_ID"),
@@ -153,7 +153,6 @@ oauth.register(
     client_kwargs={'scope': 'openid email profile'}
 )
 
-# FIX: Removed Markdown formatting from GitHub URLs below
 oauth.register(
     name='github',
     client_id=os.getenv("GITHUB_CLIENT_ID"),
@@ -258,8 +257,6 @@ def claim_plus():
 
 @app.route("/auth_popup")
 def auth_popup():
-    # Note: Ensure the SVGs here are single strings without line breaks in Python 
-    # (Triple quotes handle it, but kept cleaner for safety)
     return """
     <!doctype html>
     <html lang="en">
@@ -504,18 +501,46 @@ def ask():
 
     def generate():
         try:
-            # 0. INTENT ROUTER & TITLING (OPTIMIZED: ONE CALL)
+            # === DESIGN MODE BRANCH ===
+            if mode == 'design':
+                if not arch.architect_chain:
+                    yield json.dumps({"error": "Design module not initialized."}) + "\n"
+                    return
+                
+                # 1. ARCHITECT STEP (Select Models)
+                yield json.dumps({"status": "Architect: Selecting best free AI models..."}) + "\n"
+                blueprint = arch.architect_chain.invoke({"request": prompt})
+                
+                # 2. DRAFTER STEP (Coding Team)
+                yield json.dumps({"status": "Drafter: Generating backend and frontend..."}) + "\n"
+                draft = arch.drafter_chain.invoke({"request": blueprint})
+                
+                # 3. CRITIC STEP (Self-Correction)
+                yield json.dumps({"status": "Critic: Checking for logic and syntax errors..."}) + "\n"
+                critique = arch.critic_chain.invoke({"request": blueprint, "draft": draft})
+                
+                # 4. REFINER STEP (Final Code)
+                yield json.dumps({"status": "Refiner: Finalizing implementation..."}) + "\n"
+                final_acc = ""
+                for chunk in arch.refiner_chain.stream({
+                    "request": blueprint, 
+                    "draft": draft, 
+                    "critique": critique
+                }):
+                    final_acc += chunk
+                    yield json.dumps({"chunk": chunk}) + "\n"
+                return
+
+            # === STANDARD CHAT/CODE BRANCH ===
+            
             # Default to CODE logic (Agentic Team)
             intent = "CODE"
             
             if mode == "speed":
                 # User EXPLICITLY requested Fast mode. Skip Router. Force CHAT.
                 intent = "CHAT"
-                # Since we skipped router, we don't have a title yet.
                 yield json.dumps({"title": "Fast Chat"}) + "\n"
             else:
-                # User requested Efficient (default). Let the Router decide based on prompt.
-                # The Router now returns JSON: {"intent": "...", "title": "..."}
                 try:
                     if arch.router_chain:
                         # Send limited context to router to avoid token overflow
@@ -553,8 +578,6 @@ def ask():
                     final_acc += chunk
                     yield json.dumps({"chunk": chunk}) + "\n"
                     
-                # [OPTIMIZATION] REMOVED separate title_chain call here.
-                # Title was already sent by router.
                 return # STOP HERE
 
             # === CODE MODE (SPECIALIST TEAM) ===
@@ -580,9 +603,6 @@ def ask():
                 final_response_accumulator += chunk
                 # Send chunk to frontend immediately
                 yield json.dumps({"chunk": chunk}) + "\n"
-
-            # [OPTIMIZATION] REMOVED separate title_chain call here.
-            # Title was already sent by router.
 
         except Exception as e:
             traceback.print_exc()

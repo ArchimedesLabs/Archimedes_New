@@ -1,6 +1,7 @@
 # Archimedes.py
 import os
 import traceback
+import json
 from dotenv import load_dotenv
 
 # --- Cloud API Libraries -------------------------------------------------
@@ -30,9 +31,10 @@ critic_chain = None
 refiner_chain = None
 title_chain = None
 explainer_chain = None
-# [NEW] Router and Chat Chains
+# [NEW] Router, Architect and Chat Chains
 router_chain = None
 chat_chain = None
+architect_chain = None
 
 try:
     # Helper to build a ChatHuggingFace from a HuggingFaceEndpoint
@@ -51,7 +53,7 @@ try:
     }
     drafter_llm = hf_chat(drafter_endpoint_kwargs)
 
-    # === CRITIC/ROUTER/CHAT: Llama 3.1 8B Instruct ===
+    # === CRITIC/ROUTER/CHAT/ARCHITECT: Llama 3.1 8B Instruct ===
     critic_endpoint_kwargs = {
         "repo_id": "meta-llama/Llama-3.1-8B-Instruct",
         "task": "text-generation",
@@ -75,9 +77,11 @@ try:
     refiner_llm = hf_chat(refiner_endpoint_kwargs)
 
     print("All models initialized successfully!")
-    print("Drafter: Qwen2.5-Coder | Critic/Chat: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
+    print("Drafter: Qwen2.5-Coder | Critic/Chat/Architect: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
 
     # --- 3. Prompt Templates ------------------------------------------------
+    
+    # --- DRAFTER ---
     drafter_prompt = ChatPromptTemplate.from_messages([
         ("system",
          "You are an expert coder. Write a complete first draft for the following request. "
@@ -85,11 +89,15 @@ try:
         ("human", "USER REQUEST: {request}\nFIRST DRAFT:")
     ])
 
+    # --- CRITIC ---
     critic_prompt_template = """
 You are a harsh but fair code critic. Your job is to review the DRAFT
 and see how well it matches the ORIGINAL REQUEST.
-Provide a concise, 3-5 bullet point list of flaws, logical errors,
-or areas for improvement. Be specific.
+Check for:
+1. Syntax errors or logical flaws.
+2. Missing libraries/imports.
+3. If it correctly implements the requested Hugging Face models.
+4. Security or efficiency issues.
 
 ORIGINAL REQUEST: {request}
 DRAFT:
@@ -99,16 +107,17 @@ CRITIQUE (3-5 bullets):
 """
     critic_prompt = ChatPromptTemplate.from_template(critic_prompt_template)
 
+    # --- REFINER ---
     refiner_prompt = ChatPromptTemplate.from_messages([
         ("system",
          "You are a senior developer. Your job is to create a final, polished version of the DRAFT. "
          "You must address all the points in the CRITIQUE and ensure the final version perfectly fulfills "
-         "the ORIGINAL REQUEST. Output only the final, complete code."),
+         "the ORIGINAL REQUEST. Output only the final, complete code (Backend + Frontend)."),
         ("human",
          "ORIGINAL REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
     ])
 
-    # --- PROMPT TEMPLATE FOR EXPLAINER ---
+    # --- EXPLAINER ---
     explainer_prompt_template = """
 You are a helpful AI assistant (Llama 3.1). Your job is to explain a 
 piece of code that was just generated for a user.
@@ -119,23 +128,10 @@ The final code generated is:
 {final_version}
 
 Your explanation must be clear, friendly, and formatted using Markdown.
-You MUST include these three sections:
-1.  **Overview**: A brief, one-sentence overview of what this code does.
-2.  **Libraries Needed**: A bulleted list of any libraries the user must install
-    (e.g., `pip install streamlit`). If it only uses standard Python libraries, say so.
-3.  **How to Run**: Clear, step-by-step instructions.
-    - Tell them what to save the file as (e.g., "Save this code as `app.py`"). 
-    - Tell them the exact command to run in their terminal.
-
-YOUR HELPFUL EXPLANATION:
 """
     explainer_prompt = ChatPromptTemplate.from_template(explainer_prompt_template)
 
-    # --- [REMOVED SEPARATE TITLE PROMPT] ---
-    # The title generation is now handled inside the Router to save API calls.
-
-    # --- [UPDATED] ROUTER PROMPT ---
-    # Now returns JSON with both Intent and Title
+    # --- ROUTER ---
     router_prompt_template = """
 You are an intent classifier and title generator. Analyze the user's request.
 
@@ -153,7 +149,7 @@ USER REQUEST: {request}
 """
     router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
 
-    # --- [UPDATED] GENERAL CHAT PROMPT ---
+    # --- CHAT ---
     chat_prompt = ChatPromptTemplate.from_messages([
         ("system", 
          "You are Archimedes, a helpful and intelligent AI assistant. "
@@ -161,114 +157,51 @@ USER REQUEST: {request}
         ("human", "{request}")
     ])
 
+    # --- [NEW] ARCHITECT PROMPT (For Design Mode) ---
+    architect_prompt_template = """
+You are an expert AI Architect. Your goal is to design a custom AI system based on the user's request.
+You must select the best FREE Hugging Face inference models for the task.
+
+Available Free Models:
+- meta-llama/Llama-3.1-8B-Instruct (General Intelligence, Chat, Reasoning)
+- meta-llama/Llama-3.2-3B-Instruct (Fast, lightweight, mobile-friendly)
+- mistralai/Mistral-7B-Instruct-v0.3 (Good logic, creative writing)
+- microsoft/Phi-3.5-mini-instruct (Very fast, small footprint, math/logic)
+- Qwen/Qwen2.5-Coder-32B-Instruct (Coding specialist)
+- Qwen/Qwen2.5-72B-Instruct (Advanced reasoning - might be slow)
+
+USER REQUEST: {request}
+
+INSTRUCTIONS:
+1. Analyze the request to determine the persona and capability needed.
+2. Select one or more models from the list above. You can use multiple (syncing them) if complex reasoning is needed (e.g. one for thinking, one for speaking).
+3. Draft a technical blueprint for the "Coding Team" to implement.
+   - The blueprint must ask for a SINGLE Python file (Flask app) and a SINGLE HTML file (Frontend).
+   - Specify the `repo_id` to use in `HuggingFaceEndpoint`.
+   - Define the specific System Prompt to give the new AI its personality.
+
+OUTPUT:
+A detailed prompt for the coding team that says: "Create a complete Flask application..." containing the specific model selection and system prompt.
+"""
+    architect_prompt = ChatPromptTemplate.from_template(architect_prompt_template)
+
+
     # --- 4. Chains -----------------------------------------------------------
     drafter_chain = drafter_prompt | drafter_llm | StrOutputParser()
     critic_chain  = critic_prompt  | critic_llm  | StrOutputParser()
     refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
 
     explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
-    
-    # Router now handles title, so title_chain is technically separate but we keep the variable for safety
-    # We won't use it in the optimized flow.
-
-    # New Chains using Llama (Critic LLM is fast enough for this)
     router_chain = router_prompt | critic_llm | StrOutputParser()
     chat_chain = chat_prompt | critic_llm | StrOutputParser()
+    
+    # New Architect Chain
+    architect_chain = architect_prompt | critic_llm | StrOutputParser()
 
 except Exception as e:
     print(f"Error initializing Cloud AI models: {e}")
-    print("\nPossible fixes:")
-    print("  • Verify HF_TOKEN in .env (get from [https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)).")
-    print("  • You may need to accept the license agreement for Llama 3.1 on Hugging Face website.")
-    print("  • Update packages: pip install -U langchain-huggingface huggingface-hub")
     traceback.print_exc()
-    # DO NOT EXIT HERE. Let Flask start, so it can report the error to the user via API.
 
-# --- 5. Main Loop --------------------------------------------------------
-def main():
-    import json
-    print("\n" + "="*60)
-    print("   ARCHIMEDES AI - SPECIALIST CODER TEAM")
-    print("="*60)
-    print("Drafter: Qwen 2.5 Coder | Critic: Llama 3.1 8B | Refiner: Qwen 2.5 Coder")
-    print("Type 'exit' to quit.\n")
-
-    while True:
-        try:
-            original_request = input("Your Prompt: ").strip()
-            if original_request.lower() == "exit":
-                print("Goodbye!")
-                break
-            if not original_request:
-                print("Please enter a valid request.\n")
-                continue
-            
-            # CLI Router Logic
-            print("Routing & Titling...")
-            router_raw = router_chain.invoke({"request": original_request})
-            
-            # Simple cleanup to handle potential Markdown from LLM
-            clean_json = router_raw.replace('```json', '').replace('```', '').strip()
-            
-            intent = "CHAT"
-            title = "New Chat"
-            
-            try:
-                data = json.loads(clean_json)
-                intent = data.get("intent", "CHAT").upper()
-                title = data.get("title", "New Chat")
-            except:
-                # Fallback if JSON parsing fails
-                intent = "CHAT"
-                print(f"Router parsing failed. Raw: {router_raw}")
-
-            print(f"Intent: {intent} | Title: {title}")
-
-            if "CHAT" in intent:
-                print("--- CHAT MODE ---")
-                res = chat_chain.invoke({"request": original_request})
-                print(res)
-            else:
-                if not drafter_chain:
-                    print("Error: Chains are not initialized. Check your API token.")
-                    continue
-
-                # ---- DRAFT ----
-                print("\n" + "="*30 + " STEP 1: DRAFTING " + "="*30)
-                print("[Team]: Calling Drafter (Qwen 2.5 Coder)…")
-                draft = drafter_chain.invoke({"request": original_request})
-                print("\n--- FIRST DRAFT ---")
-                print(draft)
-
-                # ---- CRITIQUE ----
-                print("\n" + "="*30 + " STEP 2: CRITIQUING " + "="*30)
-                print("[Team]: Calling Critic (Llama 3.1 8B)…")
-                critique = critic_chain.invoke({"request": original_request, "draft": draft})
-                print("\n--- CRITIQUE ---")
-                print(critique)
-
-                # ---- REFINE ----
-                print("\n" + "="*30 + " STEP 3: REFINING " + "="*30)
-                print("[Team]: Calling Refiner (Qwen 2.5 Coder)…")
-                final_version = refiner_chain.invoke({
-                    "request": original_request,
-                    "draft": draft,
-                    "critique": critique
-                })
-                print("\n" + "==="*15 + " FINAL POLISHED VERSION " + "==="*15)
-                print(final_version)
-
-            print("\n" + "="*80 + "\n")
-
-        except KeyboardInterrupt:
-            print("\n\nStopped by user.")
-            break
-        except Exception as e:
-            print("\n--- AN ERROR OCCURRED ---")
-            print(f"Error Type: {type(e).__name__}")
-            print(f"Error Details: {e}")
-            print("Try a shorter prompt, check quota, or update packages.")
-            traceback.print_exc()
-
+# --- 5. Main Loop (CLI) --------------------------------------------------------
 if __name__ == "__main__":
-    main()
+    print("This module is intended to be imported by api.py")
