@@ -497,23 +497,33 @@ def ask():
     
     data = request.get_json(force=True) or {}
     prompt = data.get("prompt")
+    mode = data.get("mode", "efficient") # Extract Mode
     
     if not prompt:
         return jsonify({"error": "Missing 'prompt'"}), 400
 
     def generate():
         try:
-            # 0. INTENT ROUTER: Check if this is CHAT or CODE
-            intent = "CODE" # Default
-            try:
-                if arch.router_chain:
-                    # Send limited context to router to avoid token overflow
-                    router_input = prompt[:2000]
-                    intent_resp = arch.router_chain.invoke({"request": router_input})
-                    if "CHAT" in intent_resp.upper():
-                        intent = "CHAT"
-            except:
-                pass 
+            # 0. INTENT ROUTER
+            # Default to CODE logic (Agentic Team)
+            intent = "CODE"
+            
+            # --- MODIFIED LOGIC START ---
+            if mode == "speed":
+                # User EXPLICITLY requested Fast mode. Skip Router. Force CHAT.
+                intent = "CHAT"
+            else:
+                # User requested Efficient (default). Let the Router decide based on prompt complexity.
+                try:
+                    if arch.router_chain:
+                        # Send limited context to router to avoid token overflow
+                        router_input = prompt[:2000]
+                        intent_resp = arch.router_chain.invoke({"request": router_input})
+                        if "CHAT" in intent_resp.upper():
+                            intent = "CHAT"
+                except:
+                    pass 
+            # --- MODIFIED LOGIC END ---
 
             if intent == "CHAT":
                 # === CHAT MODE (FAST / READ MODE) ===
