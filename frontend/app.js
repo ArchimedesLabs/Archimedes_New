@@ -76,6 +76,7 @@ const attachmentArea = document.getElementById("attachmentArea");
 
 // State
 let currentChatId = null;
+let currentChatTitle = "New Chat"; // [FIX] Persist title state
 let chatHistory = [];
 let isLoggedIn = false;
 let isGenerating = false;
@@ -94,6 +95,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
     await checkLoginStatus();
     currentChatId = generateUUID();
+    currentChatTitle = "New Chat"; // Reset title on new session
     
     if (historyListEl) loadSidebar();
     
@@ -200,6 +202,7 @@ if (confirmDeleteBtn) {
             showEmptyState(true);
             chatHistory = [];
             currentChatId = generateUUID();
+            currentChatTitle = "New Chat";
             
             closeDeleteModal();
         } catch (e) {
@@ -409,8 +412,7 @@ if (closeUpgradeModalOverlay) {
 }
 
 /* =============================================================================
-  FILE UPLOAD LOGIC (TEXT ONLY - IMAGE LOGIC REMOVED)
-  - Supports only text/code files
+  FILE UPLOAD LOGIC
   =============================================================================
 */
 if (uploadBtn && fileInput) {
@@ -525,9 +527,14 @@ async function loadSidebar() {
 async function saveCurrentChat(newTitle = null) {
     if(!currentChatId) return;
 
+    // [FIX]: Update the global title state if a new title is provided
+    if (newTitle) {
+        currentChatTitle = newTitle;
+    }
+
     const chatData = {
         chatId: currentChatId,
-        title: newTitle || "New Chat", 
+        title: currentChatTitle, // [FIX] Use state variable so we don't revert to "New Chat"
         history: chatHistory,
         updated_at: new Date().toISOString()
     };
@@ -541,7 +548,7 @@ async function saveCurrentChat(newTitle = null) {
         let chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
         const index = chats.findIndex(c => c.chatId === currentChatId);
         if(index > -1) {
-            if(newTitle) chats[index].title = newTitle;
+            chats[index].title = currentChatTitle; // Update title in local storage
             chats[index].history = chatHistory;
             chats[index].updated_at = chatData.updated_at;
         } else {
@@ -574,6 +581,7 @@ async function loadConversation(chatId) {
 
     if(data) {
         chatHistory = data.history;
+        currentChatTitle = data.title || "New Chat"; // [FIX] Sync title state
         showEmptyState(false);
         chatHistory.forEach(msg => {
             appendMessage(msg.content, msg.role);
@@ -594,6 +602,7 @@ if(newBtn) {
         attachedFiles = []; 
         renderAttachments();
         currentChatId = generateUUID(); 
+        currentChatTitle = "New Chat"; // [FIX] Reset title state
         if(promptInput) promptInput.focus();
         loadSidebar();
     });
@@ -733,7 +742,7 @@ async function onSubmit(e){
             messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
           }
           else if (data.title) {
-              saveCurrentChat(data.title);
+              saveCurrentChat(data.title); // [NOTE] This updates title
           }
           else if (data.error) {
              botMsgDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`;
@@ -743,7 +752,7 @@ async function onSubmit(e){
     }
 
     chatHistory.push({ role: "bot", content: finalFullText });
-    saveCurrentChat(null);
+    saveCurrentChat(null); // [NOTE] This now safely uses currentChatTitle
 
   } catch(err){
     if (err.name === 'AbortError') {
