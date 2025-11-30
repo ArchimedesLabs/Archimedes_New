@@ -504,28 +504,46 @@ def ask():
 
     def generate():
         try:
-            # 0. INTENT ROUTER
+            # 0. INTENT ROUTER & TITLING (OPTIMIZED: ONE CALL)
             # Default to CODE logic (Agentic Team)
             intent = "CODE"
             
-            # --- MODIFIED LOGIC START ---
             if mode == "speed":
                 # User EXPLICITLY requested Fast mode. Skip Router. Force CHAT.
                 intent = "CHAT"
+                # Since we skipped router, we don't have a title yet.
+                yield json.dumps({"title": "Fast Chat"}) + "\n"
             else:
-                # User requested Efficient (default). Let the Router decide based on prompt complexity.
+                # User requested Efficient (default). Let the Router decide based on prompt.
+                # The Router now returns JSON: {"intent": "...", "title": "..."}
                 try:
                     if arch.router_chain:
                         # Send limited context to router to avoid token overflow
                         router_input = prompt[:2000]
-                        intent_resp = arch.router_chain.invoke({"request": router_input})
-                        if "CHAT" in intent_resp.upper():
+                        router_raw = arch.router_chain.invoke({"request": router_input})
+                        
+                        # Attempt to parse JSON
+                        # Cleanup markdown code blocks if Llama adds them
+                        clean_json = router_raw.replace('```json', '').replace('```', '').strip()
+                        
+                        try:
+                            parsed_router = json.loads(clean_json)
+                            intent = parsed_router.get("intent", "CODE").upper()
+                            title = parsed_router.get("title", "New Conversation")
+                            
+                            # 1. SEND TITLE IMMEDIATELY
+                            yield json.dumps({"title": title}) + "\n"
+                            
+                        except Exception:
+                            # Fallback if parsing fails
                             intent = "CHAT"
-                except:
-                    pass 
-            # --- MODIFIED LOGIC END ---
+                            yield json.dumps({"title": "Archimedes Chat"}) + "\n"
 
-            if intent == "CHAT":
+                except Exception as e:
+                    print(f"Router Error: {e}")
+                    pass 
+
+            if "CHAT" in intent:
                 # === CHAT MODE (FAST / READ MODE) ===
                 yield json.dumps({"status": "Thinking..."}) + "\n"
                 
@@ -535,12 +553,8 @@ def ask():
                     final_acc += chunk
                     yield json.dumps({"chunk": chunk}) + "\n"
                     
-                # Optional: Generate title
-                try:
-                    t = arch.title_chain.invoke({"request": prompt, "final_version": final_acc})
-                    yield json.dumps({"title": t}) + "\n"
-                except: pass
-                
+                # [OPTIMIZATION] REMOVED separate title_chain call here.
+                # Title was already sent by router.
                 return # STOP HERE
 
             # === CODE MODE (SPECIALIST TEAM) ===
@@ -567,12 +581,8 @@ def ask():
                 # Send chunk to frontend immediately
                 yield json.dumps({"chunk": chunk}) + "\n"
 
-            # 4. GENERATE TITLE (Optional)
-            try:
-                new_title = arch.title_chain.invoke({"request": prompt, "final_version": final_response_accumulator})
-                yield json.dumps({"title": new_title}) + "\n"
-            except:
-                pass
+            # [OPTIMIZATION] REMOVED separate title_chain call here.
+            # Title was already sent by router.
 
         except Exception as e:
             traceback.print_exc()

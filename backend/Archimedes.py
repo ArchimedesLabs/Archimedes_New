@@ -131,32 +131,25 @@ YOUR HELPFUL EXPLANATION:
 """
     explainer_prompt = ChatPromptTemplate.from_template(explainer_prompt_template)
 
-    # --- PROMPT TEMPLATE FOR TITLE ---
-    title_prompt_template = """
-You are an assistant whose job is to create a short descriptive chat title for a conversation.
-Given the user's original request and the final generated response, produce a concise
-title of 2-6 words that the user would recognize in their chat history.
-
-USER REQUEST: {request}
-
-FINAL RESPONSE:
-{final_version}
-
-Return ONLY the title (no punctuation at the end).
-"""
-    title_prompt = ChatPromptTemplate.from_template(title_prompt_template)
+    # --- [REMOVED SEPARATE TITLE PROMPT] ---
+    # The title generation is now handled inside the Router to save API calls.
 
     # --- [UPDATED] ROUTER PROMPT ---
-    # Explicitly sends Explanations/Reading to CHAT mode
+    # Now returns JSON with both Intent and Title
     router_prompt_template = """
-You are an intent classifier. Analyze the user's request and categorize it into 'CODE' or 'CHAT'.
+You are an intent classifier and title generator. Analyze the user's request.
 
-- Return "CODE" ONLY if the user explicitly asks you to WRITE new code, CREATE a file, REFACTOR code, FIX a bug, or GENERATE a project.
-- Return "CHAT" if the user is asking for an EXPLANATION, asking to "explain this file", "read this file", analyzing existing code, asking general questions, greeting.
+1. Classify the request into 'CODE' or 'CHAT'.
+   - Return "CODE" if the user asks to WRITE code, CREATE a file, REFACTOR, FIX a bug, or GENERATE a project.
+   - Return "CHAT" if the user is asking for an EXPLANATION, analyzing code, general questions, or greeting.
+
+2. Create a concise title (2-6 words) for this conversation based on the request.
+
+You MUST return ONLY a JSON object. Do not output markdown code blocks.
+Format:
+{{"intent": "CODE" or "CHAT", "title": "The Generated Title"}}
 
 USER REQUEST: {request}
-
-CLASSIFICATION (CODE or CHAT):
 """
     router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
 
@@ -174,7 +167,9 @@ CLASSIFICATION (CODE or CHAT):
     refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
 
     explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
-    title_chain = title_prompt | critic_llm | StrOutputParser()
+    
+    # Router now handles title, so title_chain is technically separate but we keep the variable for safety
+    # We won't use it in the optimized flow.
 
     # New Chains using Llama (Critic LLM is fast enough for this)
     router_chain = router_prompt | critic_llm | StrOutputParser()
@@ -191,6 +186,7 @@ except Exception as e:
 
 # --- 5. Main Loop --------------------------------------------------------
 def main():
+    import json
     print("\n" + "="*60)
     print("   ARCHIMEDES AI - SPECIALIST CODER TEAM")
     print("="*60)
@@ -207,12 +203,28 @@ def main():
                 print("Please enter a valid request.\n")
                 continue
             
-            # Simple CLI Router Logic for testing
-            print("Routing...")
-            intent = router_chain.invoke({"request": original_request})
-            print(f"Intent detected: {intent}")
+            # CLI Router Logic
+            print("Routing & Titling...")
+            router_raw = router_chain.invoke({"request": original_request})
+            
+            # Simple cleanup to handle potential Markdown from LLM
+            clean_json = router_raw.replace('```json', '').replace('```', '').strip()
+            
+            intent = "CHAT"
+            title = "New Chat"
+            
+            try:
+                data = json.loads(clean_json)
+                intent = data.get("intent", "CHAT").upper()
+                title = data.get("title", "New Chat")
+            except:
+                # Fallback if JSON parsing fails
+                intent = "CHAT"
+                print(f"Router parsing failed. Raw: {router_raw}")
 
-            if "CHAT" in intent.upper():
+            print(f"Intent: {intent} | Title: {title}")
+
+            if "CHAT" in intent:
                 print("--- CHAT MODE ---")
                 res = chat_chain.invoke({"request": original_request})
                 print(res)
