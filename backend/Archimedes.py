@@ -107,12 +107,17 @@ CRITIQUE (3-5 bullets):
 """
     critic_prompt = ChatPromptTemplate.from_template(critic_prompt_template)
 
-    # --- REFINER ---
+    # --- REFINER (UPDATED FOR INSTRUCTIONS.TXT) ---
     refiner_prompt = ChatPromptTemplate.from_messages([
         ("system",
          "You are a senior developer. Your job is to create a final, polished version of the DRAFT. "
          "You must address all the points in the CRITIQUE and ensure the final version perfectly fulfills "
-         "the ORIGINAL REQUEST. Output only the final, complete code (Backend + Frontend)."),
+         "the ORIGINAL REQUEST. \n\n"
+         "OUTPUT REQUIREMENTS:\n"
+         "1. The Python Backend (app.py).\n"
+         "2. The HTML Frontend (index.html).\n"
+         "3. A file named 'instructions.txt' containing brief steps on how to install libraries and run the app.\n"
+         "Output ONLY these 3 files in standard markdown code blocks."),
         ("human",
          "ORIGINAL REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
     ])
