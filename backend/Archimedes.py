@@ -1,4 +1,4 @@
-# Archimedes.py
+# [cite: 54-68]
 import os
 import traceback
 import json
@@ -107,19 +107,17 @@ CRITIQUE (3-5 bullets):
 """
     critic_prompt = ChatPromptTemplate.from_template(critic_prompt_template)
 
-    # --- REFINER (UPDATED FOR INSTRUCTIONS.TXT) ---
+    # --- REFINER (STRICT OUTPUT FORMAT) ---
     refiner_prompt = ChatPromptTemplate.from_messages([
         ("system",
-         "You are a senior developer. Your job is to create a final, polished version of the DRAFT. "
-         "You must address all the points in the CRITIQUE and ensure the final version perfectly fulfills "
-         "the ORIGINAL REQUEST. \n\n"
-         "OUTPUT REQUIREMENTS:\n"
-         "1. The Python Backend (app.py).\n"
-         "2. The HTML Frontend (index.html).\n"
-         "3. A file named 'instructions.txt' containing brief steps on how to install libraries and run the app.\n"
-         "Output ONLY these 3 files in standard markdown code blocks."),
+         "You are a senior developer. Create a complete, working custom AI using Flask and HTML based on the request.\n"
+         "Output EXACTLY these three files in clean markdown code blocks:\n"
+         "1. `app.py` - Flask backend\n"
+         "2. `index.html` - Frontend\n"
+         "3. `instructions.txt` - How to install and run\n\n"
+         "Do NOT explain. Do NOT add extra text. Only the three code blocks."),
         ("human",
-         "ORIGINAL REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
+         "REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
     ])
 
     # --- EXPLAINER ---
