@@ -1,4 +1,4 @@
-# api.py
+#
 import os
 import json
 import traceback
@@ -500,30 +500,45 @@ def ask():
 
     def generate():
         try:
-            # === DESIGN MODE BRANCH (FIXED VERSION) ===
+            # === DESIGN MODE BRANCH (FIXED VERSION with Keep-Alive) ===
             if mode == 'design':
                 if not arch.architect_chain:
                     yield json.dumps({"error": "Design module not initialized."}) + "\n"
                     return
                 
-                # 1. Architect (Invoke but DO NOT Stream contents to user)
+                # 1. Architect (Stream content internally + Keep Alive)
                 yield json.dumps({"status": "Architect: Designing your custom AI..."}) + "\n"
-                blueprint = arch.architect_chain.invoke({"request": prompt})
-                
-                # 2. Drafter (Invoke but DO NOT Stream contents to user)
-                yield json.dumps({"status": "Drafter: Building Flask backend + HTML frontend..."}) + "\n"
-                
+                blueprint = ""
                 try:
-                    draft = arch.drafter_chain.invoke({"request": blueprint})
+                    for chunk in arch.architect_chain.stream({"request": prompt}):
+                        blueprint += chunk
+                        yield "\n" # Send newline keep-alive
                 except Exception as e:
-                     draft = f"# Error generating draft: {str(e)}"
-                     # We do not stream the error text to the UI to keep it clean
-
-                # 3. Critic (Invoke but DO NOT Stream contents to user)
-                yield json.dumps({"status": "Critic: Reviewing code quality..."}) + "\n"
-                critique = arch.critic_chain.invoke({"request": blueprint, "draft": draft})
+                    yield json.dumps({"error": f"Architect failed: {str(e)}"}) + "\n"
+                    return
                 
-                # 4. Refiner (Stream ONLY the final result)
+                # 2. Drafter (Stream content internally + Keep Alive)
+                yield json.dumps({"status": "Drafter: Building Flask backend + HTML frontend..."}) + "\n"
+                draft = ""
+                try:
+                    for chunk in arch.drafter_chain.stream({"request": blueprint}):
+                        draft += chunk
+                        yield "\n" # Send newline keep-alive
+                except Exception as e:
+                    # Continue with error message in draft
+                    draft = f"# Error generating draft: {str(e)}"
+
+                # 3. Critic (Stream content internally + Keep Alive)
+                yield json.dumps({"status": "Critic: Reviewing code quality..."}) + "\n"
+                critique = ""
+                try:
+                    for chunk in arch.critic_chain.stream({"request": blueprint, "draft": draft}):
+                        critique += chunk
+                        yield "\n" # Send newline keep-alive
+                except Exception as e:
+                    critique = f"Error in critique: {str(e)}"
+                
+                # 4. Refiner (Stream Content to User)
                 yield json.dumps({"status": "Refiner: Polishing final version..."}) + "\n"
                 for chunk in arch.refiner_chain.stream({
                     "request": blueprint, 
