@@ -63,8 +63,88 @@ body {
 .orb-1 { top: -10%; left: -10%; width: 50vw; height: 50vw; background: var(--primary); }
 .orb-2 { bottom: -10%; right: -10%; width: 40vw; height: 40vw; background: purple; }
 
-.app-root { width: 100%; height: 100%; display: flex; background: rgba(5, 5, 10, 0.6); }
+.app-root { width: 100%; height: 100%; display: flex; background: rgba(5, 5, 10, 0.6); transition: transform 0.8s ease-in-out; }
 .light-theme .app-root { background: rgba(255,255,255,0.8); }
+
+/* --- UPSIDE DOWN MODE: Invert contents while preserving element flow --- */
+
+.inverted-mode .sidebar,
+.inverted-mode .main,
+.inverted-mode .right-sidebar,
+.inverted-mode .top-right-auth,
+.inverted-mode .sidebar-show-btn,
+.inverted-mode .right-sidebar-toggle-btn {
+    transform: rotate(180deg);
+    transition: transform 0.8s ease-in-out; 
+}
+
+.inverted-mode .composer-container {
+    /* Composer is outside the main flex container, but absolute positioned */
+    transform: rotate(180deg);
+    transition: transform 0.8s ease-in-out; 
+}
+
+.inverted-mode .ambient-glow {
+    /* Ambient glows need to be inverted to align with the flipped world */
+    transform: rotate(180deg);
+    transition: transform 0.8s ease-in-out; 
+}
+
+.inverted-mode .logo-glow-container {
+    /* Corrects the glow container orientation inside the main message area */
+    transform: rotate(180deg);
+    transition: transform 0.8s ease-in-out;
+}
+
+/* --- MIRROR WORLD MODE --- */
+.mirror-mode .app-root {
+    transform: scaleX(-1);
+    transition: transform 0.8s ease-in-out;
+}
+
+/* Ensure the background orbs flip too for consistency, or keep them for contrast */
+.mirror-mode .ambient-glow {
+    transform: scaleX(-1);
+    transition: transform 0.8s ease-in-out;
+}
+
+/* Adjust the Fix Button for Mirror Mode */
+.mirror-mode .fix-btn {
+    /* Flip the button back so text is readable */
+    transform: translateX(-50%) scaleX(-1) !important; 
+    background: #FF0055; /* Different color for mirror mode */
+    box-shadow: 0 0 15px rgba(255, 0, 85, 0.5) !important;
+}
+
+.text-normal {
+    display: inline-block;
+    /* Counter-rotate 180deg to make the text appear straight */
+    transform: rotate(180deg);
+    transition: all 0.5s ease;
+}
+
+.fix-btn {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10000;
+    width: auto !important;
+    height: auto !important;
+    padding: 10px 24px;
+    border-radius: 20px !important;
+    box-shadow: 0 0 15px rgba(77, 107, 254, 0.5) !important;
+    background: var(--primary);
+    color: white;
+    font-weight: 600;
+    animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+    0% { transform: translateX(-50%) scale(1); }
+    50% { transform: translateX(-50%) scale(1.05); }
+    100% { transform: translateX(-50%) scale(1); }
+}
 
 /* --- SIDEBAR --- */
 .sidebar { 
@@ -78,11 +158,64 @@ body {
     flex-shrink: 0; 
     height: 100vh; 
     overflow: hidden; 
-    transition: background 0.3s, border 0.3s; 
+    transition: width 0.3s ease, padding 0.3s ease, background 0.3s, border 0.3s; 
 }
-.brand { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; flex-shrink: 0; }
+
+.sidebar.collapsed {
+    width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    border-right: none;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.brand { display: flex; align-items: center; justify-content: space-between; padding-bottom: 10px; flex-shrink: 0; min-width: 228px; }
+.brand-content { display: flex; align-items: center; gap: 12px; }
 .brand-logo { width: 42px; height: 42px; border-radius: 10px; object-fit: cover; }
 .brand-name { font-weight: 700; font-size: 18px; letter-spacing: -0.5px; color: #fff; }
+
+.sidebar-toggle-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+}
+.sidebar-toggle-btn:hover { background: rgba(255,255,255,0.1); color: var(--text-main); }
+.light-theme .sidebar-toggle-btn:hover { background: rgba(0,0,0,0.05); }
+
+.sidebar-show-btn {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    z-index: 90;
+    display: none; 
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    transition: all 0.2s;
+}
+.sidebar-show-btn:hover { color: var(--text-main); border-color: rgba(255,255,255,0.2); transform: scale(1.05); }
+.light-theme .sidebar-show-btn { background: #ffffff; }
+
+.sidebar.collapsed + .main .sidebar-show-btn {
+    display: flex;
+    animation: fadeIn 0.3s ease;
+}
+
 
 .controls {
     flex: 1; 
@@ -91,18 +224,17 @@ body {
     overflow: hidden; 
     min-height: 0; 
     gap: 10px;
+    min-width: 228px; 
 }
 .btn.subtle { width: 100%; padding: 12px 16px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text-main); font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: all 0.2s; flex-shrink: 0; }
 .btn.subtle:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); }
 
-/* SPECIAL OVERRIDE FOR DESIGN BUTTON TO KEEP IT COMPACT */
 #designAiBtn {
     padding-top: 2px;
     padding-bottom: 2px;
-    min-height: 46px; /* Ensures consistent height */
+    min-height: 46px; 
 }
 
-/* LOCKED BUTTON STYLES */
 .btn.subtle.locked {
     opacity: 0.5;
     cursor: default;
@@ -122,7 +254,6 @@ body {
     border-color: rgba(0,0,0,0.05);
 }
 
-/* UNLOCKED PREMIUM STATE */
 .btn.subtle.premium-unlocked {
     border-color: rgba(77, 107, 254, 0.4);
     background: rgba(77, 107, 254, 0.08);
@@ -138,12 +269,10 @@ body {
     display: none;
 }
 
-/* --- BUTTON ICON STYLES (LARGE LOGO) --- */
 .btn-icon {
-    width: 40px;  /* Doubled Size */
-    height: 40px; /* Doubled Size */
+    width: 40px; 
+    height: 40px; 
     object-fit: contain;
-    /* Invert black logo to white for Dark Mode */
     filter: invert(1) opacity(0.7); 
     transition: all 0.2s ease;
     margin-right: 6px;
@@ -154,11 +283,9 @@ body {
 }
 
 .light-theme .btn-icon {
-    /* Keep black logo black for Light Mode */
     filter: invert(0) opacity(0.7);
 }
 
-/* If Unlocked, show full brightness/color if applicable */
 .btn.subtle.premium-unlocked .btn-icon {
     opacity: 0.9;
 }
@@ -167,7 +294,6 @@ body {
 }
 
 
-/* UPGRADE MODAL STYLES */
 .upgrade-icon-container {
     width: 80px;
     height: 80px;
@@ -180,7 +306,6 @@ body {
     margin-bottom: 10px;
 }
 
-/* NEW PREMIUM MODAL STYLES (UPDATED FOR BLUE THEME) */
 .premium-modal-content {
     border: 1px solid rgba(77, 107, 254, 0.3) !important;
     position: relative;
@@ -210,6 +335,7 @@ body {
     margin-right: -8px; padding-right: 8px; 
     display: flex; flex-direction: column; gap: 4px; 
     min-height: 0;
+    min-width: 228px; 
 }
 .history-item { padding: 10px 12px; border-radius: 8px; color: var(--text-main); font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.2s; flex-shrink: 0; }
 .history-item:hover { background: rgba(255, 255, 255, 0.05); }
@@ -223,10 +349,10 @@ body {
     background: var(--bg-panel); 
     padding-top: 10px;
     position: relative;
+    min-width: 228px; 
 }
 #auth-container { flex-shrink: 0; padding-top: 10px; }
 
-/* --- SETTINGS MENU --- */
 .settings-menu {
     display: none;
     position: absolute;
@@ -253,12 +379,11 @@ body {
 
 .btn.small { padding: 8px 10px; font-size: 13px; width: auto; }
 
-/* --- NEW USER TOP PROFILE STYLES --- */
 .top-right-auth { 
     position: fixed; 
     top: 20px; 
     right: 24px; 
-    z-index: 2000; /* FORCE TOP VISIBILITY */
+    z-index: 2000; 
     display: flex; 
     align-items: center; 
     gap: 12px;
@@ -278,7 +403,7 @@ body {
     object-fit: cover;
     border: 1px solid rgba(255,255,255,0.15);
     transition: box-shadow 0.2s;
-    background-color: #2a2a2f; /* Fallback color if image is broken */
+    background-color: #2a2a2f; 
 }
 .user-avatar:hover {
     box-shadow: 0 0 0 2px var(--primary);
@@ -299,14 +424,13 @@ body {
     z-index: 2001;
 }
 
-/* CLICK INTERACTION - .show class */
 .user-dropdown.show {
     display: block;
     animation: fadeIn 0.1s ease;
 }
 
 .user-dropdown-name {
-    padding: 8px 16px 4px 16px; /* Adjusted padding */
+    padding: 8px 16px 4px 16px; 
     font-size: 14px;
     font-weight: 600;
     color: #fff;
@@ -324,11 +448,10 @@ body {
     letter-spacing: 0.5px;
 }
 
-/* NEW EXPIRY DATE STYLE */
 .user-dropdown-expiry {
     padding: 0 16px 8px 16px;
     font-size: 10px;
-    color: #6b7280; /* Darker muted */
+    color: #6b7280; 
     font-weight: 400;
     white-space: nowrap;
 }
@@ -359,7 +482,6 @@ body {
 .auth-modal-content { position: relative; width: 360px; max-width: calc(100% - 40px); background: linear-gradient(180deg, rgba(12,12,16,0.98), rgba(8,8,12,0.98)); border-radius: 12px; padding: 20px; border: 1px solid rgba(255,255,255,0.06); box-shadow: 0 12px 40px rgba(0,0,0,0.6); z-index: 100; }
 .modal-close { position: absolute; top: 8px; right: 8px; background: transparent; color: var(--text-muted); border: none; font-size: 20px; cursor: pointer; }
 
-/* --- MAIN --- */
 .main { flex: 1; display: flex; flex-direction: column; position: relative; }
 .main-header { display: none; padding: 16px 24px; justify-content: space-between; align-items: center; }
 .model-badge { font-size: 11px; background: rgba(77, 107, 254, 0.1); color: var(--accent); padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(77, 107, 254, 0.2); font-family: var(--font-code); }
@@ -379,7 +501,6 @@ body {
 .message::before { content: 'You'; display: block; font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
 .message.bot::before { content: 'Archimedes'; color: var(--accent); }
 
-/* --- COMPOSER (Refined for Premium Look) --- */
 .composer-container {
     position: absolute;
     bottom: 0;
@@ -453,13 +574,12 @@ body {
 .btn.primary:active { transform: scale(0.95); }
 .disclaimer { font-size: 11px; color: var(--text-muted); opacity: 0.7; }
 
-/* --- GEMINI MODEL DROPDOWN MENU (Updated transparency) --- */
 .model-selector-btn {
     display: flex;
     align-items: center;
     gap: 6px;
-    background: transparent; /* Changed from dark bg to transparent */
-    border: none; /* Removed border */
+    background: transparent; 
+    border: none; 
     color: #8e8ea0;
     padding: 6px 12px;
     border-radius: 8px;
@@ -539,7 +659,6 @@ body {
 .check-icon { display: none; color: var(--primary); }
 .model-option.selected .check-icon { display: block; }
 
-/* --- CODE & FILES --- */
 .code-block { position: relative; margin: 16px 0; background: #1e1e1e; border-radius: var(--radius-md); border: 1px solid rgba(255,255,255,0.1); overflow: hidden; }
 .code-block pre { margin: 0; padding: 16px; padding-right: 40px; overflow-x: auto; font-family: var(--font-code); font-size: 13px; color: #d4d4d4; }
 .code-copy-btn { position: absolute; top: 8px; right: 8px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px; cursor: pointer; color: var(--text-muted); transition: all 0.2s; display: flex; align-items: center; justify-content: center; z-index: 5; }
@@ -562,6 +681,7 @@ body {
 
 @media (max-width: 768px) {
   .sidebar { display: none; }
+  .sidebar-show-btn { display: none !important; } 
   .main-header { display: flex; }
   .messages { padding: 0 16px; }
   .composer { border-radius: 24px; }
@@ -569,9 +689,8 @@ body {
   .model-menu { bottom: 80px; width: 280px; }
 }
 
-/* --- ATTACHMENTS & UPLOAD (Refined) --- */
 .btn-upload {
-    background-color: transparent !important; /* Force Transparency */
+    background-color: transparent !important; 
     border: none;
     color: #8e8ea0;
     cursor: pointer;
@@ -591,7 +710,6 @@ body {
     color: #ececf1;
 }
 
-/* Fix SVG sizing inside the button */
 .btn-upload svg {
     width: 20px;
     height: 20px;
@@ -603,7 +721,6 @@ body {
     color: #111827;
 }
 
-/* Area above the input box for file chips */
 .attachment-area {
     width: 100%;
     max-width: 760px;
@@ -611,7 +728,7 @@ body {
     flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 8px; 
-    display: none; /* Hidden until files are added */
+    display: none; 
 }
 
 .attachment-area.show {
@@ -651,4 +768,183 @@ body {
     opacity: 1;
     background: rgba(255,255,255,0.1);
     color: #ff4d4d;
+}
+
+/* RIGHT SIDEBAR (Code Canvas) */
+.right-sidebar {
+  width: 420px;
+  max-width: 45vw;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100vh;
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  /* Updated for smooth transition */
+  transition: width 0.3s ease, padding 0.3s ease, opacity 0.2s;
+}
+
+.right-sidebar.collapsed {
+    width: 0;
+    padding: 0;
+    border-left: none;
+    opacity: 0;
+}
+
+.code-canvas-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  min-width: 380px; /* Prevent squashing content during transition */
+}
+
+.code-canvas-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.code-canvas-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.code-canvas-list {
+  overflow-y: auto;
+  padding-right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: calc(100vh - 60px);
+  min-width: 380px; 
+}
+
+/* Floating Right Sidebar Toggle Button */
+.right-sidebar-toggle-btn {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-right: none;
+    border-radius: 8px 0 0 8px;
+    color: var(--text-muted);
+    padding: 8px 4px;
+    cursor: pointer;
+    z-index: 100;
+    display: flex; 
+    align-items: center;
+    justify-content: center;
+    box-shadow: -4px 0 12px rgba(0,0,0,0.1);
+    transition: all 0.2s; /* Removed transform from here to stop button rotation */
+}
+
+.right-sidebar-toggle-btn:hover {
+    color: var(--text-main);
+    background: rgba(255,255,255,0.05);
+    padding-right: 8px; 
+}
+
+/* Add transition to the icon */
+.right-sidebar-toggle-btn svg {
+    transition: transform 0.25s ease;
+}
+
+/* Rotate ONLY the icon when sidebar is collapsed */
+.right-sidebar-toggle-btn.rotated svg {
+    transform: rotate(180deg); 
+}
+
+/* Ensure the button itself stays stable */
+.right-sidebar-toggle-btn.rotated {
+    transform: translateY(-50%); 
+}
+
+.light-theme .right-sidebar-toggle-btn { background: #ffffff; }
+
+
+.code-file {
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.03);
+  padding: 8px;
+  border-radius: 8px;
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--text-main);
+}
+
+.code-file .file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.code-file .file-name {
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 70%;
+}
+
+.code-file .file-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.code-snippet {
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 6px;
+  padding: 8px;
+  background: rgba(0,0,0,0.25);
+  border: 1px solid rgba(255,255,255,0.02);
+}
+
+.code-snippet pre {
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre;
+}
+
+/* Compact mode for smaller screens */
+@media (max-width: 1200px) {
+  .right-sidebar { display: none; }
+  .right-sidebar-toggle-btn { display: none !important; }
+}
+
+/* --- ZERO GRAVITY MODE --- */
+@keyframes float-random {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(var(--tx, 10px), var(--ty, -10px)) rotate(var(--rot, 2deg)); }
+    50% { transform: translate(var(--tx-2, -5px), var(--ty-2, 15px)) rotate(var(--rot-2, -1deg)); }
+    75% { transform: translate(var(--tx-3, -15px), var(--ty-3, -5px)) rotate(var(--rot-3, 1deg)); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+.gravity-off-element {
+    animation-name: float-random;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+    transition: transform 1s ease;
+    /* Ensure elements can move */
+    display: inline-block; 
+}
+
+/* Ensure container elements don't clip the floating children too aggressively */
+.zero-gravity-mode .main, 
+.zero-gravity-mode .sidebar {
+    overflow: visible !important;
 }

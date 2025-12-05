@@ -18,13 +18,13 @@ const designArea = document.getElementById("designArea");
 const composerArea = document.getElementById("composerArea");
 const designGreeting = document.getElementById("designGreeting");
 
-// --- NEW: Design Page Specific Elements (design.html) ---
+// Design Page Specific Elements
 const designPromptForm = document.getElementById("designPromptForm");
 const designPromptInput = document.getElementById("designPromptInput");
 const designMessagesEl = document.getElementById("designMessages");
 const designSendBtn = document.getElementById("designSendBtn");
 
-// New Top Right Profile Elements
+// Top Right Profile Elements
 const userTopProfile = document.getElementById("user-top-profile");
 const userAvatar = document.getElementById("user-avatar");
 const topDisplayName = document.getElementById("top-display-name");
@@ -34,19 +34,18 @@ const topDisplayExpiry = document.getElementById("top-display-expiry");
 const openAuthBtn = document.getElementById("openAuthBtn");
 const sendBtn = document.getElementById("sendBtn");
 
-// Model Menu Elements
+// Model Menu
 const modelMenu = document.getElementById("modelMenu");
 const modelSelectorBtn = document.getElementById("modelSelectorBtn");
 const modelBtnText = document.getElementById("modelBtnText");
 
-// Modal Elements
+// Modals
 const fileModal = document.getElementById("fileModal");
 const fileModalTitle = document.getElementById("fileModalTitle");
 const fileModalCode = document.getElementById("fileModalCode");
 const closeFileModalBtn = document.getElementById("closeFileModalBtn");
 const closeFileModalOverlay = document.getElementById("closeFileModalOverlay");
 
-// NEW UPGRADE MODAL ELEMENTS
 const upgradeModal = document.getElementById("upgradeModal");
 const closeUpgradeModalBtn = document.getElementById("closeUpgradeModalBtn");
 const closeUpgradeModalOverlay = document.getElementById("closeUpgradeModalOverlay");
@@ -54,11 +53,10 @@ const modalSignInBtn = document.getElementById("modalSignInBtn");
 const modalUpgradeBtn = document.getElementById("modalUpgradeBtn");
 const upgradeModalText = document.getElementById("upgradeModalText");
 
-// CLAIM MODAL ELEMENTS
 const claimModal = document.getElementById("claimModal");
 const claimBtn = document.getElementById("claimBtn");
 
-// Settings & Delete Elements
+// Settings
 const settingsBtn = document.getElementById("settingsBtn");
 const settingsMenu = document.getElementById("settingsMenu");
 const toggleThemeBtn = document.getElementById("toggleThemeBtn");
@@ -69,10 +67,24 @@ const confirmDeleteBtn = document.getElementById("confirmDeleteBtn");
 const closeDeleteModalBtn = document.getElementById("closeDeleteModalBtn");
 const closeDeleteModalOverlay = document.getElementById("closeDeleteModalOverlay");
 
-// NEW: Upload Elements
+// Upload
 const fileInput = document.getElementById("fileInput");
 const uploadBtn = document.getElementById("uploadBtn");
 const attachmentArea = document.getElementById("attachmentArea");
+
+// Code Canvas Elements
+const codeCanvasList = document.getElementById("codeCanvasList");
+const collapseCodeCanvas = document.getElementById("collapseCodeCanvas");
+const codeCanvas = document.getElementById("codeCanvas"); 
+const openCodeCanvasBtn = document.getElementById("openCodeCanvasBtn");
+
+// Sidebar Toggle Elements
+const mainSidebar = document.getElementById("mainSidebar");
+const closeSidebarBtn = document.getElementById("closeSidebarBtn");
+const showSidebarBtn = document.getElementById("showSidebarBtn");
+
+// Upside Down Logic Elements
+const fixBtn = document.getElementById("fixBtn");
 
 // State
 let currentChatId = null;
@@ -84,7 +96,6 @@ let abortController = null;
 let currentMode = 'efficient';
 let isPlusUser = false;
 let attachedFiles = [];
-// Fix: Add a loading flag for sidebar to prevent overlaps
 let isSidebarReloading = false;
 
 // SVG Icons
@@ -101,8 +112,54 @@ document.addEventListener("DOMContentLoaded", async () => {
     
     if (historyListEl) loadSidebar();
     
+    // NEW: Load greeting if we are on the design page
+    if (designGreeting) loadDesignGreeting();
+    
     if (promptInput) promptInput.focus();
     if (designPromptInput) designPromptInput.focus();
+    
+    // Initialize Left Sidebar Toggle Logic
+    if (closeSidebarBtn && mainSidebar) {
+        closeSidebarBtn.addEventListener('click', () => {
+            mainSidebar.classList.add('collapsed');
+        });
+    }
+    if (showSidebarBtn && mainSidebar) {
+        showSidebarBtn.addEventListener('click', () => {
+            mainSidebar.classList.remove('collapsed');
+        });
+    }
+
+    // Initialize Right Sidebar Code Canvas Toggle Logic
+    if (codeCanvas && openCodeCanvasBtn) {
+        const toggleRightSidebar = () => {
+            // Toggle collapsed state
+            codeCanvas.classList.toggle("collapsed");
+            
+            // Check if it is now collapsed
+            const isNowCollapsed = codeCanvas.classList.contains("collapsed");
+            
+            // If collapsed, add 'rotated'. If open, remove 'rotated'.
+            openCodeCanvasBtn.classList.toggle("rotated", isNowCollapsed);
+        };
+        // Arrow toggles open/close
+        openCodeCanvasBtn.addEventListener('click', toggleRightSidebar);
+
+        // Initial state: Closed (collapsed), arrow rotated
+        codeCanvas.classList.add("collapsed");
+        openCodeCanvasBtn.classList.add("rotated");
+        
+        // FORCE DISPLAY: Ensure button is visible (overrides any lingering inline styles)
+        openCodeCanvasBtn.style.display = 'flex';
+    }
+    
+    // Fallback if elements missing for right sidebar
+    if (collapseCodeCanvas && !openCodeCanvasBtn) {
+        collapseCodeCanvas.addEventListener('click', () => {
+            const rs = document.querySelector('.right-sidebar');
+            if (rs) rs.style.display = rs.style.display === 'none' ? 'flex' : 'none';
+        });
+    }
 });
 
 // --- 0. Model Menu Logic ---
@@ -205,6 +262,7 @@ if (confirmDeleteBtn) {
             chatHistory = [];
             currentChatId = generateUUID();
             currentChatTitle = "New Chat";
+            refreshCodeCanvas(); // Clear canvas
             
             closeDeleteModal();
         } catch (e) {
@@ -503,7 +561,6 @@ function renderAttachments() {
 async function loadSidebar() {
     if(!historyListEl) return;
     
-    // Fix: Debounce/Lock to prevent overlapping calls
     if (isSidebarReloading) return;
     isSidebarReloading = true;
     
@@ -520,25 +577,20 @@ async function loadSidebar() {
     } catch(e) { 
         console.error("Fetch history error", e); 
     } finally {
-        // Always release lock even if error
         isSidebarReloading = false;
     }
 
-    // Clear and render ONLY after data is received
     historyListEl.innerHTML = ""; 
 
-    // Fix: Client-side deduplication (Just in case)
     const seenIds = new Set();
-
     savedChats.forEach(chat => {
-        if (seenIds.has(chat.chatId)) return; // Skip duplicates
+        if (seenIds.has(chat.chatId)) return;
         seenIds.add(chat.chatId);
 
         const div = document.createElement("div");
         div.className = "history-item";
         if(chat.chatId === currentChatId) div.classList.add("active");
         
-        // Ensure title is clean
         div.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled Conversation";
         div.onclick = () => loadConversation(chat.chatId);
         historyListEl.appendChild(div);
@@ -549,7 +601,6 @@ async function saveCurrentChat(newTitle = null) {
     if(!currentChatId) return;
 
     if (newTitle) {
-        // Strip quotes and whitespace if LLM returned them
         currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim();
     }
 
@@ -607,6 +658,9 @@ async function loadConversation(chatId) {
         chatHistory.forEach(msg => {
             appendMessage(msg.content, msg.role);
         });
+        
+        // REFRESH CANVAS ON LOAD
+        refreshCodeCanvas();
     }
     loadSidebar();
 }
@@ -624,6 +678,9 @@ if(newBtn) {
         renderAttachments();
         currentChatId = generateUUID(); 
         currentChatTitle = "New Chat"; 
+        
+        refreshCodeCanvas(); // Clear canvas
+        
         if(promptInput) promptInput.focus();
         loadSidebar();
     });
@@ -665,6 +722,9 @@ function stopGeneration() {
             isGenerating = false;
             designSendBtn.innerHTML = ICON_SEND;
         }
+        
+        // Update canvas if stopped mid-stream
+        refreshCodeCanvas();
     }
 }
 
@@ -673,25 +733,20 @@ async function onSubmit(e){
   if (isGenerating) return;
 
   let rawInput = promptInput.value.trim();
-  
-  // 1. Build Enhanced Prompt (Text + Code Files)
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
 
-  // Append Text/Code Files
   const textFiles = attachedFiles.filter(f => f.type === 'text');
   if (textFiles.length > 0) {
       const fileBlock = textFiles.map(f => 
           `\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`
       ).join("");
-      
       enhancedPrompt = (enhancedPrompt ? enhancedPrompt : "Analyze the attached files.") + fileBlock;
       hasContent = true;
   }
 
   if (!hasContent) return;
 
-  // 2. UI Updates
   updateButtonState('loading');
   abortController = new AbortController();
 
@@ -701,7 +756,6 @@ async function onSubmit(e){
   }
 
   appendMessage(userDisplay, "user");
-  // Important: We send the enhancedPrompt to the LLM
   chatHistory.push({ role: "user", content: enhancedPrompt });
   
   promptInput.value = "";
@@ -763,7 +817,7 @@ async function onSubmit(e){
             messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
           }
           else if (data.title) {
-              saveCurrentChat(data.title); // Updates title logic
+              saveCurrentChat(data.title); 
           }
           else if (data.error) {
              botMsgDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`;
@@ -774,6 +828,9 @@ async function onSubmit(e){
 
     chatHistory.push({ role: "bot", content: finalFullText });
     saveCurrentChat(null); 
+    
+    // UPDATE CANVAS WITH GENERATED CODE
+    refreshCodeCanvas();
 
   } catch(err){
     if (err.name === 'AbortError') {
@@ -1002,11 +1059,79 @@ if (closeFileModalOverlay) {
     });
 }
 
-// --- Design Mode Logic (Index Page Toggle) ---
+// --- Design Mode Logic ---
+
+// NEW: Function to load greeting separately
+async function loadDesignGreeting() {
+    try {
+        const res = await fetch('/api/greetings');
+        if (res.ok) {
+            const data = await res.json();
+            
+            if (designGreeting) {
+                // Set text first
+                designGreeting.textContent = data.greeting;
+                
+                // --- UPSIDE DOWN MODE LOGIC ---
+                const subText = document.querySelector("#designGreeting + p");
+                
+                if (data.greeting === "What If - Upside Down") {
+                    document.body.classList.add("inverted-mode");
+                    if (fixBtn) fixBtn.style.display = "flex";
+                    if (subText) {
+                        subText.textContent = "Maybe Everything could be fixed";
+                        subText.classList.add("text-normal");
+                    }
+                } 
+                else if (data.greeting === "What If - Mirror World") {
+                    document.body.classList.add("mirror-mode");
+                    if (fixBtn) {
+                        fixBtn.style.display = "flex";
+                        fixBtn.textContent = "Shatter Mirror"; // Custom text
+                    }
+                    if (subText) {
+                        subText.textContent = "Objects in mirror are closer than they appear";
+                        // We do NOT add 'text-normal' here, so the subtext is backwards too!
+                    }
+                }
+                else {
+                    resetEasterEggs();
+                }
+            }
+        }
+    } catch (e) {
+        console.error("Could not load greetings", e);
+    }
+}
+
+function resetEasterEggs() {
+    document.body.classList.remove("inverted-mode");
+    document.body.classList.remove("mirror-mode"); // Clear mirror mode
+    
+    if (fixBtn) {
+        fixBtn.style.display = "none";
+        fixBtn.textContent = "Fix Everything"; // Reset text
+    }
+    
+    const subText = document.querySelector("#designGreeting + p");
+    if (subText) {
+        subText.textContent = "Describe the AI specialist you wish to create.";
+        subText.classList.remove("text-normal");
+    }
+}
+
+if (fixBtn) {
+    fixBtn.addEventListener("click", () => {
+        resetEasterEggs();
+        // Reload a standard greeting so we don't get stuck
+        if(designGreeting) designGreeting.textContent = "Build Your Own Intelligence.";
+    });
+}
+
+
 async function enterDesignMode() {
     if(!chatArea || !designArea) return; 
 
-    // 1. UI Toggle
     chatArea.style.display = 'none';
     if(composerArea) composerArea.style.display = 'none'; 
     designArea.style.display = 'flex'; 
@@ -1016,24 +1141,13 @@ async function enterDesignMode() {
     
     if(sidebarLabel) sidebarLabel.textContent = "Previous Projects";
     
-    // 2. Fetch Random Greeting
-    try {
-        const res = await fetch('/api/greetings');
-        if (res.ok) {
-            const data = await res.json();
-            if (data.greeting && designGreeting) {
-                designGreeting.textContent = data.greeting;
-            }
-        }
-    } catch (e) {
-        console.error("Could not load greetings", e);
-    }
+    // Use the new function to load the greeting
+    loadDesignGreeting(); 
 }
 
 function exitDesignMode() {
     if(!chatArea || !designArea) return;
 
-    // Return to Standard Chat
     designArea.style.display = 'none';
     chatArea.style.display = 'block';
     if(composerArea) composerArea.style.display = 'flex';
@@ -1043,10 +1157,6 @@ function exitDesignMode() {
     
     if(sidebarLabel) sidebarLabel.textContent = "Recent Chats";
 }
-
-/* =========================================
-   NEW: DESIGN PAGE CHAT LOGIC (design.html)
-   ========================================= */
 
 if (designPromptForm) {
     designPromptForm.addEventListener("submit", onDesignSubmit);
@@ -1059,21 +1169,18 @@ async function onDesignSubmit(e) {
     const text = designPromptInput.value.trim();
     if (!text) return;
 
-    // 1. UI Cleanup
     designPromptInput.value = "";
     if (designMessagesEl && designMessagesEl.classList.contains("empty")) {
         designMessagesEl.classList.remove("empty");
         designMessagesEl.innerHTML = "";
     }
 
-    // 2. Append User Message
     const userDiv = document.createElement("div");
     userDiv.className = "message user";
     userDiv.textContent = text;
     designMessagesEl.appendChild(userDiv);
     designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
 
-    // 3. Append Bot "Thinking"
     const botDiv = document.createElement("div");
     botDiv.className = "message bot";
     const statusSpan = document.createElement("span");
@@ -1083,21 +1190,19 @@ async function onDesignSubmit(e) {
     botDiv.appendChild(statusSpan);
     designMessagesEl.appendChild(botDiv);
 
-    // 4. Update Button State
     isGenerating = true;
     if (designSendBtn) designSendBtn.innerHTML = ICON_STOP;
     
     abortController = new AbortController();
 
     try {
-        // Reuse the main /api/ask endpoint but contextually prepended
         const response = await fetch(apiBase + "/api/ask", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({ 
-                prompt: text, // Raw text, backend will handle parsing
+                prompt: text, 
                 history: [], 
-                mode: 'design' // <--- CHANGED: Set mode to 'design'
+                mode: 'design' 
             }),
             signal: abortController.signal
         });
@@ -1132,7 +1237,6 @@ async function onDesignSubmit(e) {
                             isFirstChunk = false;
                         }
                         finalFullText += data.chunk;
-                        // Use renderMessageContent for formatting
                         const frag = renderMessageContent(finalFullText);
                         botDiv.innerHTML = ""; 
                         botDiv.appendChild(frag);
@@ -1150,4 +1254,110 @@ async function onDesignSubmit(e) {
         if (designSendBtn) designSendBtn.innerHTML = ICON_SEND;
         abortController = null;
     }
+}
+
+// ---------- NEW: Code Canvas Logic (Extracts generated code) ----------
+
+function refreshCodeCanvas() {
+    if (!codeCanvasList) return;
+    
+    // Clear list
+    codeCanvasList.innerHTML = "";
+    
+    const blocks = [];
+    
+    // Regex to find all code blocks in history: ```filename ... code ... ```
+    const codeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
+    
+    // We scan the entire chatHistory of the current conversation
+    chatHistory.forEach(msg => {
+        if (msg.role === 'bot') {
+            let match;
+            // Reset lastIndex because regex is stateful with /g
+            codeBlockRegex.lastIndex = 0;
+            
+            while ((match = codeBlockRegex.exec(msg.content)) !== null) {
+                const infoLine = match[1] ? match[1].trim() : "Snippet";
+                const code = match[2];
+                
+                // Determine filename (if dot exists) or just "Code"
+                // e.g., "python app.py" -> "app.py"
+                let filename = infoLine;
+                if (infoLine.includes(' ')) {
+                   // try to find the part with a dot
+                   const parts = infoLine.split(' ');
+                   const filePart = parts.find(p => p.includes('.'));
+                   filename = filePart || infoLine; 
+                }
+                
+                // Add to list
+                blocks.push({
+                    name: filename,
+                    code: code.trim(),
+                    lang: infoLine.split(' ')[0] || 'txt'
+                });
+            }
+        }
+    });
+
+    if (blocks.length === 0) {
+        codeCanvasList.innerHTML = `<div style="padding:10px; color:#6b7280; font-size:12px; font-style:italic;">No code generated yet.</div>`;
+        return;
+    }
+
+    // Render blocks
+    blocks.forEach((block, idx) => {
+        const fileWrap = document.createElement('div');
+        fileWrap.className = 'code-file';
+        
+        const header = document.createElement('div');
+        header.className = 'file-header';
+        
+        const name = document.createElement('div');
+        name.className = 'file-name';
+        name.textContent = block.name;
+        
+        const actions = document.createElement('div');
+        actions.className = 'file-actions';
+        
+        const viewBtn = document.createElement('button');
+        viewBtn.className = 'btn subtle small';
+        viewBtn.textContent = 'Open';
+        viewBtn.onclick = () => openFileModal(block.name, block.code);
+        
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'btn subtle small';
+        copyBtn.textContent = 'Copy';
+        copyBtn.onclick = async () => {
+            try { 
+                await navigator.clipboard.writeText(block.code);
+                alert('Copied ' + block.name); 
+            } catch(e) { 
+                alert('Copy failed'); 
+            }
+        };
+        
+        actions.appendChild(viewBtn);
+        actions.appendChild(copyBtn);
+        
+        header.appendChild(name);
+        header.appendChild(actions);
+        
+        const snippet = document.createElement('div');
+        snippet.className = 'code-snippet';
+        
+        const pre = document.createElement('pre');
+        pre.textContent = block.code.split('\n').slice(0, 15).join('\n'); 
+        
+        snippet.appendChild(pre);
+        fileWrap.appendChild(header);
+        fileWrap.appendChild(snippet);
+        codeCanvasList.appendChild(fileWrap);
+    });
+}
+
+function escapeHtml(unsafe) {
+    return unsafe.replace(/[&<>"']/g, function(m) {
+      return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#039;"})[m];
+    });
 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Design - Archimedes AI</title>
+  <title>Archimedes AI</title>
   
   <link rel="icon" type="image/png" href="logo-plus.png">
 
@@ -18,22 +18,29 @@
   <div class="ambient-glow orb-1"></div>
   <div class="ambient-glow orb-2"></div>
 
+  <button id="fixBtn" class="btn primary fix-btn" style="display: none;">
+    Fix Everything
+  </button>
+
   <div class="app-root">
     
-    <aside class="sidebar">
+    <aside class="sidebar" id="mainSidebar">
       <div class="brand">
-        <img src="logo-plus.png" alt="Archimedes logo" class="brand-logo" />
-        <div class="brand-text">
-          <div class="brand-name">Archimedes</div>
+        <div class="brand-content">
+            <img src="logo-plus.png" alt="Archimedes logo" class="brand-logo" />
+            <div class="brand-text">
+            <div class="brand-name">Archimedes</div>
+            </div>
         </div>
+        <button id="closeSidebarBtn" class="sidebar-toggle-btn" title="Close Sidebar">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+        </button>
       </div>
 
       <nav class="controls">
-        <a href="/" class="btn subtle" style="text-decoration: none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
-          Back to Chat
-        </a>
-        
         <div class="history-label" style="font-size: 11px; font-weight: 600; color: #8e8ea0; text-transform: uppercase; letter-spacing: 1px; margin: 15px 0 5px 4px;">My Designs</div>
         <div class="history-list" id="designHistoryList">
              <div class="history-item" style="cursor: default; opacity: 0.7;">No saved models</div>
@@ -42,6 +49,41 @@
     </aside>
 
     <main class="main">
+      <button id="showSidebarBtn" class="sidebar-show-btn" title="Open Sidebar">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+        </svg>
+      </button>
+
+      <button id="openCodeCanvasBtn" class="right-sidebar-toggle-btn rotated" title="Toggle Code Canvas">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </button>
+      
+      <div class="top-right-auth">
+        <button id="openAuthBtn" class="btn subtle small" title="Sign in">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.9">
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+            <polyline points="10 17 15 12 10 7"></polyline>
+            <line x1="15" y1="12" x2="3" y2="12"></line>
+          </svg>
+          Sign in
+        </button>
+
+        <div id="user-top-profile" class="user-top-profile" style="display: none;">
+            <img id="user-avatar" src="" alt="User" class="user-avatar" />
+            <div class="user-dropdown">
+                <div id="top-display-name" class="user-dropdown-name">User</div>
+                <div id="top-display-plan" class="user-dropdown-plan">Basic Plan</div>
+                <div id="top-display-expiry" class="user-dropdown-expiry"></div>
+                <div class="user-dropdown-divider"></div>
+                <a href="/logout" class="user-dropdown-link">Sign out</a>
+            </div>
+        </div>
+      </div>
+
       <header class="main-header">
         <h1 class="title">AI Designer</h1>
       </header>
@@ -50,7 +92,7 @@
         <div id="designMessages" class="messages empty">
             <div class="empty-state">
                 <div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" /></div>
-                <h2>Build Your Own Intelligence.</h2>
+                <h2 id="designGreeting"></h2>
                 <p style="color: var(--text-muted); margin-top: 10px;">Describe the AI specialist you wish to create.</p>
             </div>
         </div>
@@ -70,6 +112,77 @@
         <div class="disclaimer">AI Designer (Beta) may produce inaccurate configurations.</div>
       </div>
     </main>
+
+    <aside class="right-sidebar collapsed" id="codeCanvas" aria-label="Code Canvas">
+      <div class="code-canvas-header">
+        <div class="code-canvas-title">Code Canvas</div>
+        <div class="code-canvas-actions"></div>
+      </div>
+      <div id="codeCanvasList" class="code-canvas-list">
+        </div>
+    </aside>
+    
+    <div id="fileModal" class="file-modal">
+        <div class="file-modal-overlay" id="closeFileModalOverlay"></div>
+        <div class="file-modal-content">
+            <div class="file-modal-header">
+                <span id="fileModalTitle" class="file-modal-title">File</span>
+                <button id="closeFileModalBtn" class="file-modal-close">&times;</button>
+            </div>
+            <div class="file-modal-body">
+                <pre><code id="fileModalCode" class="hljs"></code></pre>
+            </div>
+        </div>
+    </div>
+    
+    <div id="upgradeModal" class="file-modal">
+        <div class="file-modal-overlay" id="closeUpgradeModalOverlay"></div>
+        <div class="file-modal-content" style="width: 450px; height: auto; border: 1px solid rgba(77, 107, 254, 0.3);">
+            <div class="file-modal-header" style="background: linear-gradient(90deg, rgba(77, 107, 254, 0.1), transparent);">
+                <span class="file-modal-title" style="color: #4D6BFE;">Archimedes Plus</span>
+                <button id="closeUpgradeModalBtn" class="file-modal-close">&times;</button>
+            </div>
+            <div class="file-modal-body" style="padding: 30px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 20px;">
+                <div class="upgrade-icon-container">
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#4D6BFE" stroke-width="1.5">
+                        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
+                    </svg>
+                </div>
+                <h3 id="upgradeModalTitle" style="margin: 0; font-size: 20px; color: var(--text-main);">Unlock AI Design</h3>
+                <p id="upgradeModalText" style="margin: 0; color: var(--text-muted); line-height: 1.5;">
+                    Design and customize your own AI models with Archimedes Plus.
+                </p>
+                
+                <div id="upgradeActions" style="width: 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+                    <button id="modalSignInBtn" class="btn primary" style="width: 100%; justify-content: center; border-radius: 8px;">Sign In to Continue</button>
+                    <button id="modalUpgradeBtn" class="btn primary" style="width: 100%; justify-content: center; border-radius: 8px; background: linear-gradient(135deg, #4D6BFE, #6e85ff); display: none;">Upgrade to Plus</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div id="claimModal" class="file-modal">
+        <div class="file-modal-overlay"></div>
+        <div class="file-modal-content premium-modal-content">
+            <div class="file-modal-header" style="border-bottom: 0;">
+                <span class="file-modal-title" style="color: #4D6BFE;">Welcome Gift</span>
+            </div>
+            <div class="file-modal-body" style="padding: 0 40px 40px 40px; text-align: center; display: flex; flex-direction: column; align-items: center;">
+                <div class="premium-glow"></div>
+                <div class="upgrade-icon-container" style="border-color: #4D6BFE; background: rgba(77, 107, 254, 0.1); width: 100px; height: 100px;">
+                    <img src="logo-plus.png" alt="Archimedes Plus" style="width: 50px; height: 50px; object-fit: contain;">
+                </div>
+                <h2 style="font-size: 28px; font-weight: 700; margin: 20px 0 10px 0; background: linear-gradient(135deg, #4D6BFE, #6e85ff); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Archimedes Plus</h2>
+                <p style="margin: 0 0 30px 0; color: #ececf1; font-size: 16px; line-height: 1.6;">
+                    As a new member, you've been selected for a free 1-year upgrade. Enjoy unlimited AI design and advanced features on us.
+                </p>
+                <button id="claimBtn" class="btn primary" style="width: 100%; height: 50px; font-size: 16px; font-weight: 600; border-radius: 12px; background: linear-gradient(135deg, #4D6BFE, #282c85); color: #fff; justify-content: center;">
+                    Claim 1 Year Free
+                </button>
+            </div>
+        </div>
+    </div>
+    
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>

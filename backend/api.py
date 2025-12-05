@@ -1,4 +1,3 @@
-# [cite: 24-50]
 import os
 import json
 import traceback
@@ -174,10 +173,7 @@ def get_user_identifier():
 
 @app.route("/")
 def index():
-    return app.send_static_file('index.html')
-
-@app.route("/design")
-def design_page():
+    # SERVE DESIGN PAGE AS DEFAULT
     return app.send_static_file('design.html')
 
 @app.route("/api/health", methods=["GET"])
@@ -464,7 +460,7 @@ def delete_history():
 def get_greeting():
     import random
     try:
-        greeting_file = os.path.join(current_dir, "Archimedes Make AI greetings.txt")
+        greeting_file = os.path.join(current_dir, "greetings.txt")
         lines = []
         if os.path.exists(greeting_file):
             with open(greeting_file, "r", encoding="utf-8") as f:
