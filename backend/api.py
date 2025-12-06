@@ -382,7 +382,8 @@ def get_history():
                 chats.append({
                     "chatId": data.get("chatId"),
                     "title": data.get("title", "Untitled"),
-                    "updated_at": data.get("updated_at")
+                    "updated_at": data.get("updated_at"),
+                    "type": data.get("type", "chat")
                 })
         except:
             continue
@@ -416,6 +417,7 @@ def save_chat():
         chat_id = data.get("chatId")
         title = data.get("title", "Untitled")
         history = data.get("history", [])
+        chat_type = data.get("type", "chat")
 
         if not chat_id:
             return jsonify({"error": "Missing chatId"}), 400
@@ -431,7 +433,8 @@ def save_chat():
                 "chatId": chat_id,
                 "title": title,
                 "updated_at": datetime.utcnow().isoformat(),
-                "history": history
+                "history": history,
+                "type": chat_type
             }, f, ensure_ascii=False, indent=2)
 
         return jsonify({"ok": True})
@@ -507,17 +510,17 @@ def ask():
                     # 1. ARCHITECT Blueprint
                     yield json.dumps({"status": "Architect: Designing your custom AI..."}) + "\n"
                     blueprint = arch.architect_chain.invoke({"request": prompt})
-                    yield json.dumps({"chunk": f"**Blueprint ready.**\n\nDesigning architecture...\n"}) + "\n"
+                    # [CHANGED] Stopped yielding the Blueprint text to frontend
                     
                     # 2. DRAFTER Full draft
                     yield json.dumps({"status": "Drafter: Writing Flask + HTML frontend..."}) + "\n"
                     draft = arch.drafter_chain.invoke({"request": blueprint})
-                    yield json.dumps({"chunk": "\n**Initial draft complete.**\nReviewing code...\n"}) + "\n"
+                    # [CHANGED] Stopped yielding the Draft text to frontend
                     
                     # 3. CRITIC Feedback
                     yield json.dumps({"status": "Critic: Code review in progress..."}) + "\n"
                     critique = arch.critic_chain.invoke({"request": blueprint, "draft": draft})
-                    yield json.dumps({"chunk": f"**Critique:**\n{critique}\n\nRefining final output...\n"}) + "\n"
+                    # [CHANGED] Stopped yielding the Critique text to frontend
                     
                     # 4. REFINER Stream final polished code + instructions
                     yield json.dumps({"status": "Refiner: Generating final app..."}) + "\n"

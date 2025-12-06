@@ -89,6 +89,7 @@ const fixBtn = document.getElementById("fixBtn");
 // State
 let currentChatId = null;
 let currentChatTitle = "New Chat"; 
+let currentChatType = 'chat'; // 'chat' or 'design'
 let chatHistory = [];
 let isLoggedIn = false;
 let isGenerating = false;
@@ -258,6 +259,7 @@ if (confirmDeleteBtn) {
             localStorage.removeItem("archimedes_chats");
             
             if(historyListEl) historyListEl.innerHTML = "";
+            if(projectListEl) projectListEl.innerHTML = "";
             if(messagesEl) messagesEl.innerHTML = "";
             showEmptyState(true);
             chatHistory = [];
@@ -446,7 +448,7 @@ if (designAiBtn) {
             }
             upgradeModal.classList.add("active");
         } else {
-            window.location.href = "/design";
+            enterDesignMode();
         }
     });
 }
@@ -560,7 +562,7 @@ function renderAttachments() {
 }
 
 async function loadSidebar() {
-    if(!historyListEl) return;
+    if(!historyListEl || !projectListEl) return;
     
     if (isSidebarReloading) return;
     isSidebarReloading = true;
@@ -582,8 +584,10 @@ async function loadSidebar() {
     }
 
     historyListEl.innerHTML = ""; 
+    projectListEl.innerHTML = "";
 
     const seenIds = new Set();
+    
     savedChats.forEach(chat => {
         if (seenIds.has(chat.chatId)) return;
         seenIds.add(chat.chatId);
@@ -592,10 +596,20 @@ async function loadSidebar() {
         div.className = "history-item";
         if(chat.chatId === currentChatId) div.classList.add("active");
         
-        div.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled Conversation";
+        div.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled";
         div.onclick = () => loadConversation(chat.chatId);
-        historyListEl.appendChild(div);
+
+        if (chat.type === 'design') {
+            projectListEl.appendChild(div);
+        } else {
+            historyListEl.appendChild(div);
+        }
     });
+    
+    // Show empty state if needed
+    if (projectListEl.children.length === 0) {
+        projectListEl.innerHTML = `<div style="padding:10px 12px; color:#8e8ea0; font-size:13px; font-style:italic;">No saved designs</div>`;
+    }
 }
 
 async function saveCurrentChat(newTitle = null) {
@@ -609,7 +623,8 @@ async function saveCurrentChat(newTitle = null) {
         chatId: currentChatId,
         title: currentChatTitle, 
         history: chatHistory,
-        updated_at: new Date().toISOString()
+        updated_at: new Date().toISOString(),
+        type: currentChatType // SAVE TYPE
     };
 
     if (isLoggedIn) {
@@ -624,6 +639,7 @@ async function saveCurrentChat(newTitle = null) {
             chats[index].title = currentChatTitle; 
             chats[index].history = chatHistory;
             chats[index].updated_at = chatData.updated_at;
+            chats[index].type = currentChatType;
         } else {
             chats.unshift(chatData);
         }
@@ -636,12 +652,6 @@ async function loadConversation(chatId) {
     if (isGenerating) return; 
     if(chatId === currentChatId) return;
 
-    if(messagesEl) messagesEl.innerHTML = "";
-    currentChatId = chatId;
-    chatHistory = [];
-    attachedFiles = []; 
-    renderAttachments();
-    
     let data = null;
 
     if(isLoggedIn) {
@@ -653,12 +663,33 @@ async function loadConversation(chatId) {
     }
 
     if(data) {
-        chatHistory = data.history;
-        currentChatTitle = data.title || "New Chat"; 
-        showEmptyState(false);
-        chatHistory.forEach(msg => {
-            appendMessage(msg.content, msg.role);
-        });
+        // --- SWITCH MODES BASED ON TYPE ---
+        if (data.type === 'design') {
+            await enterDesignMode();
+        } else {
+            exitDesignMode();
+        }
+
+        // Set global variables AFTER mode switch
+        currentChatId = chatId;
+        chatHistory = data.history || [];
+        currentChatTitle = data.title || "New Chat";
+        currentChatType = data.type || 'chat';
+        
+        attachedFiles = []; 
+        renderAttachments();
+        
+        // Populate appropriate message container
+        const targetEl = data.type === 'design' ? designMessagesEl : messagesEl;
+        if(targetEl) {
+            targetEl.innerHTML = "";
+            targetEl.classList.remove("empty");
+            
+            chatHistory.forEach(msg => {
+                appendMessage(msg.content, msg.role);
+            });
+            targetEl.scrollTo({ top: targetEl.scrollHeight, behavior: 'smooth' });
+        }
         
         // REFRESH CANVAS ON LOAD
         refreshCodeCanvas();
@@ -679,6 +710,7 @@ if(newBtn) {
         renderAttachments();
         currentChatId = generateUUID(); 
         currentChatTitle = "New Chat"; 
+        currentChatType = 'chat'; // Reset type
         
         refreshCodeCanvas(); // Clear canvas
         
@@ -816,6 +848,10 @@ async function onSubmit(e){
             botMsgDiv.innerHTML = ""; 
             botMsgDiv.appendChild(frag);
             messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+            
+            // --- ADDED: Update canvas during streaming ---
+            refreshCodeCanvas(finalFullText); 
+            // ------------------------------------------
           }
           else if (data.title) {
               saveCurrentChat(data.title); 
@@ -830,7 +866,7 @@ async function onSubmit(e){
     chatHistory.push({ role: "bot", content: finalFullText });
     saveCurrentChat(null); 
     
-    // UPDATE CANVAS WITH GENERATED CODE
+    // UPDATE CANVAS WITH GENERATED CODE (Final Check)
     refreshCodeCanvas();
 
   } catch(err){
@@ -877,8 +913,10 @@ function formatText(text) {
     return formatted;
 }
 
+/* app.js - REPLACED renderMessageContent function */
 function renderMessageContent(text) {
   const frag = document.createDocumentFragment();
+  // Regex to find complete code blocks (```...```) or file artifacts (```filename...)
   const completeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
   
   let lastIndex = 0;
@@ -892,14 +930,38 @@ function renderMessageContent(text) {
         frag.appendChild(div);
     }
 
-    const infoString = match[1] ? match[1].trim() : '';
+    const infoString = match[1] ? match[1].trim() : 'Code Snippet';
     const codeText = match[2].replace(/\n$/, ""); 
 
-    if (infoString.includes('.') || infoString.toLowerCase() === 'instructions.txt') {
-        frag.appendChild(createFileArtifactElement(infoString, codeText));
+    // --- MODIFIED LOGIC START ---
+    
+    // Check if it is instructions.txt
+    if (infoString.toLowerCase().includes('instructions')) {
+        // Render directly in chat using normal formatting
+        const instructionDiv = document.createElement("div");
+        // Using formatText ensures it respects newlines and basic markdown
+        instructionDiv.innerHTML = formatText(codeText);
+        frag.appendChild(instructionDiv);
     } else {
-        frag.appendChild(createCodeBlockElement(infoString, codeText));
+        // It's a code block - move to canvas
+        const placeholder = document.createElement("div");
+        placeholder.className = "code-placeholder-in-chat";
+        placeholder.innerHTML = `
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+            <span>${escapeHtml(infoString)} moved to Code Canvas</span>
+        `;
+        placeholder.onclick = () => {
+            // Automatically open the sidebar when the user clicks the placeholder
+            if (codeCanvas && codeCanvas.classList.contains("collapsed")) {
+                if(openCodeCanvasBtn) openCodeCanvasBtn.click();
+            }
+        };
+        frag.appendChild(placeholder);
     }
+    
+    // --- MODIFIED LOGIC END ---
     
     lastIndex = completeBlockRegex.lastIndex;
   }
@@ -914,15 +976,7 @@ function renderMessageContent(text) {
             div.innerHTML = formatText(beforeOpen); 
             frag.appendChild(div);
           }
-
-          const infoString = openBlockMatch[1] ? openBlockMatch[1].trim() : '';
-          const codeText = openBlockMatch[2]; 
-          
-          if (infoString.includes('.') || infoString.toLowerCase() === 'instructions.txt') {
-              frag.appendChild(createFileArtifactElement(infoString, codeText));
-          } else {
-              frag.appendChild(createCodeBlockElement(infoString, codeText));
-          }
+          // Do not display partial code blocks in chat during streaming
       } else {
           const div = document.createElement("div");
           div.innerHTML = formatText(remainder); 
@@ -931,6 +985,12 @@ function renderMessageContent(text) {
   }
   return frag;
 }
+
+// NOTE: The original functions createFileArtifactElement and createCodeBlockElement 
+// are no longer used by renderMessageContent but are kept in case they are 
+// referenced elsewhere (like in a potential future manual display logic).
+// I will keep the original implementation below for completeness, although
+// they should be optimized or removed if confirmed unused by the new logic.
 
 function createFileArtifactElement(filename, content) {
     const container = document.createElement("div");
@@ -1002,6 +1062,7 @@ function createCodeBlockElement(language, codeText) {
     codeWrap.appendChild(copyBtn);
     return codeWrap;
 }
+
 
 function appendMessage(text, role = "bot"){
   const targetEl = messagesEl || designMessagesEl;
@@ -1256,7 +1317,14 @@ if (fixBtn) {
 
 async function enterDesignMode() {
     if(!chatArea || !designArea) return; 
-
+    
+    // --- NEW: Handle State Switch ---
+    currentChatType = 'design';
+    // Don't reset chat ID immediately if we are loading an existing one
+    // But if we are entering from "New", we should reset.
+    // The "Design a new AI" button calls this, so let's reset for a new session.
+    // loadConversation calls this too, but it sets currentChatId AFTER calling this.
+    
     chatArea.style.display = 'none';
     if(composerArea) composerArea.style.display = 'none'; 
     designArea.style.display = 'flex'; 
@@ -1272,6 +1340,8 @@ async function enterDesignMode() {
 
 function exitDesignMode() {
     if(!chatArea || !designArea) return;
+
+    currentChatType = 'chat'; // Reset type
 
     designArea.style.display = 'none';
     chatArea.style.display = 'block';
@@ -1294,18 +1364,31 @@ async function onDesignSubmit(e) {
     const text = designPromptInput.value.trim();
     if (!text) return;
 
-    designPromptInput.value = "";
-    if (designMessagesEl && designMessagesEl.classList.contains("empty")) {
+    // --- NEW: Reset for new design session if empty ---
+    if (designMessagesEl.classList.contains("empty")) {
         designMessagesEl.classList.remove("empty");
         designMessagesEl.innerHTML = "";
+        
+        // Generate new ID for this new design project
+        currentChatId = generateUUID();
+        chatHistory = []; // Clear history for new design
+        currentChatTitle = text.substring(0, 30) + (text.length > 30 ? "..." : ""); // Set Initial Title
+        currentChatType = 'design';
     }
 
+    designPromptInput.value = "";
+    
+    // 1. Add User Message to DOM & History
     const userDiv = document.createElement("div");
     userDiv.className = "message user";
     userDiv.textContent = text;
     designMessagesEl.appendChild(userDiv);
+    
+    chatHistory.push({ role: "user", content: text }); // SAVE TO HISTORY
+    
     designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
 
+    // 2. Prepare Bot Message
     const botDiv = document.createElement("div");
     botDiv.className = "message bot";
     const statusSpan = document.createElement("span");
@@ -1366,10 +1449,21 @@ async function onDesignSubmit(e) {
                         botDiv.innerHTML = ""; 
                         botDiv.appendChild(frag);
                         designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
+                        
+                        // --- ADDED: Update canvas during streaming ---
+                        refreshCodeCanvas(finalFullText);
+                        // ------------------------------------------
                     }
                 } catch (err) { console.error(err); }
             }
         }
+        
+        // 3. Save Final Bot Message to History
+        chatHistory.push({ role: "bot", content: finalFullText });
+        
+        // 4. Trigger Save (Using the user prompt as title for now)
+        saveCurrentChat(currentChatTitle);
+
     } catch (err) {
         if (err.name !== 'AbortError') {
             botDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${err.message}</span>`;
@@ -1383,55 +1477,53 @@ async function onDesignSubmit(e) {
 
 // ---------- NEW: Code Canvas Logic (Extracts generated code) ----------
 
-function refreshCodeCanvas() {
+/* app.js - REPLACED refreshCodeCanvas function */
+function refreshCodeCanvas(streamingContent = null) {
     if (!codeCanvasList) return;
     
     // Clear list
     codeCanvasList.innerHTML = "";
     
     const blocks = [];
-    
-    // Regex to find all code blocks in history: ```filename ... code ... ```
+    // Regex to find all code blocks: ```filename ... code ... ```
     const codeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
     
-    // We scan the entire chatHistory of the current conversation
+    // 1. Process Historical Messages
     chatHistory.forEach(msg => {
         if (msg.role === 'bot') {
             let match;
-            // Reset lastIndex because regex is stateful with /g
             codeBlockRegex.lastIndex = 0;
-            
             while ((match = codeBlockRegex.exec(msg.content)) !== null) {
-                const infoLine = match[1] ? match[1].trim() : "Snippet";
-                const code = match[2];
-                
-                // Determine filename (if dot exists) or just "Code"
-                // e.g., "python app.py" -> "app.py"
-                let filename = infoLine;
-                if (infoLine.includes(' ')) {
-                   // try to find the part with a dot
-                   const parts = infoLine.split(' ');
-                   const filePart = parts.find(p => p.includes('.'));
-                   filename = filePart || infoLine; 
-                }
-                
-                // Add to list
-                blocks.push({
-                    name: filename,
-                    code: code.trim(),
-                    lang: infoLine.split(' ')[0] || 'txt'
-                });
+                // --- IGNORE INSTRUCTIONS.TXT IN SIDEBAR ---
+                if (match[1] && match[1].toLowerCase().includes('instructions')) continue;
+                parseAndPushBlock(match, blocks);
             }
         }
     });
+
+    // 2. Process Current Streaming Message (if any)
+    if (streamingContent) {
+        let match;
+        codeBlockRegex.lastIndex = 0;
+        while ((match = codeBlockRegex.exec(streamingContent)) !== null) {
+            // --- IGNORE INSTRUCTIONS.TXT IN SIDEBAR ---
+            if (match[1] && match[1].toLowerCase().includes('instructions')) continue;
+            parseAndPushBlock(match, blocks);
+        }
+    }
 
     if (blocks.length === 0) {
         codeCanvasList.innerHTML = `<div style="padding:10px; color:#6b7280; font-size:12px; font-style:italic;">No code generated yet.</div>`;
         return;
     }
 
-    // Render blocks
-    blocks.forEach((block, idx) => {
+    // Auto-open sidebar if it's collapsed and we have code
+    if (codeCanvas && codeCanvas.classList.contains("collapsed") && blocks.length > 0) {
+        if(openCodeCanvasBtn) openCodeCanvasBtn.click();
+    }
+
+    // Render blocks in Sidebar
+    blocks.forEach((block) => {
         const fileWrap = document.createElement('div');
         fileWrap.className = 'code-file';
         
@@ -1447,7 +1539,7 @@ function refreshCodeCanvas() {
         
         const viewBtn = document.createElement('button');
         viewBtn.className = 'btn subtle small';
-        viewBtn.textContent = 'Open';
+        viewBtn.textContent = 'Full Screen';
         viewBtn.onclick = () => openFileModal(block.name, block.code);
         
         const copyBtn = document.createElement('button');
@@ -1456,10 +1548,9 @@ function refreshCodeCanvas() {
         copyBtn.onclick = async () => {
             try { 
                 await navigator.clipboard.writeText(block.code);
-                alert('Copied ' + block.name); 
-            } catch(e) { 
-                alert('Copy failed'); 
-            }
+                copyBtn.textContent = "Copied";
+                setTimeout(() => copyBtn.textContent = "Copy", 2000);
+            } catch(e) {}
         };
         
         actions.appendChild(viewBtn);
@@ -1471,15 +1562,55 @@ function refreshCodeCanvas() {
         const snippet = document.createElement('div');
         snippet.className = 'code-snippet';
         
+        // --- HIGHLIGHTING LOGIC START ---
         const pre = document.createElement('pre');
-        pre.textContent = block.code.split('\n').slice(0, 15).join('\n'); 
+        const codeEl = document.createElement('code');
         
+        // Apply Language Class
+        if (block.lang && block.lang !== 'txt') {
+             codeEl.className = `language-${block.lang}`;
+        }
+        
+        // Slice content for preview to avoid massive rendering in sidebar
+        const previewContent = block.code.split('\n').slice(0, 50).join('\n');
+        codeEl.textContent = previewContent;
+        
+        pre.appendChild(codeEl);
         snippet.appendChild(pre);
+
+        // TRIGGER HIGHLIGHT.JS
+        if (window.hljs) {
+            hljs.highlightElement(codeEl);
+        }
+        // --- HIGHLIGHTING LOGIC END ---
+
         fileWrap.appendChild(header);
         fileWrap.appendChild(snippet);
         codeCanvasList.appendChild(fileWrap);
     });
 }
+
+function parseAndPushBlock(match, blocksArray) {
+    const infoLine = match[1] ? match[1].trim() : "Snippet";
+    const code = match[2];
+    
+    // Prevent duplicates if streaming sends partials (simple check)
+    // In a real stream, we rebuild the list every frame, so duplicates aren't an issue here.
+    
+    let filename = infoLine;
+    if (infoLine.includes(' ')) {
+       const parts = infoLine.split(' ');
+       const filePart = parts.find(p => p.includes('.'));
+       filename = filePart || infoLine; 
+    }
+    
+    blocksArray.push({
+        name: filename,
+        code: code.trim(),
+        lang: infoLine.split(' ')[0] || 'txt'
+    });
+}
+
 
 function escapeHtml(unsafe) {
     return unsafe.replace(/[&<>"']/g, function(m) {

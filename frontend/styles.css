@@ -772,8 +772,8 @@ body {
 
 /* RIGHT SIDEBAR (Code Canvas) */
 .right-sidebar {
-  width: 420px;
-  max-width: 45vw;
+  width: 840px; /* Doubled from 420px */
+  max-width: 85vw; /* Increased from 45vw to allow full doubled width */
   background: var(--bg-panel);
   border-left: 1px solid var(--border);
   padding: 14px;
@@ -934,6 +934,7 @@ body {
 .zero-gravity-mode .title,
 .zero-gravity-mode .brand-name,
 .zero-gravity-mode svg,
+.zero-gravity-mode .model-option,
 .zero-gravity-mode img {
     animation: float-gravity 6s ease-in-out infinite;
     transition: transform 1s ease;
@@ -954,4 +955,30 @@ body {
     animation: none !important;
     background: #FF9800; /* Orange for visibility */
     box-shadow: 0 0 20px rgba(255, 152, 0, 0.6) !important;
-} 
+}
+
+/* --- New Style for Chat Placeholders --- */
+.code-placeholder-in-chat {
+    background: rgba(77, 107, 254, 0.08);
+    border: 1px dashed rgba(77, 107, 254, 0.3);
+    border-radius: 8px;
+    padding: 10px 16px;
+    margin: 10px 0;
+    color: var(--primary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: all 0.2s;
+}
+
+.code-placeholder-in-chat:hover {
+    background: rgba(77, 107, 254, 0.15);
+    border-style: solid;
+}
+
+.code-placeholder-in-chat svg {
+    opacity: 0.8;
+}
