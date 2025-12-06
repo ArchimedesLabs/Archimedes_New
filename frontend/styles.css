@@ -1,7 +1,8 @@
 :root {
   /* DARK THEME (Default) */
-  --bg-depth: #030305;
-  --bg-panel: #0a0a0c;
+  --bg-depth: #161618; /* Main Background */
+  /* Sidebar Background - Updated to be lighter */
+  --bg-panel: #121214; 
   --primary: #4D6BFE;
   --primary-dark: #282c85;
   --accent: #6e85ff;
@@ -59,11 +60,13 @@ body {
   transition: background-color 0.3s, color 0.3s;
 }
 
-.ambient-glow { position: fixed; border-radius: 50%; filter: blur(120px); opacity: 0.15; z-index: -1; }
-.orb-1 { top: -10%; left: -10%; width: 50vw; height: 50vw; background: var(--primary); }
-.orb-2 { bottom: -10%; right: -10%; width: 40vw; height: 40vw; background: purple; }
-
-.app-root { width: 100%; height: 100%; display: flex; background: rgba(5, 5, 10, 0.6); transition: transform 0.8s ease-in-out; }
+.app-root { 
+    width: 100%; 
+    height: 100%; 
+    display: flex; 
+    background: transparent; 
+    transition: transform 0.8s ease-in-out; 
+}
 .light-theme .app-root { background: rgba(255,255,255,0.8); }
 
 /* --- UPSIDE DOWN MODE: Invert contents while preserving element flow --- */
@@ -79,19 +82,11 @@ body {
 }
 
 .inverted-mode .composer-container {
-    /* Composer is outside the main flex container, but absolute positioned */
-    transform: rotate(180deg);
-    transition: transform 0.8s ease-in-out; 
-}
-
-.inverted-mode .ambient-glow {
-    /* Ambient glows need to be inverted to align with the flipped world */
     transform: rotate(180deg);
     transition: transform 0.8s ease-in-out; 
 }
 
 .inverted-mode .logo-glow-container {
-    /* Corrects the glow container orientation inside the main message area */
     transform: rotate(180deg);
     transition: transform 0.8s ease-in-out;
 }
@@ -102,23 +97,14 @@ body {
     transition: transform 0.8s ease-in-out;
 }
 
-/* Ensure the background orbs flip too for consistency, or keep them for contrast */
-.mirror-mode .ambient-glow {
-    transform: scaleX(-1);
-    transition: transform 0.8s ease-in-out;
-}
-
-/* Adjust the Fix Button for Mirror Mode */
 .mirror-mode .fix-btn {
-    /* Flip the button back so text is readable */
     transform: translateX(-50%) scaleX(-1) !important; 
-    background: #FF0055; /* Different color for mirror mode */
+    background: #FF0055; 
     box-shadow: 0 0 15px rgba(255, 0, 85, 0.5) !important;
 }
 
 .text-normal {
     display: inline-block;
-    /* Counter-rotate 180deg to make the text appear straight */
     transform: rotate(180deg);
     transition: all 0.5s ease;
 }
@@ -491,7 +477,21 @@ body {
 .messages.empty { height: 100%; align-items: center; justify-content: center; text-align: center; }
 .empty-logo { width: 240px; height: 240px; margin-bottom: 32px; opacity: 0.8; }
 .logo-glow-container { position: relative; display: inline-block; }
-.logo-glow-container::after { content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 360px; height: 360px; background: var(--primary); filter: blur(100px); opacity: 0.4; z-index: -1; }
+
+/* Greatly reduced glow effect */
+.logo-glow-container::after { 
+    content: ''; 
+    position: absolute; 
+    top: 50%; 
+    left: 50%; 
+    transform: translate(-50%, -50%); 
+    width: 200px; /* Reduced size */
+    height: 200px; /* Reduced size */
+    background: var(--primary); 
+    filter: blur(60px); /* Reduced blur */
+    opacity: 0.1; /* Reduced opacity */
+    z-index: -1; 
+}
 .empty-state h2 { font-weight: 500; color: var(--text-main); font-size: 24px; margin: 0; }
 
 .message { padding: 24px 0; border-bottom: 1px solid rgba(255,255,255,0.03); font-size: 16px; line-height: 1.7; animation: fadeIn 0.3s ease; }
