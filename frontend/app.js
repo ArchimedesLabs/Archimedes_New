@@ -97,6 +97,7 @@ let currentMode = 'efficient';
 let isPlusUser = false;
 let attachedFiles = [];
 let isSidebarReloading = false;
+let gravityIntervals = []; // Store intervals to stop floating later
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
@@ -775,7 +776,7 @@ async function onSubmit(e){
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ 
           prompt: enhancedPrompt, 
-          history: historyPayload,
+          history: historyPayload, 
           mode: currentMode 
       }),
       signal: abortController.signal
@@ -1072,7 +1073,7 @@ async function loadDesignGreeting() {
                 // Set text first
                 designGreeting.textContent = data.greeting;
                 
-                // --- UPSIDE DOWN MODE LOGIC ---
+                // --- EASTER EGG LOGIC ---
                 const subText = document.querySelector("#designGreeting + p");
                 
                 if (data.greeting === "What If - Upside Down") {
@@ -1087,13 +1088,86 @@ async function loadDesignGreeting() {
                     document.body.classList.add("mirror-mode");
                     if (fixBtn) {
                         fixBtn.style.display = "flex";
-                        fixBtn.textContent = "Shatter Mirror"; // Custom text
+                        fixBtn.textContent = "Shatter Mirror"; 
                     }
                     if (subText) {
                         subText.textContent = "Objects in mirror are closer than they appear";
-                        // We do NOT add 'text-normal' here, so the subtext is backwards too!
                     }
                 }
+                /* --- START ZERO GRAVITY ADDITION --- */
+                else if (data.greeting === "ZERO GRAVITY") {
+                    
+                    if (fixBtn) {
+                        fixBtn.style.display = "flex";
+                        fixBtn.textContent = "Restore Gravity";
+                        fixBtn.style.zIndex = "99999"; 
+                    }
+                    if (subText) {
+                        subText.textContent = "Hold on to something!";
+                    }
+                    
+                    // Clear any existing intervals just in case
+                    gravityIntervals.forEach(clearInterval);
+                    gravityIntervals = [];
+
+                    const targets = document.querySelectorAll('.btn, .brand-logo, .history-item, .message, input, h1, h2, svg, img, .model-option');
+                    
+                    targets.forEach(el => {
+                        if (el === fixBtn || el.contains(fixBtn)) return; 
+                        
+                        const rect = el.getBoundingClientRect();
+                        
+                        // Save original style
+                        if (!el.dataset.origStyle) {
+                             el.dataset.origStyle = el.getAttribute('style') || '';
+                        }
+                        
+                        // --- SAVE HOME COORDINATES FOR SLOW RESTORE ---
+                        el.dataset.homeX = rect.left;
+                        el.dataset.homeY = rect.top;
+                        // ----------------------------------------------
+                        
+                        el.style.width = rect.width + 'px';
+                        el.style.height = rect.height + 'px';
+                        el.style.position = 'fixed';
+                        el.style.left = rect.left + 'px';
+                        el.style.top = rect.top + 'px';
+                        el.style.margin = '0'; 
+                        el.style.zIndex = '50';
+                        
+                        // Randomized duration for each element
+                        const duration = (3 + Math.random() * 3); // 3 to 6s
+                        el.style.transition = `all ${duration}s ease-in-out`; 
+                        
+                        const move = () => {
+                            const destX = Math.random() * (window.innerWidth - rect.width);
+                            const destY = Math.random() * (window.innerHeight - rect.height);
+                            const rotate = (Math.random() * 360) - 180;
+                            
+                            el.style.left = destX + 'px';
+                            el.style.top = destY + 'px';
+                            el.style.transform = `rotate(${rotate}deg)`;
+                            el.style.opacity = '0.9'; 
+                        };
+                        
+                        // Move immediately
+                        setTimeout(move, 50);
+                        
+                        // Keep moving loop
+                        const id = setInterval(move, duration * 1000);
+                        gravityIntervals.push(id);
+                    });
+
+                    // 1 Minute Limit: Auto-reset
+                    const autoStop = setTimeout(() => {
+                        resetEasterEggs();
+                        if(designGreeting) designGreeting.textContent = "Build Your Own Intelligence.";
+                        if(subText) subText.textContent = "Describe the AI specialist you wish to create.";
+                    }, 60000); // 60 seconds
+                    
+                    gravityIntervals.push(autoStop);
+                }
+                /* --- END ZERO GRAVITY ADDITION --- */
                 else {
                     resetEasterEggs();
                 }
@@ -1106,11 +1180,43 @@ async function loadDesignGreeting() {
 
 function resetEasterEggs() {
     document.body.classList.remove("inverted-mode");
-    document.body.classList.remove("mirror-mode"); // Clear mirror mode
+    document.body.classList.remove("mirror-mode"); 
+    document.body.classList.remove("zero-gravity-mode");
+    
+    /* --- START ZERO GRAVITY RESET --- */
+    // 1. Clear all animation loops
+    gravityIntervals.forEach(id => clearInterval(id));
+    gravityIntervals = [];
+
+    // 2. Animate elements back to original positions slowly
+    const targets = document.querySelectorAll('*');
+    targets.forEach(el => {
+        if (el.dataset.origStyle !== undefined && el.dataset.homeX) {
+            // Overwrite the random drift transition with a focused restore transition
+            el.style.transition = 'all 1.5s cubic-bezier(0.25, 1, 0.5, 1)';
+            el.style.left = el.dataset.homeX + 'px';
+            el.style.top = el.dataset.homeY + 'px';
+            el.style.transform = 'rotate(0deg)';
+            el.style.opacity = '1';
+        }
+    });
+
+    // 3. Wait for the transition to finish, then snap back to layout
+    setTimeout(() => {
+        targets.forEach(el => {
+            if (el.dataset.origStyle !== undefined) {
+                el.setAttribute('style', el.dataset.origStyle);
+                delete el.dataset.origStyle;
+                delete el.dataset.homeX;
+                delete el.dataset.homeY;
+            }
+        });
+    }, 1500); // Matches the 1.5s transition above
+    /* --- END ZERO GRAVITY RESET --- */
     
     if (fixBtn) {
         fixBtn.style.display = "none";
-        fixBtn.textContent = "Fix Everything"; // Reset text
+        fixBtn.textContent = "Fix Everything"; 
     }
     
     const subText = document.querySelector("#designGreeting + p");
@@ -1123,8 +1229,11 @@ function resetEasterEggs() {
 if (fixBtn) {
     fixBtn.addEventListener("click", () => {
         resetEasterEggs();
-        // Reload a standard greeting so we don't get stuck
-        if(designGreeting) designGreeting.textContent = "Build Your Own Intelligence.";
+        
+        // --- UPDATE TEXT ON CLICK ---
+        if(designGreeting) designGreeting.textContent = "Gravity checked out, I'm back.";
+        const subText = document.querySelector("#designGreeting + p");
+        if(subText) subText.textContent = ""; 
     });
 }
 

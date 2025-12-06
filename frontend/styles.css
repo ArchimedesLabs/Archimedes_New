@@ -924,27 +924,34 @@ body {
   .right-sidebar { display: none; }
   .right-sidebar-toggle-btn { display: none !important; }
 }
-
 /* --- ZERO GRAVITY MODE --- */
-@keyframes float-random {
-    0% { transform: translate(0, 0) rotate(0deg); }
-    25% { transform: translate(var(--tx, 10px), var(--ty, -10px)) rotate(var(--rot, 2deg)); }
-    50% { transform: translate(var(--tx-2, -5px), var(--ty-2, 15px)) rotate(var(--rot-2, -1deg)); }
-    75% { transform: translate(var(--tx-3, -15px), var(--ty-3, -5px)) rotate(var(--rot-3, 1deg)); }
-    100% { transform: translate(0, 0) rotate(0deg); }
-}
-
-.gravity-off-element {
-    animation-name: float-random;
-    animation-iteration-count: infinite;
-    animation-timing-function: ease-in-out;
+.zero-gravity-mode .btn,
+.zero-gravity-mode .brand-logo,
+.zero-gravity-mode .history-item,
+.zero-gravity-mode .message,
+.zero-gravity-mode .prompt-input,
+.zero-gravity-mode .model-selector-btn,
+.zero-gravity-mode .title,
+.zero-gravity-mode .brand-name,
+.zero-gravity-mode svg,
+.zero-gravity-mode img {
+    animation: float-gravity 6s ease-in-out infinite;
     transition: transform 1s ease;
-    /* Ensure elements can move */
-    display: inline-block; 
+    display: inline-block; /* Ensures text elements float properly */
 }
 
-/* Ensure container elements don't clip the floating children too aggressively */
-.zero-gravity-mode .main, 
-.zero-gravity-mode .sidebar {
-    overflow: visible !important;
+/* A gentle floating animation */
+@keyframes float-gravity {
+    0% { transform: translate(0px, 0px) rotate(0deg); }
+    25% { transform: translate(5px, -15px) rotate(2deg); }
+    50% { transform: translate(-5px, 10px) rotate(-2deg); }
+    75% { transform: translate(-10px, -5px) rotate(1deg); }
+    100% { transform: translate(0px, 0px) rotate(0deg); }
+}
+
+/* Ensure the fix button is visible in this chaos */
+.zero-gravity-mode .fix-btn {
+    animation: none !important;
+    background: #FF9800; /* Orange for visibility */
+    box-shadow: 0 0 20px rgba(255, 152, 0, 0.6) !important;
 }
