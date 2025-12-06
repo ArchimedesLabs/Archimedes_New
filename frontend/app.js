@@ -1096,7 +1096,9 @@ async function loadDesignGreeting() {
                 }
                 /* --- START ZERO GRAVITY ADDITION --- */
                 else if (data.greeting === "ZERO GRAVITY") {
-                    
+                    // *** FIX: Add the class so the fixBtn check works ***
+                    document.body.classList.add("zero-gravity-mode");
+
                     if (fixBtn) {
                         fixBtn.style.display = "flex";
                         fixBtn.textContent = "Restore Gravity";
@@ -1228,12 +1230,26 @@ function resetEasterEggs() {
 
 if (fixBtn) {
     fixBtn.addEventListener("click", () => {
+        // --- DETERMINE MESSAGE BASED ON ACTIVE MODE ---
+        let msg = "Build Your Own Intelligence."; // Default fallback
+
+        if (document.body.classList.contains("inverted-mode")) {
+            msg = "World orientation restored.";
+        } else if (document.body.classList.contains("mirror-mode")) {
+            msg = "Mirror shattered. Reality stabilized.";
+        } else if (document.body.classList.contains("zero-gravity-mode")) {
+            msg = "Gravity checked out, I'm back.";
+        }
+
         resetEasterEggs();
         
-        // --- UPDATE TEXT ON CLICK ---
-        if(designGreeting) designGreeting.textContent = "Gravity checked out, I'm back.";
-        const subText = document.querySelector("#designGreeting + p");
-        if(subText) subText.textContent = ""; 
+        // --- UPDATE TEXT ON CLICK WITH TIMEOUT ---
+        // Wait 1.6s for the animation (1.5s) to finish and styles to clear
+        setTimeout(() => {
+            if(designGreeting) designGreeting.textContent = msg;
+        }, 1600);
+        
+        // Note: resetEasterEggs() already handles the subText restoration.
     });
 }
 
