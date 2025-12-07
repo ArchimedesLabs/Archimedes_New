@@ -982,3 +982,95 @@ body {
 .code-placeholder-in-chat svg {
     opacity: 0.8;
 }
+/* --- THINKING PROCESS (GEMINI STYLE) --- */
+.thinking-container {
+    margin-bottom: 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.02);
+    max-width: 100%;
+}
+
+.thinking-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    cursor: pointer;
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-muted);
+    transition: background 0.2s, color 0.2s;
+    user-select: none;
+}
+
+.thinking-header:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-main);
+}
+
+.thinking-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+    animation: pulse-think 2s infinite;
+}
+
+.thinking-label {
+    flex: 1;
+}
+
+.thinking-chevron {
+    transition: transform 0.3s ease;
+    opacity: 0.6;
+}
+
+.thinking-container.expanded .thinking-chevron {
+    transform: rotate(180deg);
+}
+
+.thinking-body {
+    display: none; /* Hidden by default */
+    padding: 12px 14px;
+    background: rgba(0, 0, 0, 0.2);
+    font-family: var(--font-code);
+    font-size: 12px;
+    color: #8e8ea0;
+    line-height: 1.6;
+    border-top: 1px solid var(--border);
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.thinking-container.expanded .thinking-body {
+    display: block;
+    animation: slideDown 0.2s ease-out;
+}
+
+.thinking-step {
+    margin-bottom: 6px;
+    display: flex;
+    gap: 8px;
+}
+.thinking-step:last-child { margin-bottom: 0; }
+.thinking-step.active { color: var(--primary); }
+
+@keyframes pulse-think {
+    0% { opacity: 0.5; transform: scale(0.95); }
+    50% { opacity: 1; transform: scale(1.05); }
+    100% { opacity: 0.5; transform: scale(0.95); }
+}
+
+@keyframes slideDown {
+    from { opacity: 0; transform: translateY(-5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Light theme overrides for thinking */
+.light-theme .thinking-container { background: #f9fafb; border-color: #e5e7eb; }
+.light-theme .thinking-header { background: #f3f4f6; color: #6b7280; }
+.light-theme .thinking-header:hover { background: #e5e7eb; color: #374151; }
+.light-theme .thinking-body { background: #ffffff; border-color: #e5e7eb; color: #6b7280; }

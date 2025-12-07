@@ -1368,6 +1368,7 @@ if (designPromptForm) {
     designPromptForm.addEventListener("submit", onDesignSubmit);
 }
 
+/* app.js - REPLACED onDesignSubmit function for thinking UI */
 async function onDesignSubmit(e) {
     e.preventDefault();
     if (isGenerating) return;
@@ -1380,34 +1381,51 @@ async function onDesignSubmit(e) {
         designMessagesEl.classList.remove("empty");
         designMessagesEl.innerHTML = "";
         
-        // Generate new ID for this new design project
         currentChatId = generateUUID();
-        chatHistory = []; // Clear history for new design
-        currentChatTitle = text.substring(0, 30) + (text.length > 30 ? "..." : ""); // Set Initial Title
+        chatHistory = []; 
+        currentChatTitle = text.substring(0, 30) + (text.length > 30 ? "..." : ""); 
         currentChatType = 'design';
     }
 
     designPromptInput.value = "";
     
-    // 1. Add User Message to DOM & History
+    // 1. User Message
     const userDiv = document.createElement("div");
     userDiv.className = "message user";
     userDiv.textContent = text;
     designMessagesEl.appendChild(userDiv);
-    
-    chatHistory.push({ role: "user", content: text }); // SAVE TO HISTORY
-    
+    chatHistory.push({ role: "user", content: text });
     designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
 
-    // 2. Prepare Bot Message
+    // 2. Bot Message Container
     const botDiv = document.createElement("div");
     botDiv.className = "message bot";
-    const statusSpan = document.createElement("span");
-    statusSpan.className = "thinking-status";
-    statusSpan.style.color = "#4D6BFE";
-    statusSpan.textContent = "Designing architecture...";
-    botDiv.appendChild(statusSpan);
+    
+    // --- THINKING UI STRUCTURE ---
+    const thinkingHTML = `
+        <div class="thinking-container" onclick="this.classList.toggle('expanded')">
+            <div class="thinking-header">
+                <div class="thinking-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+                </div>
+                <div class="thinking-label">Initializing design process...</div>
+                <div class="thinking-chevron">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </div>
+            </div>
+            <div class="thinking-body"></div>
+        </div>
+        <div class="message-content"></div>
+    `;
+    botDiv.innerHTML = thinkingHTML;
     designMessagesEl.appendChild(botDiv);
+
+    // References to the inner elements we just created
+    const thinkingContainer = botDiv.querySelector('.thinking-container');
+    const thinkingLabel = botDiv.querySelector('.thinking-label');
+    const thinkingBody = botDiv.querySelector('.thinking-body');
+    const messageContent = botDiv.querySelector('.message-content');
+    const thinkingIcon = botDiv.querySelector('.thinking-icon');
 
     isGenerating = true;
     if (designSendBtn) designSendBtn.innerHTML = ICON_STOP;
@@ -1448,22 +1466,37 @@ async function onDesignSubmit(e) {
                     const data = JSON.parse(line);
                     
                     if (data.status) {
-                         botDiv.firstChild.textContent = "… " + data.status;
+                        // --- UPDATE THINKING UI ---
+                        // Update the header label to show current step briefly
+                        thinkingLabel.textContent = data.status.replace("...", "");
+                        
+                        // Append log line to the hidden body
+                        const step = document.createElement("div");
+                        step.className = "thinking-step";
+                        step.innerHTML = `<span>›</span> <span>${data.status}</span>`;
+                        thinkingBody.appendChild(step);
+                        
+                        // Auto-scroll the hidden log if it's open
+                        if (thinkingContainer.classList.contains('expanded')) {
+                            thinkingBody.scrollTop = thinkingBody.scrollHeight;
+                        }
                     } 
                     else if (data.chunk) {
+                        // --- SHOW FINAL CONTENT ---
                         if (isFirstChunk) {
-                            botDiv.innerHTML = ""; 
-                            isFirstChunk = false;
+                             thinkingLabel.textContent = "Design Complete";
+                             thinkingIcon.style.animation = 'none';
+                             thinkingIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4D6BFE" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+                             isFirstChunk = false;
                         }
-                        finalFullText += data.chunk;
-                        const frag = renderMessageContent(finalFullText);
-                        botDiv.innerHTML = ""; 
-                        botDiv.appendChild(frag);
-                        designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
                         
-                        // --- ADDED: Update canvas during streaming ---
+                        finalFullText += data.chunk;
+                        
+                        messageContent.innerHTML = ""; 
+                        messageContent.appendChild(renderMessageContent(finalFullText));
+                        
+                        designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
                         refreshCodeCanvas(finalFullText);
-                        // ------------------------------------------
                     }
                 } catch (err) { console.error(err); }
             }
@@ -1477,16 +1510,21 @@ async function onDesignSubmit(e) {
 
     } catch (err) {
         if (err.name !== 'AbortError') {
-            botDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${err.message}</span>`;
+            messageContent.innerHTML += `<br><span style="color:#ff4d4d">Error: ${err.message}</span>`;
+            thinkingIcon.style.animation = 'none';
+            thinkingLabel.textContent = "Design Failed (Click for Details)";
+            thinkingContainer.classList.add('expanded'); // Auto-expand on error
         }
     } finally {
         isGenerating = false;
         if (designSendBtn) designSendBtn.innerHTML = ICON_SEND;
         abortController = null;
+        refreshCodeCanvas();
     }
 }
 
-// ---------- NEW: Code Canvas Logic (Extracts generated code) ----------
+
+// ---------- NEW: Code Canvas Logic (The rest of app.js) ----------
 
 /* app.js - REPLACED refreshCodeCanvas function */
 function refreshCodeCanvas(streamingContent = null) {
