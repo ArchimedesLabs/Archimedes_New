@@ -1,4 +1,4 @@
-# [cite: 54-68]
+#
 import os
 import traceback
 import json
@@ -42,9 +42,10 @@ try:
         endpoint = HuggingFaceEndpoint(**endpoint_kwargs)
         return ChatHuggingFace(llm=endpoint)
 
-    # === DRAFTER: Qwen 2.5 Coder (32B) ===
+    # === DRAFTER: Qwen 2.5 Coder (7B) ===
+    # CHANGED: Switched to 7B model to prevent Render Timeouts (32B is too slow for serverless)
     drafter_endpoint_kwargs = {
-        "repo_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+        "repo_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
         "task": "text-generation",
         "temperature": 0.7,
         "max_new_tokens": 4096,
@@ -64,9 +65,10 @@ try:
     }
     critic_llm = hf_chat(critic_endpoint_kwargs)
 
-    # === REFINER: Qwen2.5-Coder-32B-Instruct ===
+    # === REFINER: Qwen2.5-Coder-7B-Instruct ===
+    # CHANGED: Switched to 7B model to prevent Render Timeouts
     refiner_endpoint_kwargs = {
-        "repo_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+        "repo_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
         "task": "text-generation",
         "temperature": 0.6,
         "max_new_tokens": 2048,
@@ -77,7 +79,7 @@ try:
     refiner_llm = hf_chat(refiner_endpoint_kwargs)
 
     print("All models initialized successfully!")
-    print("Drafter: Qwen2.5-Coder | Critic/Chat/Architect: Llama 3.1 8B | Refiner: Qwen2.5-Coder")
+    print("Drafter: Qwen2.5-Coder-7B | Critic: Llama 3.1 8B | Refiner: Qwen2.5-Coder-7B")
 
     # --- 3. Prompt Templates ------------------------------------------------
     
