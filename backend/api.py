@@ -499,28 +499,33 @@ def ask():
 
     def generate():
         try:
-            # === DESIGN MODE BRANCH (FIXED & WORKING) ===
-            # Replaces the silent processing with step-by-step reporting to prevent timeouts
+            # === DESIGN MODE BRANCH (FIXED: ADDED STREAMING TO PREVENT TIMEOUTS) ===
             if mode == 'design':
                 if not arch.architect_chain:
                     yield json.dumps({"error": "Design module not initialized."}) + "\n"
                     return
                 
                 try:
-                    # 1. ARCHITECT Blueprint
+                    # 1. ARCHITECT Blueprint - Streamed to keep connection alive
                     yield json.dumps({"status": "Architect: Designing your custom AI..."}) + "\n"
-                    blueprint = arch.architect_chain.invoke({"request": prompt})
-                    # [CHANGED] Stopped yielding the Blueprint text to frontend
+                    blueprint = ""
+                    for chunk in arch.architect_chain.stream({"request": prompt}):
+                        blueprint += chunk
+                        yield "\n" # Heartbeat to prevent browser timeout
                     
-                    # 2. DRAFTER Full draft
+                    # 2. DRAFTER Full draft - Streamed to keep connection alive
                     yield json.dumps({"status": "Drafter: Writing Flask + HTML frontend..."}) + "\n"
-                    draft = arch.drafter_chain.invoke({"request": blueprint})
-                    # [CHANGED] Stopped yielding the Draft text to frontend
+                    draft = ""
+                    for chunk in arch.drafter_chain.stream({"request": blueprint}):
+                        draft += chunk
+                        yield "\n" # Heartbeat to prevent browser timeout
                     
-                    # 3. CRITIC Feedback
+                    # 3. CRITIC Feedback - Streamed to keep connection alive
                     yield json.dumps({"status": "Critic: Code review in progress..."}) + "\n"
-                    critique = arch.critic_chain.invoke({"request": blueprint, "draft": draft})
-                    # [CHANGED] Stopped yielding the Critique text to frontend
+                    critique = ""
+                    for chunk in arch.critic_chain.stream({"request": blueprint, "draft": draft}):
+                        critique += chunk
+                        yield "\n" # Heartbeat to prevent browser timeout
                     
                     # 4. REFINER Stream final polished code + instructions
                     yield json.dumps({"status": "Refiner: Generating final app..."}) + "\n"
