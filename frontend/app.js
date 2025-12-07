@@ -808,8 +808,32 @@ async function onSubmit(e){
   
   showEmptyState(false); 
 
+  // --- STANDARD MODE: ADD THINKING UI ---
   const botMsgDiv = appendMessage("", "bot");
-  botMsgDiv.innerHTML = `<span class="thinking-status" style="color:#4D6BFE">Archimedes is working.</span>`;
+  
+  const thinkingHTML = `
+      <div class="thinking-container" onclick="this.classList.toggle('expanded')">
+          <div class="thinking-header">
+              <div class="thinking-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+              </div>
+              <div class="thinking-label">Initializing design process...</div>
+              <div class="thinking-chevron">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </div>
+          </div>
+          <div class="thinking-body"></div>
+      </div>
+      <div class="message-content"></div>
+  `;
+  botMsgDiv.innerHTML = thinkingHTML;
+
+  const thinkingContainer = botMsgDiv.querySelector('.thinking-container');
+  const thinkingLabel = botMsgDiv.querySelector('.thinking-label');
+  const thinkingBody = botMsgDiv.querySelector('.thinking-body');
+  const messageContent = botMsgDiv.querySelector('.message-content');
+  const thinkingIcon = botMsgDiv.querySelector('.thinking-icon');
+  // ------------------------------------
 
   try {
     const historyPayload = chatHistory.slice(0, -1).slice(-8);
@@ -832,6 +856,7 @@ async function onSubmit(e){
     let buffer = "";
     let finalFullText = "";
     let isFirstChunk = true;
+    let isCodeMode = currentMode === 'efficient'; // Assume efficient uses code logic
 
     while (true) {
       const { done, value } = await reader.read();
@@ -847,17 +872,55 @@ async function onSubmit(e){
           const data = JSON.parse(line);
 
           if (data.status) {
-             botMsgDiv.firstChild.textContent = "… " + data.status;
-          } 
+             if (!isCodeMode) {
+                 // For simple chat mode, just update the label in the thinking container
+                 thinkingLabel.textContent = "… " + data.status;
+             } else {
+                 // For code mode, update the status AND log it to thinking body
+                 thinkingLabel.textContent = data.status.replace("...", "");
+                 const step = document.createElement("div");
+                 step.className = "thinking-step";
+                 step.innerHTML = `<span>›</span> <span>${data.status}</span>`;
+                 thinkingBody.appendChild(step);
+                 if (thinkingContainer.classList.contains('expanded')) {
+                     thinkingBody.scrollTop = thinkingBody.scrollHeight;
+                 }
+             }
+          }
+          else if (data.thinking) {
+              // Append raw stream to thinking body (Draft/Critic output)
+              // Only relevant in the multi-step code mode
+              if (isCodeMode) {
+                  thinkingBody.appendChild(document.createTextNode(data.thinking));
+                  if (thinkingContainer.classList.contains('expanded')) {
+                      thinkingBody.scrollTop = thinkingBody.scrollHeight;
+                  }
+              }
+          }
           else if (data.chunk) {
             if (isFirstChunk) {
-              botMsgDiv.innerHTML = ""; 
+              // Hide the thinking container if the final output is simple chat (speed mode)
+              if (!isCodeMode) {
+                  botMsgDiv.innerHTML = "";
+              } else {
+                  thinkingLabel.textContent = "Design Complete";
+                  thinkingIcon.style.animation = 'none';
+                  thinkingIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4D6BFE" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+              }
               isFirstChunk = false;
             }
             finalFullText += data.chunk;
             const frag = renderMessageContent(finalFullText);
-            botMsgDiv.innerHTML = ""; 
-            botMsgDiv.appendChild(frag);
+            
+            // Only update the message-content div if in code mode, otherwise overwrite botMsgDiv
+            if (isCodeMode) {
+                messageContent.innerHTML = "";
+                messageContent.appendChild(frag);
+            } else {
+                botMsgDiv.innerHTML = "";
+                botMsgDiv.appendChild(frag);
+            }
+
             messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
             
             // --- ADDED: Update canvas during streaming ---
@@ -868,11 +931,23 @@ async function onSubmit(e){
               saveCurrentChat(data.title); 
           }
           else if (data.error) {
-             botMsgDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`;
+             // Handle error inside the correct message container
+             if (isCodeMode) {
+                 messageContent.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`;
+             } else {
+                 botMsgDiv.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`;
+             }
+             
           }
         } catch (err) { console.error("Stream parse error", err); }
       }
     }
+    
+    // Hide the thinking container entirely if we were in simple chat mode (speed)
+    if (!isCodeMode) {
+         thinkingContainer.style.display = 'none';
+    }
+
 
     chatHistory.push({ role: "bot", content: finalFullText });
     saveCurrentChat(null); 
@@ -882,11 +957,23 @@ async function onSubmit(e){
 
   } catch(err){
     if (err.name === 'AbortError') {
-        botMsgDiv.innerHTML += "<br><span style='color:#8e8ea0; font-size:12px'>Generation stopped.</span>";
+        // Only show stop message once in the final output area
+        if (isCodeMode) {
+             messageContent.innerHTML += "<br><span style='color:#8e8ea0; font-size:12px'>Generation stopped.</span>";
+        } else {
+             botMsgDiv.innerHTML += "<br><span style='color:#8e8ea0; font-size:12px'>Generation stopped.</span>";
+        }
+        
     } else {
         console.error("Submit error", err);
-        botMsgDiv.innerHTML += "<br><span style='color:#ff4d4d'>Server error.</span>";
+        // Fallback error message
+        const targetEl = isCodeMode ? messageContent : botMsgDiv;
+        targetEl.innerHTML += "<br><span style='color:#ff4d4d'>Server error or connection lost.</span>";
     }
+    
+    // Auto-expand the thinking box on failure for debugging
+    if (isCodeMode && thinkingContainer) thinkingContainer.classList.add('expanded');
+    
   } finally {
     updateButtonState('idle');
   }
@@ -1088,8 +1175,11 @@ function appendMessage(text, role = "bot"){
   if(!text) { targetEl.appendChild(div); return div; }
   
   if (role === 'bot') {
-      div.innerHTML = ""; 
-      div.appendChild(renderMessageContent(text));
+      // For a new bot message, start with a minimal container structure
+      const msgContent = document.createElement('div');
+      msgContent.className = 'message-content';
+      msgContent.appendChild(renderMessageContent(text));
+      div.appendChild(msgContent);
   } else {
       div.innerHTML = text;
   }
@@ -1394,8 +1484,8 @@ async function onDesignSubmit(e) {
     userDiv.className = "message user";
     userDiv.textContent = text;
     designMessagesEl.appendChild(userDiv);
-    chatHistory.push({ role: "user", content: text });
     designMessagesEl.scrollTo({ top: designMessagesEl.scrollHeight, behavior: 'smooth' });
+    chatHistory.push({ role: "user", content: text });
 
     // 2. Bot Message Container
     const botDiv = document.createElement("div");
@@ -1475,6 +1565,15 @@ async function onDesignSubmit(e) {
                         step.className = "thinking-step";
                         step.innerHTML = `<span>›</span> <span>${data.status}</span>`;
                         thinkingBody.appendChild(step);
+                        
+                        // Auto-scroll the hidden log if it's open
+                        if (thinkingContainer.classList.contains('expanded')) {
+                            thinkingBody.scrollTop = thinkingBody.scrollHeight;
+                        }
+                    } 
+                    else if (data.thinking) {
+                        // Append raw stream to thinking body (Draft/Critic output)
+                        thinkingBody.appendChild(document.createTextNode(data.thinking));
                         
                         // Auto-scroll the hidden log if it's open
                         if (thinkingContainer.classList.contains('expanded')) {

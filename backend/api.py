@@ -499,33 +499,33 @@ def ask():
 
     def generate():
         try:
-            # === DESIGN MODE BRANCH (FIXED: ADDED STREAMING TO PREVENT TIMEOUTS) ===
+            # === DESIGN MODE BRANCH (Fully Streamed) ===
             if mode == 'design':
                 if not arch.architect_chain:
                     yield json.dumps({"error": "Design module not initialized."}) + "\n"
                     return
                 
                 try:
-                    # 1. ARCHITECT Blueprint - Streamed to keep connection alive
+                    # 1. ARCHITECT Blueprint - Streamed
                     yield json.dumps({"status": "Architect: Designing your custom AI..."}) + "\n"
                     blueprint = ""
                     for chunk in arch.architect_chain.stream({"request": prompt}):
                         blueprint += chunk
-                        yield "\n" # Heartbeat to prevent browser timeout
+                        yield json.dumps({"thinking": chunk}) + "\n" # Send blueprint chunks to thinking UI
                     
-                    # 2. DRAFTER Full draft - Streamed to keep connection alive
+                    # 2. DRAFTER Full draft - Streamed
                     yield json.dumps({"status": "Drafter: Writing Flask + HTML frontend..."}) + "\n"
                     draft = ""
                     for chunk in arch.drafter_chain.stream({"request": blueprint}):
                         draft += chunk
-                        yield "\n" # Heartbeat to prevent browser timeout
+                        yield json.dumps({"thinking": chunk}) + "\n" # Send draft chunks to thinking UI
                     
-                    # 3. CRITIC Feedback - Streamed to keep connection alive
+                    # 3. CRITIC Feedback - Streamed
                     yield json.dumps({"status": "Critic: Code review in progress..."}) + "\n"
                     critique = ""
                     for chunk in arch.critic_chain.stream({"request": blueprint, "draft": draft}):
                         critique += chunk
-                        yield "\n" # Heartbeat to prevent browser timeout
+                        yield json.dumps({"thinking": chunk}) + "\n" # Send critique chunks to thinking UI
                     
                     # 4. REFINER Stream final polished code + instructions
                     yield json.dumps({"status": "Refiner: Generating final app..."}) + "\n"
@@ -536,6 +536,7 @@ def ask():
                     }):
                         yield json.dumps({"chunk": chunk}) + "\n"
                     
+                    # Final Marker
                     yield json.dumps({"chunk": "\n**Your custom AI is ready!**"}) + "\n"
                     return
                     
@@ -559,10 +560,14 @@ def ask():
                     if arch.router_chain:
                         # Send limited context to router to avoid token overflow
                         router_input = prompt[:2000]
-                        router_raw = arch.router_chain.invoke({"request": router_input})
+                        
+                        # [FIX] Stream the Router for a single chunk response, then parse
+                        router_raw = ""
+                        for chunk in arch.router_chain.stream({"request": router_input}):
+                            router_raw += chunk
+                            yield json.dumps({"thinking": chunk}) + "\n"
                         
                         # Attempt to parse JSON
-                        # Cleanup markdown code blocks if Llama adds them
                         clean_json = router_raw.replace('```json', '').replace('```', '').strip()
                         
                         try:
@@ -586,27 +591,30 @@ def ask():
                 # === CHAT MODE (FAST / READ MODE) ===
                 yield json.dumps({"status": "Thinking..."}) + "\n"
                 
-                final_acc = ""
                 # Stream response
                 for chunk in arch.chat_chain.stream({"request": prompt}):
-                    final_acc += chunk
                     yield json.dumps({"chunk": chunk}) + "\n"
                     
                 return # STOP HERE
 
-            # === CODE MODE (SPECIALIST TEAM) ===
-            # 1. DRAFTER STEP
+            # === CODE MODE (SPECIALIST TEAM - FULLY STREAMED) ===
+            
+            # 1. DRAFTER STEP (Streamed)
             yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
-            draft = arch.drafter_chain.invoke({"request": prompt})
+            draft = ""
+            for chunk in arch.drafter_chain.stream({"request": prompt}):
+                draft += chunk
+                yield json.dumps({"thinking": chunk}) + "\n" # Send draft chunks to thinking UI
             
-            # 2. CRITIC STEP
+            # 2. CRITIC STEP (Streamed)
             yield json.dumps({"status": "Reviewing code logic..."}) + "\n"
-            critique = arch.critic_chain.invoke({"request": prompt, "draft": draft})
+            critique = ""
+            for chunk in arch.critic_chain.stream({"request": prompt, "draft": draft}):
+                critique += chunk
+                yield json.dumps({"thinking": chunk}) + "\n" # Send critique chunks to thinking UI
             
-            # 3. REFINER STEP (Use STREAMING here)
+            # 3. REFINER STEP (Streamed to Main Output)
             yield json.dumps({"status": "Polishing final code..."}) + "\n"
-            
-            final_response_accumulator = ""
             
             # Streaming the Refiner response token by token
             for chunk in arch.refiner_chain.stream({
@@ -614,7 +622,6 @@ def ask():
                 "draft": draft, 
                 "critique": critique
             }):
-                final_response_accumulator += chunk
                 # Send chunk to frontend immediately
                 yield json.dumps({"chunk": chunk}) + "\n"
 

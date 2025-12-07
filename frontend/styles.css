@@ -990,6 +990,8 @@ body {
     overflow: hidden;
     background: rgba(255, 255, 255, 0.02);
     max-width: 100%;
+    /* New: Allow it to be hidden when not needed (e.g., in simple chat) */
+    transition: max-height 0.3s ease, opacity 0.3s ease; 
 }
 
 .thinking-header {
@@ -1016,7 +1018,8 @@ body {
     align-items: center;
     justify-content: center;
     color: var(--primary);
-    animation: pulse-think 2s infinite;
+    /* Removed pulse-think animation for a cleaner look during streaming */
+    animation: none; 
 }
 
 .thinking-label {
@@ -1043,6 +1046,7 @@ body {
     border-top: 1px solid var(--border);
     max-height: 300px;
     overflow-y: auto;
+    white-space: pre-wrap; /* Ensure streamed code/text preserves formatting */
 }
 
 .thinking-container.expanded .thinking-body {
@@ -1054,15 +1058,16 @@ body {
     margin-bottom: 6px;
     display: flex;
     gap: 8px;
+    color: var(--primary); /* Highlight the status messages */
+    font-weight: 500;
 }
+.thinking-step span:first-child { 
+    color: #8e8ea0; 
+    font-weight: 400; 
+} /* De-emphasize the bullet */
 .thinking-step:last-child { margin-bottom: 0; }
 .thinking-step.active { color: var(--primary); }
 
-@keyframes pulse-think {
-    0% { opacity: 0.5; transform: scale(0.95); }
-    50% { opacity: 1; transform: scale(1.05); }
-    100% { opacity: 0.5; transform: scale(0.95); }
-}
 
 @keyframes slideDown {
     from { opacity: 0; transform: translateY(-5px); }
@@ -1074,3 +1079,5 @@ body {
 .light-theme .thinking-header { background: #f3f4f6; color: #6b7280; }
 .light-theme .thinking-header:hover { background: #e5e7eb; color: #374151; }
 .light-theme .thinking-body { background: #ffffff; border-color: #e5e7eb; color: #6b7280; }
+.light-theme .thinking-step { color: var(--primary); }
+.light-theme .thinking-step span:first-child { color: #6b7280; }
