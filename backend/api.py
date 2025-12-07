@@ -622,7 +622,12 @@ def ask():
             traceback.print_exc()
             yield json.dumps({"error": str(e)}) + "\n"
 
-    return Response(stream_with_context(generate()), mimetype="application/json")
+    # [FIX] Force Nginx/Render to NOT buffer the response so streaming works immediately
+    response = Response(stream_with_context(generate()), mimetype="application/json")
+    response.headers["X-Accel-Buffering"] = "no"
+    response.headers["Cache-Control"] = "no-cache"
+    response.headers["Connection"] = "keep-alive"
+    return response
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)))
