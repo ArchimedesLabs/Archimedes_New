@@ -12,6 +12,9 @@ const historyListEl = document.getElementById("historyList");
 
 // New Design & Project Elements
 const projectListEl = document.getElementById("projectList");
+// [FIX] Add reference to the specific list in design.html
+const designHistoryListEl = document.getElementById("designHistoryList");
+
 const sidebarLabel = document.getElementById("sidebarLabel");
 const chatArea = document.getElementById("chatArea");
 const designArea = document.getElementById("designArea");
@@ -112,7 +115,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     currentChatId = generateUUID();
     currentChatTitle = "New Chat"; 
     
-    if (historyListEl) loadSidebar();
+    // [FIX] Load sidebar if ANY of the lists exist
+    if (historyListEl || projectListEl || designHistoryListEl) loadSidebar();
     
     // NEW: Load greeting if we are on the design page
     if (designGreeting) loadDesignGreeting();
@@ -260,6 +264,8 @@ if (confirmDeleteBtn) {
             
             if(historyListEl) historyListEl.innerHTML = "";
             if(projectListEl) projectListEl.innerHTML = "";
+            if(designHistoryListEl) designHistoryListEl.innerHTML = "";
+            
             if(messagesEl) messagesEl.innerHTML = "";
             showEmptyState(true);
             chatHistory = [];
@@ -562,7 +568,8 @@ function renderAttachments() {
 }
 
 async function loadSidebar() {
-    if(!historyListEl || !projectListEl) return;
+    // [FIX] Abort only if ALL possible lists are missing
+    if(!historyListEl && !projectListEl && !designHistoryListEl) return;
     
     if (isSidebarReloading) return;
     isSidebarReloading = true;
@@ -583,8 +590,10 @@ async function loadSidebar() {
         isSidebarReloading = false;
     }
 
-    historyListEl.innerHTML = ""; 
-    projectListEl.innerHTML = "";
+    // [FIX] Clear whatever lists exist
+    if(historyListEl) historyListEl.innerHTML = ""; 
+    if(projectListEl) projectListEl.innerHTML = "";
+    if(designHistoryListEl) designHistoryListEl.innerHTML = "";
 
     const seenIds = new Set();
     
@@ -599,15 +608,17 @@ async function loadSidebar() {
         div.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled";
         div.onclick = () => loadConversation(chat.chatId);
 
+        // [FIX] Route logic based on page and chat type
         if (chat.type === 'design') {
-            projectListEl.appendChild(div);
+            if (projectListEl) projectListEl.appendChild(div);
+            if (designHistoryListEl) designHistoryListEl.appendChild(div);
         } else {
-            historyListEl.appendChild(div);
+            if (historyListEl) historyListEl.appendChild(div);
         }
     });
     
-    // Show empty state if needed
-    if (projectListEl.children.length === 0) {
+    // Show empty state if needed for index.html project list
+    if (projectListEl && projectListEl.children.length === 0) {
         projectListEl.innerHTML = `<div style="padding:10px 12px; color:#8e8ea0; font-size:13px; font-style:italic;">No saved designs</div>`;
     }
 }
