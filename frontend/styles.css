@@ -679,96 +679,7 @@ body {
 
 .hljs { background: transparent !important; padding: 0 !important; }
 
-@media (max-width: 768px) {
-  .sidebar { display: none; }
-  .sidebar-show-btn { display: none !important; } 
-  .main-header { display: flex; }
-  .messages { padding: 0 16px; }
-  .composer { border-radius: 24px; }
-  .top-right-auth { top: 10px; right: 12px; }
-  .model-menu { bottom: 80px; width: 280px; }
-}
-
-.btn-upload {
-    background-color: transparent !important; 
-    border: none;
-    color: #8e8ea0;
-    cursor: pointer;
-    width: 40px;
-    height: 40px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    transition: all 0.2s;
-    margin-right: 0; 
-    flex-shrink: 0;
-}
-
-.btn-upload:hover {
-    background-color: rgba(255, 255, 255, 0.1) !important;
-    color: #ececf1;
-}
-
-.btn-upload svg {
-    width: 20px;
-    height: 20px;
-    stroke-width: 2;
-}
-
-.light-theme .btn-upload:hover {
-    background: rgba(0,0,0,0.05) !important;
-    color: #111827;
-}
-
-.attachment-area {
-    width: 100%;
-    max-width: 760px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 8px; 
-    display: none; 
-}
-
-.attachment-area.show {
-    display: flex;
-}
-
-.attachment-chip {
-    background: #2a2a2f;
-    border: 1px solid rgba(255,255,255,0.1);
-    border-radius: 8px;
-    padding: 6px 10px;
-    font-size: 12px;
-    color: #ececf1;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    animation: fadeIn 0.2s ease;
-}
-
-.light-theme .attachment-chip {
-    background: #ffffff;
-    border-color: #e5e7eb;
-    color: #1f2937;
-}
-
-.attachment-remove {
-    cursor: pointer;
-    opacity: 0.6;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 2px;
-    border-radius: 4px;
-}
-
-.attachment-remove:hover {
-    opacity: 1;
-    background: rgba(255,255,255,0.1);
-    color: #ff4d4d;
-}
+/* Desktop Logic (1200px and up) is implicitly here */
 
 /* RIGHT SIDEBAR (Code Canvas) */
 .right-sidebar {
@@ -919,11 +830,133 @@ body {
   white-space: pre;
 }
 
-/* Compact mode for smaller screens */
-@media (max-width: 1200px) {
-  .right-sidebar { display: none; }
-  .right-sidebar-toggle-btn { display: none !important; }
+/* Compact mode for smaller screens - UPDATED */
+@media (max-width: 768px) {
+  /* 1. LEFT SIDEBAR - FULL SCREEN OVERLAY */
+  .sidebar {
+    display: flex;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 3000;
+    transform: translateX(0);
+    transition: transform 0.3s ease;
+  }
+  
+  .sidebar.collapsed {
+    width: 100%;
+    padding: 0;
+    border: none;
+    transform: translateX(-100%);
+  }
+
+  /* 2. RIGHT SIDEBAR (CODE CANVAS) */
+  .right-sidebar {
+    display: flex;
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    z-index: 3000;
+    transform: translateX(0);
+    transition: transform 0.3s ease;
+  }
+
+  .right-sidebar.collapsed {
+    width: 100%;
+    padding: 0;
+    opacity: 1;
+    transform: translateX(100%);
+  }
+
+  /* 3. HEADER & TITLE CENTERING */
+  .main-header {
+    display: flex;
+    justify-content: center; /* Centers items horizontally */
+    align-items: center;     /* Centers items vertically */
+    padding: 0;
+    height: 70px;            /* Fixed height for alignment math */
+    position: relative;
+    width: 100%;
+  }
+  
+  .title {
+      font-size: 20px;
+      margin: 0;
+      text-align: center;
+      line-height: 1;
+      position: relative;
+      z-index: 10;
+  }
+
+  /* Hide the model badge on mobile to ensure the title is perfectly centered */
+  .model-badge {
+      display: none;
+  }
+
+  /* 4. LEFT BUTTON (SIDEBAR TOGGLE) */
+  .sidebar-show-btn {
+    display: flex !important;
+    position: absolute;
+    z-index: 2005;
+    background: var(--bg-depth);
+    /* (Header Height 70px - Button Height 36px) / 2 = 17px */
+    top: 17px; 
+    left: 16px;
+  }
+
+  /* 5. RIGHT BUTTON (SIGN IN) */
+  .top-right-auth {
+    position: absolute;
+    /* Aligning top with the left button */
+    top: 17px; 
+    right: 16px;
+    z-index: 2005;
+  }
+  
+  /* 6. RIGHT SIDEBAR TOGGLE - MOBILE STATE LOGIC */
+  .right-sidebar-toggle-btn {
+    display: flex !important;
+    z-index: 3500;
+    top: 50%;
+    transform: translateY(-50%);
+    
+    /* DEFAULT: Sidebar is OPEN (button moves to LEFT) */
+    right: auto;
+    left: 0;
+    border-radius: 0 8px 8px 0;
+    border-left: none;
+    border-right: 1px solid var(--border);
+  }
+
+  /* STATE: Sidebar is CLOSED (button stays on RIGHT) */
+  .right-sidebar-toggle-btn.rotated {
+    right: 0;
+    left: auto;
+    border-radius: 8px 0 0 8px;
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+
+  .messages {
+    padding: 0 16px;
+  }
+
+  .composer {
+    border-radius: 24px;
+  }
+  
+  .model-menu {
+    bottom: 80px;
+    width: 280px;
+  }
 }
+
+
 /* --- ZERO GRAVITY MODE --- */
 .zero-gravity-mode .btn,
 .zero-gravity-mode .brand-logo,

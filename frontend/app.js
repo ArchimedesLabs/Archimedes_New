@@ -7,6 +7,8 @@ const messagesEl = document.getElementById("messages");
 const promptForm = document.getElementById("promptForm");
 const promptInput = document.getElementById("promptInput");
 const newBtn = document.getElementById("newBtn");
+// ADD THIS LINE:
+const newDesignBtn = document.getElementById("newDesignBtn");
 const designAiBtn = document.getElementById("designAiBtn"); 
 const historyListEl = document.getElementById("historyList");
 
@@ -124,6 +126,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (promptInput) promptInput.focus();
     if (designPromptInput) designPromptInput.focus();
     
+    // --- NEW MOBILE LOGIC START ---
+    // If on mobile, force sidebars to start COLLAPSED so content is visible
+    if (window.innerWidth <= 768) {
+        if (mainSidebar) mainSidebar.classList.add('collapsed');
+        if (codeCanvas) {
+            codeCanvas.classList.add('collapsed');
+            if (openCodeCanvasBtn) openCodeCanvasBtn.classList.add('rotated');
+        }
+    }
+    // --- NEW MOBILE LOGIC END ---
+    
     // Initialize Left Sidebar Toggle Logic
     if (closeSidebarBtn && mainSidebar) {
         closeSidebarBtn.addEventListener('click', () => {
@@ -152,8 +165,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         openCodeCanvasBtn.addEventListener('click', toggleRightSidebar);
 
         // Initial state: Closed (collapsed), arrow rotated
-        codeCanvas.classList.add("collapsed");
-        openCodeCanvasBtn.classList.add("rotated");
+        // Note: The mobile logic above already handles initial state on mobile.
+        if (window.innerWidth > 768) {
+            codeCanvas.classList.add("collapsed");
+            openCodeCanvasBtn.classList.add("rotated");
+        }
         
         // FORCE DISPLAY: Ensure button is visible (overrides any lingering inline styles)
         openCodeCanvasBtn.style.display = 'flex';
@@ -729,6 +745,47 @@ if(newBtn) {
         loadSidebar();
     });
 }
+
+// ADD THIS BLOCK
+if(newDesignBtn) {
+    newDesignBtn.addEventListener("click", () => {
+        if (isGenerating) return;
+        
+        // 1. Reset the UI to empty state
+        if(designMessagesEl) {
+            designMessagesEl.classList.add("empty");
+            designMessagesEl.innerHTML = `
+                <div class="empty-state">
+                    <div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo"
+                    /></div>
+                    <h2 id="designGreeting">Build Your Own Intelligence.</h2>
+                    <p style="color: var(--text-muted); margin-top: 10px;">Describe the AI specialist you wish to
+                    create.</p>
+                </div>
+            `;
+        }
+        
+        // Re-bind the greeting element since we just overwrote the HTML
+        const newGreeting = document.getElementById("designGreeting");
+        if(newGreeting) loadDesignGreeting();
+        
+        // 2. Clear Prompt
+        if(designPromptInput) designPromptInput.value = "";
+        
+        // 3. Reset State Variables
+        chatHistory = [];
+        currentChatId = generateUUID();
+        currentChatTitle = "New Model";
+        currentChatType = 'design';
+        
+        // 4. Clear Code Canvas
+        refreshCodeCanvas();
+        
+        // 5. Focus Input
+        if(designPromptInput) designPromptInput.focus();
+    });
+}
+
 
 if (sendBtn) {
     sendBtn.addEventListener("click", (e) => {
@@ -1667,7 +1724,10 @@ function refreshCodeCanvas(streamingContent = null) {
 
     // Auto-open sidebar if it's collapsed and we have code
     if (codeCanvas && codeCanvas.classList.contains("collapsed") && blocks.length > 0) {
-        if(openCodeCanvasBtn) openCodeCanvasBtn.click();
+        // Only auto-open on desktop, keep it less intrusive on mobile unless user clicked a placeholder
+        if (window.innerWidth > 768 && openCodeCanvasBtn) {
+            openCodeCanvasBtn.click();
+        }
     }
 
     // Render blocks in Sidebar
