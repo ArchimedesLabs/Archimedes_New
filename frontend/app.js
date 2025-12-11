@@ -112,9 +112,6 @@ document.addEventListener("DOMContentLoaded", async () => {
             openCodeCanvasBtn.classList.toggle("rotated", isNowCollapsed);
         };
         openCodeCanvasBtn.addEventListener('click', toggleRightSidebar);
-
-        // REMOVED: Redundant forced collapse logic for desktop
-        // HTML is now collapsed by default.
         openCodeCanvasBtn.style.display = 'flex';
     }
 });
@@ -676,10 +673,11 @@ function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
     messagesEl.classList.add("empty");
+    // FIXED: Empty header by default to prevent flicker
     messagesEl.innerHTML = `
       <div class="empty-state">
         <div class="logo-glow-container"><img src="logo.png" alt="" class="empty-logo" /></div>
-        <h2 id="mainGreeting">How can I assist you today?</h2>
+        <h2 id="mainGreeting">&nbsp;</h2>
       </div>`;
     // Ensure we reload the greeting logic whenever we show the empty state
     setTimeout(loadMainGreeting, 100);
@@ -806,7 +804,11 @@ async function loadMainGreeting() {
             const data = await res.json();
             const greetingEl = document.getElementById("mainGreeting");
             if (greetingEl) {
+                // Set the text from API
                 greetingEl.textContent = data.greeting;
+                
+                // Trigger the fade-in
+                greetingEl.classList.add("visible");
                 
                 // Create or reset subtext element
                 let subText = document.querySelector("#mainGreeting + p");
@@ -901,6 +903,12 @@ async function loadMainGreeting() {
         }
     } catch (e) {
         console.error("Could not load greetings", e);
+        // Fallback
+        const greetingEl = document.getElementById("mainGreeting");
+        if(greetingEl) {
+            greetingEl.textContent = "How can I assist you today?";
+            greetingEl.classList.add("visible");
+        }
     }
 }
 
@@ -938,10 +946,6 @@ function resetEasterEggs() {
         fixBtn.style.display = "none";
         fixBtn.textContent = "Fix Everything"; 
     }
-    
-    // Only clear if not one of the special modes that set it
-    // But since reset cleans everything, we usually clear text unless a new greeting loads
-    // The loadMainGreeting logic handles setting text.
 }
 
 // Updated Fix Button Logic
@@ -1092,4 +1096,4 @@ function escapeHtml(unsafe) {
     return unsafe.replace(/[&<>"']/g, function(m) {
       return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#039;"})[m];
     });
-} 
+}

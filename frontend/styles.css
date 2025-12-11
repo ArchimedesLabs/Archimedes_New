@@ -917,3 +917,12 @@ body {
     display: flex;
 }
 .attachment-remove:hover { opacity: 1; }
+/* Add to styles.css */
+#mainGreeting {
+    opacity: 0;
+    transition: opacity 0.4s ease-in-out;
+}
+
+#mainGreeting.visible {
+    opacity: 1;
+}
