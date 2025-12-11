@@ -572,7 +572,8 @@ async function onSubmit(e){
       userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attachedFiles.map(f=>f.name).join(', ')}]</span>`;
   }
 
-  appendMessage(userDisplay, "user");
+  // 1. Capture user msg, DON'T scroll bottom yet
+  const userMsgDiv = appendMessage(userDisplay, "user", false);
   chatHistory.push({ role: "user", content: enhancedPrompt });
   
   promptInput.value = "";
@@ -581,7 +582,8 @@ async function onSubmit(e){
   
   showEmptyState(false); 
 
-  const botMsgDiv = appendMessage("", "bot");
+  // 2. Capture bot msg, DON'T scroll bottom yet
+  const botMsgDiv = appendMessage("", "bot", false);
   
   const thinkingHTML = `
       <div class="thinking-container" onclick="this.classList.toggle('expanded')">
@@ -599,6 +601,12 @@ async function onSubmit(e){
       <div class="message-content"></div>
   `;
   botMsgDiv.innerHTML = thinkingHTML;
+
+  // 3. Scroll to the User's Message (Start of the interaction)
+  // Use a slight timeout to ensure DOM render before scroll
+  setTimeout(() => {
+    userMsgDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 50);
 
   const thinkingContainer = botMsgDiv.querySelector('.thinking-container');
   const thinkingLabel = botMsgDiv.querySelector('.thinking-label');
@@ -795,7 +803,7 @@ function renderMessageContent(text) {
   return frag;
 }
 
-function appendMessage(text, role = "bot"){
+function appendMessage(text, role = "bot", autoScroll = true){
   const targetEl = messagesEl;
   if (!targetEl) return null;
 
@@ -816,7 +824,11 @@ function appendMessage(text, role = "bot"){
       div.innerHTML = text;
   }
   targetEl.appendChild(div);
-  targetEl.scrollTo({ top: targetEl.scrollHeight, behavior: 'smooth' });
+  
+  // Only scroll if autoScroll is true (default)
+  if (autoScroll) {
+    targetEl.scrollTo({ top: targetEl.scrollHeight, behavior: 'smooth' });
+  }
   return div;
 }
 

@@ -17,86 +17,114 @@ if "HF_TOKEN" not in os.environ:
 else:
     os.environ["HUGGINGFACEHUB_API_TOKEN"] = os.getenv("HF_TOKEN")
 
-print("--- [Archimedes] Standard AI Mode ---")
+print("--- [Archimedes] Multi-Model Orchestration Mode ---")
 
 # --- Initialize Models -------------------------
-chat_chain = None
-coder_chain = None
+chains = {}
 router_chain = None
 
 try:
-    def hf_chat(endpoint_kwargs: dict) -> ChatHuggingFace:
-        endpoint = HuggingFaceEndpoint(**endpoint_kwargs)
+    def get_hf_chat(repo_id, temperature=0.7):
+        """Helper to create a ChatHuggingFace instance."""
+        endpoint = HuggingFaceEndpoint(
+            repo_id=repo_id,
+            task="text-generation",
+            temperature=temperature,
+            max_new_tokens=4096,
+            top_p=0.9,
+            do_sample=True,
+        )
         return ChatHuggingFace(llm=endpoint)
 
-    # === CODER: Qwen 2.5 Coder (7B) ===
-    coder_endpoint_kwargs = {
-        "repo_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
-        "task": "text-generation",
-        "temperature": 0.5,
-        "max_new_tokens": 4096,
-        "top_p": 0.9,
-        "do_sample": True,
-    }
-    coder_llm = hf_chat(coder_endpoint_kwargs)
+    # === 1. ROUTER & GENERAL CHAT: Llama 3.1 8B Instruct ===
+    # Excellent all-rounder, good for understanding intent and general convo.
+    general_llm = get_hf_chat("meta-llama/Llama-3.1-8B-Instruct", temperature=0.7)
 
-    # === CHAT / ROUTER: Llama 3.1 8B Instruct ===
-    chat_endpoint_kwargs = {
-        "repo_id": "meta-llama/Llama-3.1-8B-Instruct",
-        "task": "text-generation",
-        "temperature": 0.7,
-        "max_new_tokens": 4096,
-        "top_p": 0.9,
-        "do_sample": True,
-    }
-    chat_llm = hf_chat(chat_endpoint_kwargs)
+    # === 2. CODER: Qwen 2.5 Coder (7B) ===
+    # State-of-the-art open coding model.
+    coder_llm = get_hf_chat("Qwen/Qwen2.5-Coder-7B-Instruct", temperature=0.2)
+
+    # === 3. MATH & LOGIC: Phi-3.5 Mini ===
+    # High math/reasoning benchmark for its size.
+    math_llm = get_hf_chat("microsoft/Phi-3.5-mini-instruct", temperature=0.1)
+
+    # === 4. CREATIVE WRITING: Gemma 2 9B ===
+    # Known for high-quality creative output and storytelling.
+    creative_llm = get_hf_chat("google/gemma-2-9b-it", temperature=0.9)
 
     # --- Prompts ------------------------------------------------
-    
-    # --- CODER ---
-    coder_prompt = ChatPromptTemplate.from_messages([
-        ("system",
-         "You are an expert software developer. "
-         "Provide clean, efficient, and well-commented code. "
-         "If the user asks for a file or script, output it in markdown code blocks (e.g., ```python ... ```)."),
-        ("human", 
-         "HISTORY: {history}\n\n"
-         "USER REQUEST: {request}")
-    ])
 
-    # --- CHAT ---
-    chat_prompt = ChatPromptTemplate.from_messages([
-        ("system", 
-         "You are Archimedes, a helpful and intelligent AI assistant. "
-         "You can analyze code, explain complex topics, and chat in a friendly manner. "
-         "Be concise and helpful."),
-        ("human", 
-         "HISTORY: {history}\n\n"
-         "USER MESSAGE: {request}")
-    ])
+    # --- ROUTER PROMPT ---
+    # Decides the model and REFINES the prompt.
+    router_template = """
+You are the Archimedes Orchestrator. Your job is to analyze the user's request and assign it to the best specialist AI model.
 
-    # --- ROUTER ---
-    router_prompt_template = """
-You are an intent classifier and title generator. Analyze the user's request.
+Available Specialists:
+1. CODE: For programming, debugging, writing scripts, HTML/CSS, SQL.
+2. MATH: For complex calculations, logic puzzles, physics, scientific reasoning.
+3. STORY: For poems, creative writing, roleplay, fiction, nuanced artistic text.
+4. CHAT: For general questions, greetings, history, facts, or casual conversation.
 
-1. Classify the request into 'CODE' or 'CHAT'.
-   - Return "CODE" if the user asks to WRITE code, CREATE a file, REFACTOR, or FIX a bug.
-   - Return "CHAT" for everything else (questions, greetings, explanations).
+Instructions:
+1. Review the CONVERSATION HISTORY to understand context (e.g., if user says "fix it", look at the previous code).
+2. Determine the Intent (CODE, MATH, STORY, or CHAT).
+3. Generate a concise Title (2-6 words).
+4. Refine the Prompt: Rewrite the user's prompt to be optimized for the specialist model. 
+   - For CODE: Add "Include comments and error handling." if missing.
+   - For MATH: Add "Think step-by-step."
+   - For STORY: Add "Be descriptive and engaging."
+   - IMPORTANT: If the user refers to previous context (e.g., "change the color"), rewrite the prompt to include that context explicitly.
+5. Return ONLY a JSON object.
 
-2. Create a concise title (2-6 words) for this conversation based on the request.
-
-You MUST return ONLY a JSON object. Do not output markdown code blocks.
 Format:
-{{"intent": "CODE" or "CHAT", "title": "The Generated Title"}}
+{{
+  "intent": "CODE" (or MATH, STORY, CHAT),
+  "title": "Conversation Title",
+  "refined_prompt": "The optimized prompt string here"
+}}
 
-USER REQUEST: {request}
+CONVERSATION HISTORY:
+{history}
+
+CURRENT USER REQUEST: {request}
 """
-    router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
+    router_prompt = ChatPromptTemplate.from_template(router_template)
 
-    # --- Chains -----------------------------------------------------------
-    coder_chain = coder_prompt | coder_llm | StrOutputParser()
-    chat_chain = chat_prompt | chat_llm | StrOutputParser()
-    router_chain = router_prompt | chat_llm | StrOutputParser()
+    # --- SPECIALIST PROMPTS ---
+    
+    # 1. CODER
+    coder_prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are an expert software developer. Provide clean, efficient, and well-commented code. Output files in markdown code blocks. Use the History to understand context."),
+        ("human", "HISTORY: {history}\n\nTASK: {request}")
+    ])
+
+    # 2. MATH
+    math_prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are a mathematician and logic expert. Solve problems step-by-step to ensure accuracy. Show your work clearly."),
+        ("human", "HISTORY: {history}\n\nPROBLEM: {request}")
+    ])
+
+    # 3. STORY
+    creative_prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are a creative writer and storyteller. Use evocative language, good pacing, and vivid imagery."),
+        ("human", "HISTORY: {history}\n\nTOPIC: {request}")
+    ])
+
+    # 4. CHAT (General)
+    general_prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are Archimedes, a helpful AI assistant. Answer concisely and accurately."),
+        ("human", "HISTORY: {history}\n\nMESSAGE: {request}")
+    ])
+
+    # --- Chains Construction ----------------------------------------------
+    router_chain = router_prompt | general_llm | StrOutputParser()
+    
+    chains = {
+        "CODE": coder_prompt | coder_llm | StrOutputParser(),
+        "MATH": math_prompt | math_llm | StrOutputParser(),
+        "STORY": creative_prompt | creative_llm | StrOutputParser(),
+        "CHAT": general_prompt | general_llm | StrOutputParser()
+    }
 
 except Exception as e:
     print(f"Error initializing Cloud AI models: {e}")
