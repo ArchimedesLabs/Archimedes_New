@@ -673,10 +673,10 @@ function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
     messagesEl.classList.add("empty");
-    // FIXED: Empty header by default to prevent flicker
+    // CHANGED: Source updated to logo-plus.png
     messagesEl.innerHTML = `
       <div class="empty-state">
-        <div class="logo-glow-container"><img src="logo.png" alt="" class="empty-logo" /></div>
+        <div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" /></div>
         <h2 id="mainGreeting">&nbsp;</h2>
       </div>`;
     // Ensure we reload the greeting logic whenever we show the empty state
