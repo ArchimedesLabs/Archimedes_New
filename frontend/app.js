@@ -10,6 +10,10 @@ const newBtn = document.getElementById("newBtn");
 const historyListEl = document.getElementById("historyList");
 const mainGreeting = document.getElementById("mainGreeting");
 
+// Search Elements
+const searchBtn = document.getElementById("searchBtn");
+const searchInput = document.getElementById("searchInput");
+
 // Top Right Profile Elements
 const userTopProfile = document.getElementById("user-top-profile");
 const userAvatar = document.getElementById("user-avatar");
@@ -113,6 +117,37 @@ document.addEventListener("DOMContentLoaded", async () => {
         };
         openCodeCanvasBtn.addEventListener('click', toggleRightSidebar);
         openCodeCanvasBtn.style.display = 'flex';
+    }
+
+    // --- SEARCH LOGIC ---
+    if (searchBtn && searchInput) {
+        searchBtn.addEventListener("click", () => {
+            searchBtn.style.display = "none";
+            searchInput.style.display = "block";
+            searchInput.focus();
+        });
+
+        searchInput.addEventListener("blur", () => {
+            // Hide input and show button if empty
+            if (searchInput.value.trim() === "") {
+                searchInput.style.display = "none";
+                searchBtn.style.display = "flex";
+            }
+        });
+
+        searchInput.addEventListener("input", (e) => {
+            const term = e.target.value.toLowerCase();
+            const items = document.querySelectorAll(".history-item");
+            
+            items.forEach(item => {
+                const title = item.textContent.toLowerCase();
+                if (title.includes(term)) {
+                    item.style.display = "block";
+                } else {
+                    item.style.display = "none";
+                }
+            });
+        });
     }
 });
 
@@ -372,6 +407,16 @@ async function loadSidebar() {
 
         if (historyListEl) historyListEl.appendChild(div);
     });
+
+    // Re-apply search filter if needed
+    if(searchInput && searchInput.value.trim() !== "") {
+        const term = searchInput.value.toLowerCase();
+        Array.from(historyListEl.children).forEach(item => {
+            const title = item.textContent.toLowerCase();
+            if (title.includes(term)) item.style.display = "block";
+            else item.style.display = "none";
+        });
+    }
 }
 
 async function saveCurrentChat(newTitle = null) {

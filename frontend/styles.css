@@ -154,10 +154,11 @@ body {
     white-space: nowrap;
 }
 
+/* --- BRAND SECTION UPDATED --- */
 .brand { 
     display: flex; 
     align-items: center; 
-    justify-content: flex-end; /* Align close button to right */
+    justify-content: flex-start; 
     padding-bottom: 10px; 
     flex-shrink: 0; 
     min-width: 228px; 
@@ -216,6 +217,87 @@ body {
     gap: 10px;
     min-width: 228px; 
 }
+
+/* SEARCH STYLES */
+.search-wrapper {
+    width: 100%;
+    position: relative; /* Needed for absolute positioning of suggestions */
+}
+
+.search-input {
+    width: 100%;
+    padding: 12px 16px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--primary);
+    border-radius: var(--radius-md);
+    color: var(--text-main);
+    font-size: 14px;
+    outline: none;
+    font-family: var(--font-ui);
+    transition: all 0.2s;
+    display: none; /* Hidden by default */
+}
+.light-theme .search-input {
+    background: #ffffff;
+    color: #111827;
+}
+.search-input::placeholder { color: var(--text-muted); }
+
+/* AUTOCOMPLETE SUGGESTIONS */
+.search-suggestions {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-top: 4px;
+    max-height: 200px;
+    overflow-y: auto;
+    z-index: 1000;
+    display: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+.search-suggestions.show {
+    display: block;
+}
+
+.suggestion-item {
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--text-main);
+    cursor: pointer;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.suggestion-item:last-child {
+    border-bottom: none;
+}
+
+.suggestion-item:hover {
+    background: rgba(255,255,255,0.05);
+}
+
+.light-theme .search-suggestions {
+    background: #ffffff;
+    border-color: #e5e7eb;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.light-theme .suggestion-item {
+    color: #111827;
+    border-bottom-color: #e5e7eb;
+}
+
+.light-theme .suggestion-item:hover {
+    background: #f3f4f6;
+}
+
 .btn.subtle { width: 100%; padding: 12px 16px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text-main); font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: all 0.2s; flex-shrink: 0; }
 .btn.subtle:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); }
 
