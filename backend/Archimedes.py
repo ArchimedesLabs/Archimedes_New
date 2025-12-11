@@ -1,4 +1,3 @@
-#
 import os
 import traceback
 import json
@@ -13,136 +12,76 @@ from langchain_core.output_parsers import StrOutputParser
 # --- Load Environment Variables -----------------------------------------
 load_dotenv()
 
-# --- 1. Check for API Keys ---------------------------------------------
-
 if "HF_TOKEN" not in os.environ:
     print("Error: HF_TOKEN (Hugging Face token) not found in .env file.")
-    # Do NOT exit, otherwise Flask crashes.
 else:
     os.environ["HUGGINGFACEHUB_API_TOKEN"] = os.getenv("HF_TOKEN")
 
-print("--- [Cloud API] Specialist Coder Team ---")
-print("Using Hugging Face Inference APIs (serverless) for all roles.")
-print("This will NOT use your local RAM.\n")
+print("--- [Archimedes] Standard AI Mode ---")
 
-# --- 2. Initialize Your "Team" of Cloud Models -------------------------
-drafter_chain = None
-critic_chain = None
-refiner_chain = None
-title_chain = None
-explainer_chain = None
-# [NEW] Router, Architect and Chat Chains
-router_chain = None
+# --- Initialize Models -------------------------
 chat_chain = None
-architect_chain = None
+coder_chain = None
+router_chain = None
 
 try:
-    # Helper to build a ChatHuggingFace from a HuggingFaceEndpoint
     def hf_chat(endpoint_kwargs: dict) -> ChatHuggingFace:
         endpoint = HuggingFaceEndpoint(**endpoint_kwargs)
         return ChatHuggingFace(llm=endpoint)
 
-    # === DRAFTER: Qwen 2.5 Coder (7B) ===
-    # CHANGED: Switched to 7B model to prevent Render Timeouts (32B is too slow for serverless)
-    drafter_endpoint_kwargs = {
+    # === CODER: Qwen 2.5 Coder (7B) ===
+    coder_endpoint_kwargs = {
         "repo_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+        "task": "text-generation",
+        "temperature": 0.5,
+        "max_new_tokens": 4096,
+        "top_p": 0.9,
+        "do_sample": True,
+    }
+    coder_llm = hf_chat(coder_endpoint_kwargs)
+
+    # === CHAT / ROUTER: Llama 3.1 8B Instruct ===
+    chat_endpoint_kwargs = {
+        "repo_id": "meta-llama/Llama-3.1-8B-Instruct",
         "task": "text-generation",
         "temperature": 0.7,
         "max_new_tokens": 4096,
         "top_p": 0.9,
         "do_sample": True,
     }
-    drafter_llm = hf_chat(drafter_endpoint_kwargs)
+    chat_llm = hf_chat(chat_endpoint_kwargs)
 
-    # === CRITIC/ROUTER/CHAT/ARCHITECT: Llama 3.1 8B Instruct ===
-    critic_endpoint_kwargs = {
-        "repo_id": "meta-llama/Llama-3.1-8B-Instruct",
-        "task": "text-generation",
-        "temperature": 0.4,
-        "max_new_tokens": 4096,
-        "top_p": 0.9,
-        "do_sample": True,
-    }
-    critic_llm = hf_chat(critic_endpoint_kwargs)
-
-    # === REFINER: Qwen2.5-Coder-7B-Instruct ===
-    # CHANGED: Switched to 7B model to prevent Render Timeouts
-    refiner_endpoint_kwargs = {
-        "repo_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
-        "task": "text-generation",
-        "temperature": 0.6,
-        "max_new_tokens": 2048,
-        "top_p": 0.9,
-        "do_sample": True,
-        "repetition_penalty": 1.1,
-    }
-    refiner_llm = hf_chat(refiner_endpoint_kwargs)
-
-    print("All models initialized successfully!")
-    print("Drafter: Qwen2.5-Coder-7B | Critic: Llama 3.1 8B | Refiner: Qwen2.5-Coder-7B")
-
-    # --- 3. Prompt Templates ------------------------------------------------
+    # --- Prompts ------------------------------------------------
     
-    # --- DRAFTER ---
-    drafter_prompt = ChatPromptTemplate.from_messages([
+    # --- CODER ---
+    coder_prompt = ChatPromptTemplate.from_messages([
         ("system",
-         "You are an expert coder. Write a complete first draft for the following request. "
-         "Provide only the code and necessary comments, no conversational preamble."),
-        ("human", "USER REQUEST: {request}\nFIRST DRAFT:")
+         "You are an expert software developer. "
+         "Provide clean, efficient, and well-commented code. "
+         "If the user asks for a file or script, output it in markdown code blocks (e.g., ```python ... ```)."),
+        ("human", 
+         "HISTORY: {history}\n\n"
+         "USER REQUEST: {request}")
     ])
 
-    # --- CRITIC ---
-    critic_prompt_template = """
-You are a harsh but fair code critic. Your job is to review the DRAFT
-and see how well it matches the ORIGINAL REQUEST.
-Check for:
-1. Syntax errors or logical flaws.
-2. Missing libraries/imports.
-3. If it correctly implements the requested Hugging Face models.
-4. Security or efficiency issues.
-
-ORIGINAL REQUEST: {request}
-DRAFT:
-{draft}
-
-CRITIQUE (3-5 bullets):
-"""
-    critic_prompt = ChatPromptTemplate.from_template(critic_prompt_template)
-
-    # --- REFINER (STRICT OUTPUT FORMAT) ---
-    refiner_prompt = ChatPromptTemplate.from_messages([
-        ("system",
-         "You are a senior developer. Create a complete, working custom AI using Flask and HTML based on the request.\n"
-         "Output EXACTLY these three files in clean markdown code blocks:\n"
-         "1. `app.py` - Flask backend\n"
-         "2. `index.html` - Frontend\n"
-         "3. `instructions.txt` - How to install and run\n\n"
-         "Do NOT explain. Do NOT add extra text. Only the three code blocks."),
-        ("human",
-         "REQUEST: {request}\n\nDRAFT:\n{draft}\n\nCRITIQUE:\n{critique}\n\nFINAL POLISHED VERSION:")
+    # --- CHAT ---
+    chat_prompt = ChatPromptTemplate.from_messages([
+        ("system", 
+         "You are Archimedes, a helpful and intelligent AI assistant. "
+         "You can analyze code, explain complex topics, and chat in a friendly manner. "
+         "Be concise and helpful."),
+        ("human", 
+         "HISTORY: {history}\n\n"
+         "USER MESSAGE: {request}")
     ])
-
-    # --- EXPLAINER ---
-    explainer_prompt_template = """
-You are a helpful AI assistant (Llama 3.1). Your job is to explain a 
-piece of code that was just generated for a user.
-
-The user's original request was: {request}
-
-The final code generated is:
-{final_version}
-
-Your explanation must be clear, friendly, and formatted using Markdown.
-"""
-    explainer_prompt = ChatPromptTemplate.from_template(explainer_prompt_template)
 
     # --- ROUTER ---
     router_prompt_template = """
 You are an intent classifier and title generator. Analyze the user's request.
 
 1. Classify the request into 'CODE' or 'CHAT'.
-   - Return "CODE" if the user asks to WRITE code, CREATE a file, REFACTOR, FIX a bug, or GENERATE a project.
-   - Return "CHAT" if the user is asking for an EXPLANATION, analyzing code, general questions, or greeting.
+   - Return "CODE" if the user asks to WRITE code, CREATE a file, REFACTOR, or FIX a bug.
+   - Return "CHAT" for everything else (questions, greetings, explanations).
 
 2. Create a concise title (2-6 words) for this conversation based on the request.
 
@@ -154,59 +93,11 @@ USER REQUEST: {request}
 """
     router_prompt = ChatPromptTemplate.from_template(router_prompt_template)
 
-    # --- CHAT ---
-    chat_prompt = ChatPromptTemplate.from_messages([
-        ("system", 
-         "You are Archimedes, a helpful and intelligent AI assistant. "
-         "You can analyze code, explain complex topics, and chat in a friendly manner."),
-        ("human", "{request}")
-    ])
-
-    # --- [NEW] ARCHITECT PROMPT (For Design Mode) ---
-    architect_prompt_template = """
-You are an expert AI Architect. Your goal is to design a custom AI system based on the user's request.
-You must select the best FREE Hugging Face inference models for the task.
-
-Available Free Models:
-- meta-llama/Llama-3.1-8B-Instruct (General Intelligence, Chat, Reasoning)
-- meta-llama/Llama-3.2-3B-Instruct (Fast, lightweight, mobile-friendly)
-- mistralai/Mistral-7B-Instruct-v0.3 (Good logic, creative writing)
-- microsoft/Phi-3.5-mini-instruct (Very fast, small footprint, math/logic)
-- Qwen/Qwen2.5-Coder-32B-Instruct (Coding specialist)
-- Qwen/Qwen2.5-72B-Instruct (Advanced reasoning - might be slow)
-
-USER REQUEST: {request}
-
-INSTRUCTIONS:
-1. Analyze the request to determine the persona and capability needed.
-2. Select one or more models from the list above. You can use multiple (syncing them) if complex reasoning is needed (e.g. one for thinking, one for speaking).
-3. Draft a technical blueprint for the "Coding Team" to implement.
-   - The blueprint must ask for a SINGLE Python file (Flask app) and a SINGLE HTML file (Frontend).
-   - Specify the `repo_id` to use in `HuggingFaceEndpoint`.
-   - Define the specific System Prompt to give the new AI its personality.
-
-OUTPUT:
-A detailed prompt for the coding team that says: "Create a complete Flask application..." containing the specific model selection and system prompt.
-"""
-    architect_prompt = ChatPromptTemplate.from_template(architect_prompt_template)
-
-
-    # --- 4. Chains -----------------------------------------------------------
-    drafter_chain = drafter_prompt | drafter_llm | StrOutputParser()
-    critic_chain  = critic_prompt  | critic_llm  | StrOutputParser()
-    refiner_chain = refiner_prompt | refiner_llm | StrOutputParser()
-
-    explainer_chain = explainer_prompt | critic_llm | StrOutputParser()
-    router_chain = router_prompt | critic_llm | StrOutputParser()
-    chat_chain = chat_prompt | critic_llm | StrOutputParser()
-    
-    # New Architect Chain
-    architect_chain = architect_prompt | critic_llm | StrOutputParser()
+    # --- Chains -----------------------------------------------------------
+    coder_chain = coder_prompt | coder_llm | StrOutputParser()
+    chat_chain = chat_prompt | chat_llm | StrOutputParser()
+    router_chain = router_prompt | chat_llm | StrOutputParser()
 
 except Exception as e:
     print(f"Error initializing Cloud AI models: {e}")
     traceback.print_exc()
-
-# --- 5. Main Loop (CLI) --------------------------------------------------------
-if __name__ == "__main__":
-    print("This module is intended to be imported by api.py")

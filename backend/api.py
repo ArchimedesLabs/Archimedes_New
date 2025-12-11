@@ -20,18 +20,14 @@ load_dotenv()
 
 # --- MEMBERSHIP STORE LOGIC (CLOUD DATABASE) ---
 try:
-    # 1. Try to Connect to MongoDB (Render/Cloud)
     mongo_uri = os.getenv("MONGO_URI")
-    
     if not mongo_uri:
-        # Fallback to local if no URI provided (for local testing)
+        # Fallback to local if no URI provided
         raise Exception("No MONGO_URI found in environment variables.")
 
     client = MongoClient(mongo_uri)
     db = client.get_database("archimedes_db")
     members_collection = db.members
-
-    print("--- STORAGE: Connected to MongoDB Atlas (Cloud) ---")
 
     def add_member(email, expiry_iso, name=None, note=None):
         members_collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
@@ -64,17 +60,10 @@ try:
 
 except Exception as e:
     # --- FALLBACK: LOCAL FILE SYSTEM ---
-    print(f"--- STORAGE WARNING: Using Local File System. Reason: {e} ---")
-    
     MEMBERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'members.json')
 
     def _load_members():
         if not os.path.exists(MEMBERS_FILE):
-            try:
-                with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
-                    json.dump([], f)
-            except:
-                pass
             return []
         try:
             with open(MEMBERS_FILE, 'r', encoding='utf-8') as f:
@@ -86,19 +75,13 @@ except Exception as e:
         try:
             with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
                 json.dump(members, f, indent=2)
-        except Exception as e:
-            print(f"Error saving members locally: {e}")
+        except Exception:
+            pass
 
     def add_member(email, expiry_iso, name=None, note=None):
         members = _load_members()
         members = [m for m in members if m.get('email', '').lower() != email.lower()]
-        new_member = {
-            "email": email, 
-            "expiry": expiry_iso, 
-            "name": name, 
-            "note": note, 
-            "updated_at": datetime.utcnow().isoformat()
-        }
+        new_member = {"email": email, "expiry": expiry_iso, "name": name, "note": note, "updated_at": datetime.utcnow().isoformat()}
         members.append(new_member)
         _save_members(members)
         return new_member
@@ -115,7 +98,7 @@ except Exception as e:
             _save_members(members)
             return True
         return False
-
+        
     def list_members():
         return _load_members()
 
@@ -123,17 +106,11 @@ except Exception as e:
 current_dir = os.path.dirname(os.path.abspath(__file__))
 frontend_dir = os.path.join(os.path.dirname(current_dir), 'frontend')
 
-# Initialize Flask
 app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
-
-# Apply ProxyFix
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
-
 app.secret_key = os.getenv('FLASK_SECRET_KEY', 'dev_secret_key_change_this')
-
 CORS(app, origins=["http://localhost:3000", "http://localhost:8000", "https://*.onrender.com"], supports_credentials=True)
 
-# --- Archimedes Logic ---
 try:
     import Archimedes as arch
 except Exception as e:
@@ -142,30 +119,12 @@ except Exception as e:
 
 # --- OAuth Configuration ---
 oauth = OAuth(app)
-
-oauth.register(
-    name='google',
-    client_id=os.getenv("GOOGLE_CLIENT_ID"),
-    client_secret=os.getenv("GOOGLE_CLIENT_SECRET"),
-    server_metadata_url='https://accounts.google.com/.well-known/openid-configuration',
-    client_kwargs={'scope': 'openid email profile'}
-)
-
-oauth.register(
-    name='github',
-    client_id=os.getenv("GITHUB_CLIENT_ID"),
-    client_secret=os.getenv("GITHUB_CLIENT_SECRET"),
-    api_base_url='https://api.github.com/',
-    access_token_url='https://github.com/login/oauth/access_token',
-    authorize_url='https://github.com/login/oauth/authorize',
-    client_kwargs={'scope': 'user:email'},
-    userinfo_endpoint='https://api.github.com/user/emails'
-)
+oauth.register(name='google', client_id=os.getenv("GOOGLE_CLIENT_ID"), client_secret=os.getenv("GOOGLE_CLIENT_SECRET"), server_metadata_url='https://accounts.google.com/.well-known/openid-configuration', client_kwargs={'scope': 'openid email profile'})
+oauth.register(name='github', client_id=os.getenv("GITHUB_CLIENT_ID"), client_secret=os.getenv("GITHUB_CLIENT_SECRET"), api_base_url='https://api.github.com/', access_token_url='https://github.com/login/oauth/access_token', authorize_url='https://github.com/login/oauth/authorize', client_kwargs={'scope': 'user:email'}, userinfo_endpoint='https://api.github.com/user/emails')
 
 def sanitize_filename(name: str):
     name = re.sub(r'[^A-Za-z0-9\-_ ]+', '', str(name)).strip()
-    name = name.replace(' ', '_')
-    return name[:120]
+    return name[:120].replace(' ', '_')
 
 def get_user_identifier():
     user = session.get('user')
@@ -173,115 +132,22 @@ def get_user_identifier():
 
 @app.route("/")
 def index():
-    # SERVE DESIGN PAGE AS DEFAULT
-    return app.send_static_file('design.html')
+    return app.send_static_file('index.html')
 
 @app.route("/api/health", methods=["GET"])
 def health():
     ok = arch is not None
     user = session.get('user')
-    needs_claim = False
-    is_plus = False
-    expiry_str = None
-    
-    if user:
-        if user.get('isArchimedesPlus'):
-            is_plus = True
-            expiry_str = user.get('plus_expiry') or expiry_str
-
-        email = user.get('email')
-        if email:
-            try:
-                member = get_member(email)
-                if member:
-                    member_expiry = member.get('expiry')
-                    if member_expiry:
-                        try:
-                            expiry_date = datetime.fromisoformat(member_expiry)
-                            if expiry_date > datetime.now():
-                                is_plus = True
-                                expiry_str = member_expiry
-                                session['user']['isArchimedesPlus'] = True
-                                session['user']['plus_expiry'] = member_expiry
-                                session.modified = True
-                        except Exception:
-                            pass
-            except Exception:
-                traceback.print_exc()
-
-        if not is_plus:
-            needs_claim = True
-
-    resp = make_response(jsonify({
-        "ok": ok,
-        "user": user,
-        "needs_claim": needs_claim,
-        "is_plus": is_plus,
-        "expiry": expiry_str
-    }))
-    
-    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    resp.headers["Pragma"] = "no-cache"
-    resp.headers["Expires"] = "0"
-    return resp
-
-@app.route("/api/claim_plus", methods=["POST"])
-def claim_plus():
-    user = session.get('user')
-    if not user:
-        return jsonify({"error": "Unauthorized"}), 401
-    
-    email = user.get('email')
-    if not email:
-        return jsonify({"error": "Missing email in session"}), 400
-    
-    expiry_date = datetime.now() + timedelta(days=365)
-    expiry_iso = expiry_date.isoformat()
-
-    try:
-        add_member(email, expiry_iso, name=user.get('name'))
-    except Exception:
-        traceback.print_exc()
-        return jsonify({"error": "Failed to persist membership"}), 500
-    
-    session['user']['isArchimedesPlus'] = True
-    session['user']['plus_expiry'] = expiry_iso
-    session.modified = True
-
-    return jsonify({"success": True, "expiry": expiry_iso})
+    return make_response(jsonify({"ok": ok, "user": user, "is_plus": True}))
 
 @app.route("/auth_popup")
 def auth_popup():
-    return """
-    <!doctype html>
-    <html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <title>Sign In - Archimedes</title>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
-        <style>
-            body { background-color: #050505; color: #ececf1; font-family: 'Inter', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; border-top: 2px solid #4D6BFE; }
-            h3 { margin-top: 0; margin-bottom: 24px; font-weight: 500; font-size: 18px; }
-            .auth-btn { position: relative; display: flex; align-items: center; width: 260px; padding: 14px 14px 14px 48px; margin-bottom: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; color: #e0e0e0; text-decoration: none; font-size: 14px; transition: all 0.2s ease; box-sizing: border-box; }
-            .auth-btn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); }
-            .auth-btn::before { content: ''; position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; background-size: contain; background-repeat: no-repeat; background-position: center; }
-            .btn-google::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23EA4335' d='M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'/%3E%3Cpath fill='%234285F4' d='M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'/%3E%3Cpath fill='%23FBBC05' d='M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'/%3E%3Cpath fill='%2334A853' d='M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'/%3E%3C/svg%3E"); }
-            .btn-github::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z'/%3E%3C/svg%3E"); }
-        </style>
-    </head>
-    <body>
-        <h3>Sign in to Archimedes</h3>
-        <a href="/login/google" class="auth-btn btn-google">Continue with Google</a>
-        <a href="/login/github" class="auth-btn btn-github">Continue with GitHub</a>
-    </body>
-    </html>
-    """
+    return """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign In</title><style>body{background:#050505;color:#ececf1;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh}a{color:#fff;text-decoration:none;border:1px solid #333;padding:10px 20px;margin:5px;border-radius:5px}</style></head><body><h3>Sign in</h3><a href="/login/google">Google</a><a href="/login/github">GitHub</a></body></html>"""
 
 @app.route('/login/<name>')
 def login(name):
     client = oauth.create_client(name)
-    if not client:
-        return f"Provider {name} not configured", 404
+    if not client: return f"Provider {name} not configured", 404
     redirect_uri = url_for('auth', name=name, _external=True)
     return client.authorize_redirect(redirect_uri)
 
@@ -291,72 +157,19 @@ def auth(name):
     try:
         token = client.authorize_access_token()
         user_info = {}
-
         if name == 'google':
-            userinfo = token.get('userinfo')
-            if not userinfo:
-                try:
-                    resp = client.get('userinfo')
-                    userinfo = resp.json()
-                except Exception:
-                    userinfo = {}
-            user_info = {
-                'email': userinfo.get('email'),
-                'name': userinfo.get('name') or userinfo.get('email'),
-                'picture': userinfo.get('picture')
-            }
-
+            userinfo = token.get('userinfo') or client.get('userinfo').json()
+            user_info = {'email': userinfo.get('email'), 'name': userinfo.get('name'), 'picture': userinfo.get('picture')}
         elif name == 'github':
-            resp = client.get('user')
-            profile = resp.json() or {}
-            email_resp = client.get('user/emails')
-            emails = email_resp.json() if email_resp is not None else []
-            primary = None
-            try:
-                primary = next((e for e in emails if e.get('primary') and e.get('verified')), None)
-            except Exception:
-                primary = None
-            if not primary and isinstance(emails, list) and len(emails) > 0:
-                primary = emails[0]
-            email_addr = primary.get('email') if primary else None
-            user_info = {
-                'email': email_addr,
-                'name': profile.get('name') or profile.get('login'),
-                'picture': profile.get('avatar_url')
-            }
-
-        if user_info.get('email'):
-            user_info['email'] = user_info['email'].lower().strip()
-        else:
-            return "Authentication failed: email not available from provider.", 400
-
+            profile = client.get('user').json()
+            emails = client.get('user/emails').json()
+            primary = next((e for e in emails if e.get('primary')), emails[0])
+            user_info = {'email': primary.get('email'), 'name': profile.get('name') or profile.get('login'), 'picture': profile.get('avatar_url')}
+        
         session.permanent = True
-        session['user'] = {
-            'email': user_info.get('email'),
-            'name': user_info.get('name') or user_info.get('email'),
-            'picture': user_info.get('picture')
-        }
-
-        try:
-            member = get_member(user_info['email'])
-            if member:
-                member_expiry = member.get('expiry')
-                if member_expiry:
-                    try:
-                        expiry_date = datetime.fromisoformat(member_expiry)
-                        if expiry_date > datetime.now():
-                            session['user']['isArchimedesPlus'] = True
-                            session['user']['plus_expiry'] = member_expiry
-                            session.modified = True
-                    except Exception:
-                        pass
-        except Exception:
-            traceback.print_exc()
-
+        session['user'] = user_info
         return "<script>window.close();</script>"
-
     except Exception as e:
-        traceback.print_exc()
         return f"Auth failed: {str(e)}", 400
 
 @app.route('/logout')
@@ -367,273 +180,126 @@ def logout():
 @app.route("/api/history", methods=["GET"])
 def get_history():
     user_id = get_user_identifier()
-    if not user_id:
-        return jsonify([])
-
+    if not user_id: return jsonify([])
     saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
-    if not saved_dir.exists():
-        return jsonify([])
-
+    if not saved_dir.exists(): return jsonify([])
     chats = []
     for f in saved_dir.glob("*.json"):
         try:
-            with open(f, 'r', encoding='utf-8') as json_file:
+            with open(f, 'r') as json_file:
                 data = json.load(json_file)
-                chats.append({
-                    "chatId": data.get("chatId"),
-                    "title": data.get("title", "Untitled"),
-                    "updated_at": data.get("updated_at"),
-                    "type": data.get("type", "chat")
-                })
-        except:
-            continue
-    chats.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+                chats.append({"chatId": data.get("chatId"), "title": data.get("title", "Untitled")})
+        except: continue
     return jsonify(chats)
 
 @app.route("/api/history/<chat_id>", methods=["GET"])
 def get_single_chat(chat_id):
     user_id = get_user_identifier()
-    if not user_id:
-        return jsonify({"error": "Unauthorized"}), 401
-
-    safe_id = sanitize_filename(chat_id)
-    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
-    filepath = saved_dir / f"{safe_id}.json"
-
-    if not filepath.exists():
-        return jsonify({"error": "Not found"}), 404
-
-    with open(filepath, 'r', encoding='utf-8') as f:
-        return jsonify(json.load(f))
+    if not user_id: return jsonify({"error": "Unauthorized"}), 401
+    filepath = pathlib.Path("./saved_chats") / sanitize_filename(user_id) / f"{sanitize_filename(chat_id)}.json"
+    if not filepath.exists(): return jsonify({"error": "Not found"}), 404
+    with open(filepath, 'r') as f: return jsonify(json.load(f))
 
 @app.route("/api/save_chat", methods=["POST"])
 def save_chat():
-    try:
-        user_id = get_user_identifier()
-        if not user_id:
-            return jsonify({"error": "Unauthorized"}), 401
-
-        data = request.get_json(force=True) or {}
-        chat_id = data.get("chatId")
-        title = data.get("title", "Untitled")
-        history = data.get("history", [])
-        chat_type = data.get("type", "chat")
-
-        if not chat_id:
-            return jsonify({"error": "Missing chatId"}), 400
-
-        saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
-        saved_dir.mkdir(parents=True, exist_ok=True)
-
-        safe_filename = f"{sanitize_filename(chat_id)}.json"
-        filepath = saved_dir / safe_filename
-
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump({
-                "chatId": chat_id,
-                "title": title,
-                "updated_at": datetime.utcnow().isoformat(),
-                "history": history,
-                "type": chat_type
-            }, f, ensure_ascii=False, indent=2)
-
-        return jsonify({"ok": True})
-
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
+    user_id = get_user_identifier()
+    if not user_id: return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(force=True)
+    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
+    saved_dir.mkdir(parents=True, exist_ok=True)
+    with open(saved_dir / f"{sanitize_filename(data.get('chatId'))}.json", "w") as f:
+        json.dump(data, f, indent=2)
+    return jsonify({"ok": True})
 
 @app.route("/api/delete_history", methods=["POST"])
 def delete_history():
-    try:
-        user_id = get_user_identifier()
-        if not user_id:
-            return jsonify({"error": "Unauthorized"}), 401
-            
-        saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
-        if saved_dir.exists():
-            shutil.rmtree(saved_dir) 
-            
-        return jsonify({"ok": True})
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
+    user_id = get_user_identifier()
+    if not user_id: return jsonify({"error": "Unauthorized"}), 401
+    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
+    if saved_dir.exists(): shutil.rmtree(saved_dir)
+    return jsonify({"ok": True})
 
 @app.route("/api/greetings", methods=["GET"])
 def get_greeting():
     import random
     try:
+        # 1. Define the path to greetings.txt
         greeting_file = os.path.join(current_dir, "greetings.txt")
-        lines = []
+        options = []
+        
+        # 2. Try to read from file
         if os.path.exists(greeting_file):
             with open(greeting_file, "r", encoding="utf-8") as f:
-                lines = [line.strip() for line in f if line.strip()]
+                options = [line.strip() for line in f if line.strip()]
         
-        if not lines:
-            lines = [
-                "From One Intelligence, Many",
-                "Build Your Own Intelligence.",
-                "AI: Assembled."
+        # 3. If file is missing or empty, fallback to defaults + Easter Eggs
+        if not options:
+            defaults = [
+                "What If - Upside Down", 
+                "What If - Mirror World", 
+                "ZERO GRAVITY", 
+                "How can I assist you today?"
             ]
+            # Weigh standard greeting higher so Easter eggs are rare
+            options = defaults + ["How can I assist you today?"] * 6
             
-        selected = random.choice(lines)
-        cleaned = re.sub(r"'", "", selected).strip()
+        selected_line = random.choice(options)
         
-        return jsonify({"greeting": cleaned})
+        # Split by '--' to separate main greeting from subtext
+        parts = selected_line.split("--")
+        main_text = parts[0].strip()
+        sub_text = parts[1].strip() if len(parts) > 1 else ""
+
+        return jsonify({"greeting": main_text, "subtext": sub_text})
         
     except Exception as e:
-        return jsonify({"greeting": "Build Your Own Intelligence."})
+        print(f"Error loading greetings: {e}")
+        return jsonify({"greeting": "How can I assist you today?", "subtext": ""})
 
 @app.route("/api/ask", methods=["POST"])
 def ask():
-    # If the Archimedes module failed to load, return error
     if arch is None:
-        return jsonify({"error": "Backend not initialized. Check server logs."}), 500
+        return jsonify({"error": "Backend not initialized."}), 500
     
     data = request.get_json(force=True) or {}
     prompt = data.get("prompt")
-    mode = data.get("mode", "efficient") # Extract Mode
+    history = data.get("history", [])
     
-    if not prompt:
-        return jsonify({"error": "Missing 'prompt'"}), 400
+    if not prompt: return jsonify({"error": "Missing 'prompt'"}), 400
 
     def generate():
         try:
-            # === DESIGN MODE BRANCH (Fully Streamed) ===
-            if mode == 'design':
-                if not arch.architect_chain:
-                    yield json.dumps({"error": "Design module not initialized."}) + "\n"
-                    return
+            # 1. Router Step
+            router_raw = ""
+            intent = "CHAT"
+            try:
+                for chunk in arch.router_chain.stream({"request": prompt[:1000]}):
+                    router_raw += chunk
+                    yield json.dumps({"thinking": chunk}) + "\n"
                 
-                try:
-                    # 1. ARCHITECT Blueprint - Streamed
-                    yield json.dumps({"status": "Architect: Designing your custom AI..."}) + "\n"
-                    blueprint = ""
-                    for chunk in arch.architect_chain.stream({"request": prompt}):
-                        blueprint += chunk
-                        yield json.dumps({"thinking": chunk}) + "\n" # Send blueprint chunks to thinking UI
-                    
-                    # 2. DRAFTER Full draft - Streamed
-                    yield json.dumps({"status": "Drafter: Writing Flask + HTML frontend..."}) + "\n"
-                    draft = ""
-                    for chunk in arch.drafter_chain.stream({"request": blueprint}):
-                        draft += chunk
-                        yield json.dumps({"thinking": chunk}) + "\n" # Send draft chunks to thinking UI
-                    
-                    # 3. CRITIC Feedback - Streamed
-                    yield json.dumps({"status": "Critic: Code review in progress..."}) + "\n"
-                    critique = ""
-                    for chunk in arch.critic_chain.stream({"request": blueprint, "draft": draft}):
-                        critique += chunk
-                        yield json.dumps({"thinking": chunk}) + "\n" # Send critique chunks to thinking UI
-                    
-                    # 4. REFINER Stream final polished code + instructions
-                    yield json.dumps({"status": "Refiner: Generating final app..."}) + "\n"
-                    for chunk in arch.refiner_chain.stream({
-                        "request": blueprint, 
-                        "draft": draft, 
-                        "critique": critique
-                    }):
-                        yield json.dumps({"chunk": chunk}) + "\n"
-                    
-                    # Final Marker
-                    yield json.dumps({"chunk": "\n**Your custom AI is ready!**"}) + "\n"
-                    return
-                    
-                except Exception as e:
-                    import traceback
-                    error_detail = traceback.format_exc()
-                    yield json.dumps({"error": f"Design failed: {str(e)}\n\n{error_detail}"}) + "\n"
-                    return
-
-            # === STANDARD CHAT/CODE BRANCH ===
-            
-            # Default to CODE logic (Agentic Team)
-            intent = "CODE"
-            
-            if mode == "speed":
-                # User EXPLICITLY requested Fast mode. Skip Router. Force CHAT.
+                clean_json = router_raw.replace('```json', '').replace('```', '').strip()
+                parsed_router = json.loads(clean_json)
+                intent = parsed_router.get("intent", "CHAT").upper()
+                yield json.dumps({"title": parsed_router.get("title", "Conversation")}) + "\n"
+                
+            except Exception:
                 intent = "CHAT"
-                yield json.dumps({"title": "Fast Chat"}) + "\n"
-            else:
-                try:
-                    if arch.router_chain:
-                        # Send limited context to router to avoid token overflow
-                        router_input = prompt[:2000]
-                        
-                        # [FIX] Stream the Router for a single chunk response, then parse
-                        router_raw = ""
-                        for chunk in arch.router_chain.stream({"request": router_input}):
-                            router_raw += chunk
-                            yield json.dumps({"thinking": chunk}) + "\n"
-                        
-                        # Attempt to parse JSON
-                        clean_json = router_raw.replace('```json', '').replace('```', '').strip()
-                        
-                        try:
-                            parsed_router = json.loads(clean_json)
-                            intent = parsed_router.get("intent", "CODE").upper()
-                            title = parsed_router.get("title", "New Conversation")
-                            
-                            # 1. SEND TITLE IMMEDIATELY
-                            yield json.dumps({"title": title}) + "\n"
-                            
-                        except Exception:
-                            # Fallback if parsing fails
-                            intent = "CHAT"
-                            yield json.dumps({"title": "Archimedes Chat"}) + "\n"
 
-                except Exception as e:
-                    print(f"Router Error: {e}")
-                    pass 
-
-            if "CHAT" in intent:
-                # === CHAT MODE (FAST / READ MODE) ===
-                yield json.dumps({"status": "Thinking..."}) + "\n"
-                
-                # Stream response
-                for chunk in arch.chat_chain.stream({"request": prompt}):
+            # 2. Execution Step
+            if intent == "CODE":
+                yield json.dumps({"status": "Generating code..."}) + "\n"
+                for chunk in arch.coder_chain.stream({"request": prompt, "history": str(history)}):
                     yield json.dumps({"chunk": chunk}) + "\n"
-                    
-                return # STOP HERE
-
-            # === CODE MODE (SPECIALIST TEAM - FULLY STREAMED) ===
-            
-            # 1. DRAFTER STEP (Streamed)
-            yield json.dumps({"status": "Drafting initial solution..."}) + "\n"
-            draft = ""
-            for chunk in arch.drafter_chain.stream({"request": prompt}):
-                draft += chunk
-                yield json.dumps({"thinking": chunk}) + "\n" # Send draft chunks to thinking UI
-            
-            # 2. CRITIC STEP (Streamed)
-            yield json.dumps({"status": "Reviewing code logic..."}) + "\n"
-            critique = ""
-            for chunk in arch.critic_chain.stream({"request": prompt, "draft": draft}):
-                critique += chunk
-                yield json.dumps({"thinking": chunk}) + "\n" # Send critique chunks to thinking UI
-            
-            # 3. REFINER STEP (Streamed to Main Output)
-            yield json.dumps({"status": "Polishing final code..."}) + "\n"
-            
-            # Streaming the Refiner response token by token
-            for chunk in arch.refiner_chain.stream({
-                "request": prompt, 
-                "draft": draft, 
-                "critique": critique
-            }):
-                # Send chunk to frontend immediately
-                yield json.dumps({"chunk": chunk}) + "\n"
+            else:
+                yield json.dumps({"status": "Thinking..."}) + "\n"
+                for chunk in arch.chat_chain.stream({"request": prompt, "history": str(history)}):
+                    yield json.dumps({"chunk": chunk}) + "\n"
 
         except Exception as e:
             traceback.print_exc()
             yield json.dumps({"error": str(e)}) + "\n"
 
-    # [FIX] Force Nginx/Render to NOT buffer the response so streaming works immediately
     response = Response(stream_with_context(generate()), mimetype="application/json")
-    response.headers["X-Accel-Buffering"] = "no"
-    response.headers["Cache-Control"] = "no-cache"
-    response.headers["Connection"] = "keep-alive"
     return response
 
 if __name__ == "__main__":
