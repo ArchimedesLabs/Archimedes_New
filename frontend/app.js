@@ -1092,4 +1092,4 @@ function escapeHtml(unsafe) {
     return unsafe.replace(/[&<>"']/g, function(m) {
       return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#039;"})[m];
     });
-}
+} 
