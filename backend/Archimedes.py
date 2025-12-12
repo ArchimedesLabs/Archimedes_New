@@ -26,28 +26,26 @@ router_chain = None
 search_tool = None
 
 try:
-    # --- SEARCH TOOL: TAVILY (Updated Package) ---
+    # --- SEARCH TOOL: TAVILY (Aggressive Mode) ---
     try:
-        # Try importing from the new recommended package first
         from langchain_tavily import TavilySearchResults
         
         if os.getenv("TAVILY_API_KEY"):
-            # max_results=5 helps get full sports tables
-            search_tool = TavilySearchResults(max_results=5)
-            print(">> Search Module: Active (Tavily AI)")
+            # Increased max_results to 6 for better accuracy
+            search_tool = TavilySearchResults(max_results=6)
+            print(">> Search Module: Active (Tavily AI - High Efficiency)")
         else:
             print(">> Warning: TAVILY_API_KEY not found in .env")
             search_tool = None
             
     except ImportError:
-        # Fallback if the new package isn't installed
         try:
             from langchain_community.tools.tavily_search import TavilySearchResults
             if os.getenv("TAVILY_API_KEY"):
-                search_tool = TavilySearchResults(max_results=5)
+                search_tool = TavilySearchResults(max_results=6)
                 print(">> Search Module: Active (Community Version)")
         except ImportError:
-            print(">> Warning: 'langchain-tavily' not found. Run: pip install langchain-tavily")
+            print(">> Warning: 'langchain-tavily' not found.")
             search_tool = None
     except Exception as e:
         print(f">> Search Module Error: {e}")
@@ -79,28 +77,32 @@ try:
 
     # --- Prompts ------------------------------------------------
 
-    # --- ROUTER PROMPT ---
-    search_option = "4. SEARCH: For current events, news, sports scores, live tables, weather." if search_tool else ""
+    # --- ROUTER PROMPT (OPTIMIZED FOR EFFICIENCY) ---
+    search_option = "4. SEARCH: For current events, news, sports scores, live tables, prices, weather, or recent tech." if search_tool else ""
     
-    # CRITICAL FIX: We use double braces {{ }} for the JSON format so Python doesn't think it's a variable.
     router_template = f"""
-You are the Archimedes Orchestrator. Analyze the request and assign the best specialist.
+You are the Archimedes Orchestrator. Your goal is to route the user to the correct specialist.
 
 Available Specialists:
-1. CODE: For programming, debugging, HTML/CSS.
-2. MATH: For calculations, logic, physics.
-3. STORY: For creative writing, fiction.
+1. CODE: For programming, debugging, HTML/CSS/Python/JS.
+2. MATH: For calculations, logic puzzles, physics.
+3. STORY: For creative writing, fiction, poems.
 {search_option}
-5. CHAT: For general greetings, history, philosophy.
+5. CHAT: For general greetings, history (pre-2023), philosophy, or casual conversation.
+
+CRITICAL RULES FOR "SEARCH":
+- If the user asks about "current", "latest", "today", "now", "news", "price", "score", "winner", or "table", YOU MUST CHOOSE "SEARCH".
+- If the user asks for a factual list that changes over time (like "best phones 2024", "UCL standings"), CHOOSE "SEARCH".
+- Do not assume you know the answer if it involves data after 2023.
 
 Instructions:
 1. Review HISTORY for context.
-2. Determine Intent.
+2. Determine Intent based on the rules above.
 3. Generate a concise Title.
 4. Refine Prompt:
    - CODE: Add "Include comments."
    - MATH: Add "Step-by-step."
-   - SEARCH: Create a precise search query (e.g., "current UEFA Champions League table standings").
+   - SEARCH: Strip conversational fluff. Convert to a keyword-heavy search query (e.g. "Who won the game?" -> "Winner of [Game Name] today score").
 5. Return ONLY JSON.
 
 Format:
@@ -138,11 +140,13 @@ CURRENT USER REQUEST: {{request}}
         ("human", "HISTORY: {history}\n\nMESSAGE: {request}")
     ])
 
-    # Search Response Prompt
+    # Search Response Prompt (Optimized)
     search_response_prompt = ChatPromptTemplate.from_messages([
         ("system", "You are a helpful assistant with access to real-time info. "
-                   "Answer strictly based on the provided Search Results. "
-                   "If asking for a table (like sports standings), format the data into a Markdown table."),
+                   "1. Answer strictly based on the provided Search Results. "
+                   "2. If the user asks for a list or table (like standings), format it as a Markdown Table. "
+                   "3. If the results are empty or irrelevant, admit you couldn't find the info. "
+                   "4. Cite your sources if possible."),
         ("human", "HISTORY: {history}\n\nSEARCH RESULTS: {context}\n\nUSER QUESTION: {request}")
     ])
 
