@@ -11,3 +11,5 @@ requests
 werkzeug
 pymongo
 dnspython
+langchain-community
+tavily-python
