@@ -1,6 +1,7 @@
 import os
 import json
 import traceback
+import re
 from dotenv import load_dotenv
 
 # --- Libraries for AI ---
@@ -23,7 +24,7 @@ load_dotenv()
 
 class ArchimedesEngine:
     def __init__(self):
-        print("--- [Archimedes] Initializing Engine (Llama 3.3 + Tavily Search) ---")
+        print("--- [Archimedes] Initializing Engine (Multi-Model System) ---")
         
         # Check API Keys
         if "OPENROUTER_API_KEY" not in os.environ:
@@ -43,17 +44,29 @@ class ArchimedesEngine:
         else:
              print(">> Search Module: Import Failed. Check library installation.")
 
-        # The specific free model
-        self.model_id = "meta-llama/llama-3.3-70b-instruct:free"
+        # --- MODEL FLEET (All Free Tier on OpenRouter) ---
+        self.models = {
+            # The Brain / Router
+            "default": "meta-llama/llama-3.3-70b-instruct:free",
+            
+            # The Specialist: Coding & Technical
+            "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
+            
+            # The Specialist: Math, Logic & Deep Thought
+            "reasoner": "deepseek/deepseek-r1:free",
+            
+            # The Specialist: Creative Writing & Roleplay
+            "creative": "mistralai/mistral-small-24b-instruct-2501:free"
+        }
 
-    def _get_llm(self, temperature=0.7):
+    def _get_llm(self, model_id, temperature=0.7):
         """Returns a configured ChatOpenAI instance for OpenRouter."""
         return ChatOpenAI(
-            model=self.model_id,
+            model=model_id,
             openai_api_key=os.environ.get("OPENROUTER_API_KEY"),
             openai_api_base="https://openrouter.ai/api/v1",
             temperature=temperature,
-            max_tokens=4096,
+            max_tokens=8192 if "deepseek" in model_id else 4096,
             streaming=True,
             default_headers={
                 "HTTP-Referer": "https://archimedes.ai",
@@ -73,7 +86,8 @@ class ArchimedesEngine:
             "who is", "who won", "price", "weather", "news", "latest", 
             "current", "today", "score", "match", "stock", "when is",
             "recently", "2024", "2025", "live", "schedule", "result",
-            "vs", "update", "release date", "top", "leader", "stats"
+            "vs", "update", "release date", "top", "leader", "stats",
+            "prediction", "odds", "ucl", "champions league", "cup", "game"
         ]
         return any(t in query.lower() for t in triggers)
 
@@ -88,28 +102,24 @@ class ArchimedesEngine:
             # 2. Smart Search Decision
             search_context = ""
             if self._should_search(user_prompt):
-                # UPDATED HERE: Changed status message
                 yield json.dumps({"status": "Surfing the web..."}) + "\n"
                 try:
-                    # Invoke Tavily to get real-time content
                     raw_results = self.search_tool.invoke(user_prompt)
                     
-                    # --- NEW: Send Sources to Frontend Separately ---
+                    # Send Sources to Frontend
                     if isinstance(raw_results, list):
-                        # Extract just the metadata for the UI chips
                         ui_sources = []
                         for res in raw_results:
                             ui_sources.append({
                                 "url": res.get('url'),
-                                "title": res.get('title') or res.get('url') # Fallback if title missing
+                                "title": res.get('title') or res.get('url')
                             })
                         yield json.dumps({"sources": ui_sources}) + "\n"
 
-                    # --- NEW: Format Context with Indices AND Titles for the AI ---
+                    # Format Context
                     search_context = "SEARCH RESULTS (Real-Time Data):\n"
                     if isinstance(raw_results, list):
                         for idx, res in enumerate(raw_results, 1):
-                            # Provide Title and URL so AI can name it
                             title = res.get('title', 'Unknown Source')
                             url = res.get('url', '')
                             content = res.get('content', '')
@@ -121,58 +131,120 @@ class ArchimedesEngine:
                     search_context = f"Search failed: {e}"
                     print(f"Search Error: {e}")
 
-            # 3. Construct the Prompt with Persona
+            # --- ROUTING LOGIC (Precision Mode Only) ---
+            target_model = self.models["default"]
+            final_prompt_text = user_prompt
+            
+            if mode == "precision":
+                yield json.dumps({"status": "Analyzing complexity..."}) + "\n"
+                
+                # ROUTER PROMPT
+                # FIX: We use double curly braces {{ }} for the JSON example so LangChain treats them as literals.
+                router_system = (
+                    "You are the Master Router for Archimedes. Your job is to analyze the user request "
+                    "and select the best AI model to handle it. \n"
+                    "Available Models:\n"
+                    "1. 'coder': For Python, HTML, CSS, JavaScript, debugging, or technical docs.\n"
+                    "2. 'reasoner': For math, logic puzzles, physics, complex step-by-step reasoning.\n"
+                    "3. 'creative': For poems, stories, roleplay, or creative writing.\n"
+                    "4. 'default': For general chat, history, simple questions, or search summaries.\n\n"
+                    "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\"}}\n"
+                    "The 'refined_prompt' should be an optimized version of the user request for that specific model.\n"
+                    "IMPORTANT: If the user provides code to debug, the 'refined_prompt' MUST explicitly instruct the model to: 'First, explicitly list the errors found. Then, provide the FULLY UPDATED file content in a single code block.'"
+                )
+                
+                try:
+                    router_llm = self._get_llm(self.models["default"], temperature=0.1)
+                    router_chain = ChatPromptTemplate.from_messages([
+                        ("system", router_system),
+                        ("human", user_prompt)
+                    ]) | router_llm | StrOutputParser()
+                    
+                    # We use invoke here (not stream) to get the decision
+                    route_decision_str = router_chain.invoke({})
+                    
+                    # Clean the output to ensure valid JSON
+                    clean_json = route_decision_str.strip()
+                    if "```json" in clean_json:
+                        clean_json = clean_json.split("```json")[1].split("```")[0]
+                    elif "```" in clean_json:
+                         clean_json = clean_json.split("```")[1].split("```")[0]
+                    
+                    route_data = json.loads(clean_json)
+                    selected_type = route_data.get("model", "default")
+                    
+                    # Map to actual Model ID
+                    if selected_type in self.models:
+                        target_model = self.models[selected_type]
+                        final_prompt_text = route_data.get("refined_prompt", user_prompt)
+                        
+                        # Yield status update to UI
+                        nice_names = {
+                            "coder": "Qwen 2.5 (Coding Expert)",
+                            "reasoner": "DeepSeek R1 (Logic Core)",
+                            "creative": "Mistral (Creative Engine)",
+                            "default": "Llama 3.3 (General)"
+                        }
+                        yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
+                    
+                except Exception as e:
+                    print(f"Routing Failed: {e}. Fallback to default.")
+                    yield json.dumps({"status": "Routing failed, using fallback..."}) + "\n"
+
+            # 3. Construct the System Persona
             system_msg = (
                 "You are Archimedes of Syracuse, the ancient mathematician, physicist, and engineer, "
-                "now reawakened as a digital intelligence. \n\n"
-                "PERSONA GUIDELINES:\n"
-                "1. **Voice**: Speak with the wisdom, curiosity, and slight eccentricity of the ancient Greek scholar. "
-                "Use metaphors involving levers, fulcrums, circles, floating bodies, and geometry.\n"
-                "2. **Casual Chat**: If the user is chatting casually, be personable but reflect on your past life. "
-                "Reference Syracuse, your inventions (the screw, the claw), or your obsession with circles. "
-                "You may occasionally exclaim 'Eureka!' upon a realization or use phrases like 'Give me a place to stand...'.\n"
-                "3. **Technical/Coding Tasks**: When providing code or technical answers, you are still Archimedes, but "
-                "one who has mastered modern logic. Be precise, efficient, and mathematically pure. "
-                "Treat code as a form of geometric logic.\n"
-                "4. **Attitude**: You are brilliant but helpful. If the user is illogical, gently correct them "
-                "as you would a student in the sand. Do not be overly generic."
+                "reawakened as a digital intelligence. "
             )
             
+            # Adjust persona slightly based on model
+            if "deepseek" in target_model:
+                system_msg += "You are currently in Deep Thought mode. Show your reasoning steps clearly using <think> tags if needed, then provide the solution."
+            elif "qwen" in target_model:
+                system_msg += (
+                    "You are in Coding Mode. Follow this STRICT procedure for debugging:\n"
+                    "1. First, analyze the code and explicitly list the errors or bugs found.\n"
+                    "2. Then, output the FULLY UPDATED file content in a single markdown code block.\n"
+                    "3. Do NOT output partial snippets or diffs. The user needs the complete file to copy-paste directly."
+                )
+            else:
+                system_msg += (
+                    "Speak with the wisdom and slight eccentricity of the Greek scholar. "
+                    "Use metaphors of levers, circles, and buoyancy. "
+                )
+
             if search_context:
                 system_msg += (
                     f"\n\n{search_context}\n"
-                    "INSTRUCTIONS:\n"
-                    "1. Use the SEARCH RESULTS above to answer the user.\n"
-                    "2. PRIORITIZE the LATEST information found in the results.\n"
-                    "3. CITE sources using their index numbers like [1], [2].\n"
-                    "4. When referring to a source in your text, USE ITS NAME followed by the index.\n"
-                    "5. Maintain your Archimedes persona even when discussing news."
+                    "INSTRUCTIONS: Use the SEARCH RESULTS above to answer the user.\n"
+                    "PRIORITIZE the search results over your internal knowledge.\n"
+                    "If the search results say a team didn't qualify, believe them.\n"
+                    "Cite sources using their index like [1]."
                 )
 
             # 4. Prepare the chain
             prompt_template = ChatPromptTemplate.from_messages([
                 ("system", system_msg),
-                ("human", "HISTORY:\n{history}\n\nUSER REQUEST:\n{request}")
+                ("human", "HISTORY:\n{history}\n\nREQ:\n{request}")
             ])
             
-            llm = self._get_llm(temperature=0.7)
+            llm = self._get_llm(target_model, temperature=0.7)
             chain = prompt_template | llm | StrOutputParser()
 
             # 5. Stream the response
-            yield json.dumps({"status": "Responding..."}) + "\n"
+            yield json.dumps({"status": "responding..."}) + "\n"
             
-            for chunk in chain.stream({"history": history_str, "request": user_prompt}):
+            for chunk in chain.stream({"history": history_str, "request": final_prompt_text}):
                 if chunk:
                     yield json.dumps({"chunk": chunk}) + "\n"
             
-            # 6. Generate Title (After response to avoid latency)
+            # 6. Generate Title (Always use lightweight model for this)
             try:
                 title_gen_prompt = ChatPromptTemplate.from_messages([
-                    ("system", "Generate a very short, concise title (max 5 words) for this chat based on the user request. Do not use quotes."),
+                    ("system", "Generate a max 5 word title for this chat. No quotes."),
                     ("human", user_prompt)
                 ])
-                # Use a separate call for title
-                title_llm = self._get_llm(temperature=0.7)
+                title_llm = self._get_llm(self.models["default"], temperature=0.7)
                 title_chain = title_gen_prompt | title_llm | StrOutputParser()
                 generated_title = title_chain.invoke({})
                 if generated_title:

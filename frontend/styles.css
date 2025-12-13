@@ -883,17 +883,48 @@ body {
     border-radius: 24px;
   }
 
-  /* FIX: Hide "Momentum" text on mobile to give input more space */
-  #currentModeText {
-    display: none;
+  /* --- FIX START: COMPACT MODE SELECTOR --- */
+  
+  /* Shift container closer to Send button and Input */
+  .mode-select-container {
+    margin-left: 5px !important; 
+    margin-right: 2px !important;
   }
+
+  /* Hide Text/Chevron */
+  #currentModeText, 
+  .mode-trigger .mode-chevron {
+    display: none !important;
+  }
+
+  /* Circular Trigger */
   .mode-trigger {
-    min-width: auto;
-    padding: 6px 8px;
+    min-width: auto !important;
+    width: 36px !important;
+    height: 36px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    border-radius: 50% !important; 
+    background: rgba(255, 255, 255, 0.05); 
+    /* Visual correction: Nudge icon down slightly to match Send button baseline */
+    display: flex !important;
+    align-items: center !important;
   }
-  .mode-chevron {
-    margin-left: 4px;
+  
+  /* Fix Icon Size/Position */
+  .mode-trigger .mode-icon-display svg {
+      width: 16px;
+      height: 16px;
+      transform: translateY(1px); /* The vertical shift */
   }
+
+  /* Menu Width */
+  .mode-menu {
+    width: 220px !important; 
+    right: 0;
+  }
+
+  /* --- FIX END --- */
 
   /* FIX: Horizontal scrolling for sources on mobile */
   .sources-area {
