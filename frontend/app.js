@@ -70,9 +70,8 @@ let attachedFiles = [];
 let isSidebarReloading = false;
 let gravityIntervals = []; // Store intervals to stop floating later
 
-// --- ANCIENT MANUSCRIPT & TYPEWRITER EFFECT VARIABLES ---
+// --- ANCIENT MANUSCRIPT EFFECT VARIABLES ---
 let rollingTextInterval = null;
-let typingTitleInterval = null; // New variable for title typing
 const ancientChars = "αβγδεζηθικλμνξοπρστυφχψωΣΔΦΩΠΨ☤☥∞∫∂∇ᚠᚢᚦᚨᚱᚲ";
 
 // SVG Icons
@@ -553,10 +552,6 @@ async function loadConversation(chatId) {
 if(newBtn) {
     newBtn.addEventListener("click", () => { 
         if (isGenerating) return;
-        
-        // Ensure we stop any active animations
-        stopRollingText();
-
         if(messagesEl) messagesEl.innerHTML = ""; 
         
         showEmptyState(true); 
@@ -606,15 +601,13 @@ function stopGeneration() {
         abortController.abort();
         abortController = null;
         updateButtonState('idle');
-        stopRollingText(); // Stop any pending animations
         refreshCodeCanvas();
     }
 }
 
-/* --- ANCIENT MANUSCRIPT & TITLE TYPING FUNCTIONS --- */
+/* --- ANCIENT MANUSCRIPT FUNCTIONS --- */
 function startRollingText() {
     if (rollingTextInterval) clearInterval(rollingTextInterval);
-    if (typingTitleInterval) clearInterval(typingTitleInterval);
     
     // Ensure there is a visible item to animate. 
     // If it's a new chat, the sidebar might be empty, so we inject a temp placeholder.
@@ -644,61 +637,17 @@ function startRollingText() {
     }, 80); // 80ms speed
 }
 
-function animateTitleTyping(finalTitle) {
-    // 1. Stop the random character interval first
-    if (rollingTextInterval) {
-        clearInterval(rollingTextInterval);
-        rollingTextInterval = null;
-    }
-
-    // 2. Find target
-    const target = document.querySelector('.history-item.active');
-    if (!target) {
-        // If for some reason target is lost, just save instantly
-        saveCurrentChat(finalTitle);
-        return;
-    }
-
-    // 3. Remove the 'deciphering' class so the text looks like normal font
-    target.classList.remove('deciphering');
-    
-    // 4. Start Typing
-    let currentIndex = 0;
-    // Clear any previous typing interval to be safe
-    if (typingTitleInterval) clearInterval(typingTitleInterval);
-
-    typingTitleInterval = setInterval(() => {
-        // Incrementally set the text
-        target.textContent = finalTitle.substring(0, currentIndex + 1);
-        currentIndex++;
-
-        // 5. When done, clear interval and persist data
-        if (currentIndex >= finalTitle.length) {
-            clearInterval(typingTitleInterval);
-            typingTitleInterval = null;
-            
-            // Persist the finalized title
-            saveCurrentChat(finalTitle);
-        }
-    }, 50); // Speed of typing
-}
-
 function stopRollingText() {
     if (rollingTextInterval) {
         clearInterval(rollingTextInterval);
         rollingTextInterval = null;
     }
-    if (typingTitleInterval) {
-        clearInterval(typingTitleInterval);
-        typingTitleInterval = null;
-    }
-    
     // Remove the class from the active item
     const target = document.querySelector('.history-item.active');
     if (target) {
         target.classList.remove('deciphering');
     }
-    // Reload sidebar to ensure the real title (or "New Chat") is restored properly if animation was interrupted
+    // Reload sidebar to ensure the real title (or "New Chat") is restored properly
     loadSidebar();
 }
 
@@ -854,8 +803,7 @@ async function onSubmit(e){
             refreshCodeCanvas(finalFullText); 
           }
           else if (data.title) {
-              // CHANGE: Trigger typing animation instead of instant save
-              animateTitleTyping(data.title);
+              saveCurrentChat(data.title); 
           }
           else if (data.error) {
              messageContent.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`;
@@ -884,9 +832,7 @@ async function onSubmit(e){
     
   } finally {
     updateButtonState('idle');
-    // Note: stopRollingText is handled by animateTitleTyping or the fallback call. 
-    // If no title came back (error), we should ensure rolling stops.
-    if (rollingTextInterval) stopRollingText();
+    stopRollingText(); // <--- STOP ROLLING TEXT HERE
   }
 }
 

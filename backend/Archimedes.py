@@ -2,6 +2,7 @@ import os
 import json
 import traceback
 import re
+import random
 from dotenv import load_dotenv
 
 # --- Libraries for AI ---
@@ -26,9 +27,18 @@ class ArchimedesEngine:
     def __init__(self):
         print("--- [Archimedes] Initializing Engine (Multi-Model System) ---")
         
-        # Check API Keys
-        if "OPENROUTER_API_KEY" not in os.environ:
-            print("CRITICAL WARNING: OPENROUTER_API_KEY is missing from .env")
+        # --- API KEY ROTATION LOGIC ---
+        # Scans environment for any variable starting with OPENROUTER_API_KEY
+        self.openrouter_keys = [
+            val for key, val in os.environ.items() 
+            if key.startswith("OPENROUTER_API_KEY") and val.strip()
+        ]
+        
+        if not self.openrouter_keys:
+            print("CRITICAL WARNING: No OPENROUTER_API_KEY found in .env")
+        else:
+            print(f"--- [Archimedes] Loaded {len(self.openrouter_keys)} OpenRouter API Keys for rotation ---")
+
         if "TAVILY_API_KEY" not in os.environ:
             print("CRITICAL WARNING: TAVILY_API_KEY is missing. Search will not work.")
 
@@ -59,11 +69,18 @@ class ArchimedesEngine:
             "creative": "mistralai/mistral-small-24b-instruct-2501:free"
         }
 
-    def _get_llm(self, model_id, temperature=0.7):
-        """Returns a configured ChatOpenAI instance for OpenRouter."""
+    def _get_llm(self, model_id, temperature=0.7, api_key=None):
+        """Returns a configured ChatOpenAI instance for OpenRouter with Random Key Rotation."""
+        
+        # Select a random key from the available pool if not explicitly provided
+        if api_key:
+            selected_key = api_key
+        else:
+            selected_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
+
         return ChatOpenAI(
             model=model_id,
-            openai_api_key=os.environ.get("OPENROUTER_API_KEY"),
+            openai_api_key=selected_key,
             openai_api_base="https://openrouter.ai/api/v1",
             temperature=temperature,
             max_tokens=8192 if "deepseek" in model_id else 4096,
@@ -93,7 +110,7 @@ class ArchimedesEngine:
 
     def process_request(self, user_prompt, history_str, mode="momentum"):
         """
-        Main generator function that streams the AI response.
+        Main generator function that streams the AI response with FAILOVER support.
         """
         try:
             # 1. Yield initial status
@@ -139,7 +156,6 @@ class ArchimedesEngine:
                 yield json.dumps({"status": "Analyzing complexity..."}) + "\n"
                 
                 # ROUTER PROMPT
-                # FIX: We use double curly braces {{ }} for the JSON example so LangChain treats them as literals.
                 router_system = (
                     "You are the Master Router for Archimedes. Your job is to analyze the user request "
                     "and select the best AI model to handle it. \n"
@@ -228,29 +244,74 @@ class ArchimedesEngine:
                 ("human", "HISTORY:\n{history}\n\nREQ:\n{request}")
             ])
             
-            llm = self._get_llm(target_model, temperature=0.7)
-            chain = prompt_template | llm | StrOutputParser()
-
-            # 5. Stream the response
-            yield json.dumps({"status": "responding..."}) + "\n"
+            # --- FAILOVER LOOP ---
+            max_retries = len(self.openrouter_keys) if self.openrouter_keys else 1
+            max_retries = min(max_retries, 5) # Cap at 5 attempts
             
-            for chunk in chain.stream({"history": history_str, "request": final_prompt_text}):
-                if chunk:
-                    yield json.dumps({"chunk": chunk}) + "\n"
+            success = False
+            
+            for attempt in range(max_retries):
+                # Pick a random key from the pool
+                current_key = random.choice(self.openrouter_keys) if self.openrouter_keys else None
+                
+                try:
+                    # Pass the specific key to use for this attempt
+                    llm = self._get_llm(target_model, temperature=0.7, api_key=current_key)
+                    chain = prompt_template | llm | StrOutputParser()
+                    
+                    # Create iterator
+                    stream_generator = chain.stream({"history": history_str, "request": final_prompt_text})
+                    
+                    # Manually fetch first chunk to trigger any immediate API errors
+                    first_chunk = next(stream_generator)
+                    
+                    # If we get here, the key worked
+                    yield json.dumps({"status": "responding..."}) + "\n"
+                    yield json.dumps({"chunk": first_chunk}) + "\n"
+                    
+                    for chunk in stream_generator:
+                        if chunk:
+                            yield json.dumps({"chunk": chunk}) + "\n"
+                            
+                    success = True
+                    break # Success! Exit loop
+                    
+                except StopIteration:
+                    # Stream was empty but no error occurred
+                    success = True
+                    break
+                    
+                except Exception as e:
+                    error_msg = str(e).lower()
+                    # Check for Rate Limit or Quota errors
+                    if "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg:
+                        print(f"FAILOVER: Key failed (429/Quota). Removing from pool.")
+                        if current_key in self.openrouter_keys:
+                            self.openrouter_keys.remove(current_key)
+                        
+                        if attempt < max_retries - 1:
+                            yield json.dumps({"status": "Switching API Key..."}) + "\n"
+                            continue # Retry loop
+                    
+                    # If it's a critical error not related to rate limits, or we're out of retries
+                    if attempt == max_retries - 1:
+                        raise e # Re-raise the error to be caught by outer block
             
             # 6. Generate Title (Always use lightweight model for this)
-            try:
-                title_gen_prompt = ChatPromptTemplate.from_messages([
-                    ("system", "Generate a max 5 word title for this chat. No quotes."),
-                    ("human", user_prompt)
-                ])
-                title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                title_chain = title_gen_prompt | title_llm | StrOutputParser()
-                generated_title = title_chain.invoke({})
-                if generated_title:
-                    yield json.dumps({"title": generated_title.strip().replace('"', '')}) + "\n"
-            except Exception as e:
-                print(f"Title Gen Error: {e}")
+            if success:
+                try:
+                    title_gen_prompt = ChatPromptTemplate.from_messages([
+                        ("system", "Generate a max 5 word title for this chat. No quotes."),
+                        ("human", user_prompt)
+                    ])
+                    # Use a random key for title gen, fail silently if it breaks
+                    title_llm = self._get_llm(self.models["default"], temperature=0.7)
+                    title_chain = title_gen_prompt | title_llm | StrOutputParser()
+                    generated_title = title_chain.invoke({})
+                    if generated_title:
+                        yield json.dumps({"title": generated_title.strip().replace('"', '')}) + "\n"
+                except Exception as e:
+                    print(f"Title Gen Error: {e}")
 
         except Exception as e:
             traceback.print_exc()
