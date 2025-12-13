@@ -65,10 +65,14 @@ let chatHistory = [];
 let isLoggedIn = false;
 let isGenerating = false;
 let abortController = null;
-let currentMode = 'standard'; 
+let currentMode = 'momentum'; // UPDATED DEFAULT
 let attachedFiles = [];
 let isSidebarReloading = false;
 let gravityIntervals = []; // Store intervals to stop floating later
+
+// --- ANCIENT MANUSCRIPT EFFECT VARIABLES ---
+let rollingTextInterval = null;
+const ancientChars = "αβγδεζηθικλμνξοπρστυφχψωΣΔΦΩΠΨ☤☥∞∫∂∇ᚠᚢᚦᚨᚱᚲ";
 
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
@@ -147,6 +151,62 @@ document.addEventListener("DOMContentLoaded", async () => {
                     item.style.display = "none";
                 }
             });
+        });
+    }
+
+    // --- CUSTOM MODE SELECTOR LOGIC ---
+    const modeTrigger = document.getElementById("modeTrigger");
+    const modeMenu = document.getElementById("modeMenu");
+    const modeOptions = document.querySelectorAll(".mode-option");
+    const hiddenInput = document.getElementById("modeSelector");
+    const currentModeText = document.getElementById("currentModeText");
+    const currentModeIcon = document.getElementById("currentModeIcon");
+
+    if (modeTrigger && modeMenu) {
+        // Toggle Menu
+        modeTrigger.addEventListener("click", (e) => {
+            e.stopPropagation();
+            modeMenu.classList.toggle("show");
+            modeTrigger.classList.toggle("active");
+        });
+
+        // Handle Selection
+        modeOptions.forEach(option => {
+            option.addEventListener("click", (e) => {
+                e.stopPropagation();
+                
+                // 1. Update UI Selection State
+                modeOptions.forEach(opt => opt.classList.remove("selected"));
+                option.classList.add("selected");
+
+                // 2. Get Data
+                const value = option.dataset.value;
+                const title = option.querySelector(".mode-option-title").textContent;
+                const iconHTML = option.querySelector(".mode-option-icon").innerHTML;
+
+                // 3. Update Trigger & Hidden Input
+                if (hiddenInput) hiddenInput.value = value;
+                if (currentModeText) currentModeText.textContent = title;
+                if (currentModeIcon) {
+                    currentModeIcon.innerHTML = iconHTML;
+                    // 4. Colorize Trigger Icon based on mode
+                    if(value === 'momentum') currentModeIcon.style.color = '#FFD700'; // Gold
+                    else if(value === 'precision') currentModeIcon.style.color = '#4D6BFE'; // Blue
+                    else currentModeIcon.style.color = ''; // Default
+                }
+
+                // 5. Close Menu
+                modeMenu.classList.remove("show");
+                modeTrigger.classList.remove("active");
+            });
+        });
+
+        // Close when clicking outside
+        document.addEventListener("click", (e) => {
+            if (!modeTrigger.contains(e.target) && !modeMenu.contains(e.target)) {
+                modeMenu.classList.remove("show");
+                modeTrigger.classList.remove("active");
+            }
         });
     }
 });
@@ -545,6 +605,52 @@ function stopGeneration() {
     }
 }
 
+/* --- ANCIENT MANUSCRIPT FUNCTIONS --- */
+function startRollingText() {
+    if (rollingTextInterval) clearInterval(rollingTextInterval);
+    
+    // Ensure there is a visible item to animate. 
+    // If it's a new chat, the sidebar might be empty, so we inject a temp placeholder.
+    let activeItem = document.querySelector('.history-item.active');
+    if (!activeItem && historyListEl) {
+        const tempItem = document.createElement('div');
+        tempItem.className = 'history-item active';
+        tempItem.textContent = "New Chat";
+        historyListEl.prepend(tempItem);
+    }
+
+    rollingTextInterval = setInterval(() => {
+        // We query the selector every tick. This ensures that if loadSidebar() 
+        // rebuilds the DOM (e.g., when title is generated), we immediately 
+        // latch onto the new element without stopping the animation.
+        const target = document.querySelector('.history-item.active');
+        if (target) {
+            target.classList.add('deciphering');
+            let text = "";
+            // Generate a random length string of ancient chars
+            const len = Math.floor(Math.random() * 5) + 8; 
+            for(let i=0; i<len; i++) {
+                text += ancientChars[Math.floor(Math.random() * ancientChars.length)];
+            }
+            target.textContent = text;
+        }
+    }, 80); // 80ms speed
+}
+
+function stopRollingText() {
+    if (rollingTextInterval) {
+        clearInterval(rollingTextInterval);
+        rollingTextInterval = null;
+    }
+    // Remove the class from the active item
+    const target = document.querySelector('.history-item.active');
+    if (target) {
+        target.classList.remove('deciphering');
+    }
+    // Reload sidebar to ensure the real title (or "New Chat") is restored properly
+    loadSidebar();
+}
+
 async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
@@ -563,8 +669,13 @@ async function onSubmit(e){
   }
 
   if (!hasContent) return;
+  
+  // CAPTURE MODE from Hidden Input
+  const modeInput = document.getElementById("modeSelector");
+  const selectedMode = modeInput ? modeInput.value : "momentum"; // UPDATED DEFAULT
 
   updateButtonState('loading');
+  startRollingText(); // <--- START ROLLING TEXT HERE
   abortController = new AbortController();
 
   let userDisplay = rawInput || "Analyze the attached files.";
@@ -598,6 +709,7 @@ async function onSubmit(e){
           </div>
           <div class="thinking-body"></div>
       </div>
+      <div class="sources-area"></div>
       <div class="message-content"></div>
   `;
   botMsgDiv.innerHTML = thinkingHTML;
@@ -611,6 +723,7 @@ async function onSubmit(e){
   const thinkingContainer = botMsgDiv.querySelector('.thinking-container');
   const thinkingLabel = botMsgDiv.querySelector('.thinking-label');
   const thinkingBody = botMsgDiv.querySelector('.thinking-body');
+  const sourcesArea = botMsgDiv.querySelector('.sources-area');
   const messageContent = botMsgDiv.querySelector('.message-content');
   const thinkingIcon = botMsgDiv.querySelector('.thinking-icon');
 
@@ -622,7 +735,8 @@ async function onSubmit(e){
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ 
           prompt: enhancedPrompt, 
-          history: historyPayload 
+          history: historyPayload,
+          mode: selectedMode // SEND MODE TO BACKEND
       }),
       signal: abortController.signal
     });
@@ -664,11 +778,19 @@ async function onSubmit(e){
                   thinkingBody.scrollTop = thinkingBody.scrollHeight;
               }
           }
+          else if (data.sources) {
+              renderSources(data.sources, sourcesArea);
+          }
           else if (data.chunk) {
             if (isFirstChunk) {
               thinkingLabel.textContent = "Finished";
               thinkingIcon.style.animation = 'none';
               thinkingIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4D6BFE" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+              
+              if (sourcesArea.classList.contains('show')) {
+                  thinkingContainer.style.display = 'none';
+              }
+              
               isFirstChunk = false;
             }
             finalFullText += data.chunk;
@@ -710,6 +832,7 @@ async function onSubmit(e){
     
   } finally {
     updateButtonState('idle');
+    stopRollingText(); // <--- STOP ROLLING TEXT HERE
   }
 }
 
@@ -1152,5 +1275,38 @@ function parseAndPushBlock(match, blocksArray) {
 function escapeHtml(unsafe) {
     return unsafe.replace(/[&<>"']/g, function(m) {
       return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#039;"})[m];
+    });
+}
+
+function renderSources(sources, container) {
+    if (!sources || sources.length === 0 || !container) return;
+    
+    container.innerHTML = "";
+    container.classList.add("show");
+    
+    sources.forEach((source, index) => {
+        // Extract domain name (e.g., skysports.com)
+        let domain = source.url;
+        try {
+            const urlObj = new URL(source.url);
+            domain = urlObj.hostname.replace('www.', '');
+        } catch(e) {}
+
+        const chip = document.createElement("a");
+        chip.className = "source-chip";
+        chip.href = source.url;
+        chip.target = "_blank";
+        chip.rel = "noopener noreferrer";
+        
+        // Favicon image using Google's S2 service
+        const favUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
+        
+        chip.innerHTML = `
+            <span class="source-index">${index + 1}</span>
+            <img src="${favUrl}" class="source-favicon" onerror="this.style.display='none'" />
+            <span class="source-title">${domain}</span>
+        `;
+        
+        container.appendChild(chip);
     });
 }

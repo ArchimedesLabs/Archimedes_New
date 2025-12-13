@@ -5,120 +5,188 @@ import pathlib
 import re
 import shutil
 import time
+import threading
+import tempfile
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
-from datetime import datetime, timedelta
-# [CRITICAL FOR RENDER] Import ProxyFix to handle HTTPS behind a proxy
+from datetime import datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
-# Import MongoDB Client
 from pymongo import MongoClient
 
 # Load environment variables
 load_dotenv()
 
-# --- MEMBERSHIP STORE LOGIC (CLOUD DATABASE) ---
-try:
-    mongo_uri = os.getenv("MONGO_URI")
-    if not mongo_uri:
-        raise Exception("No MONGO_URI found")
-
-    client = MongoClient(mongo_uri)
-    db = client.get_database("archimedes_db")
-    members_collection = db.members
-
-    def add_member(email, expiry_iso, name=None, note=None):
-        members_collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
-        new_member = {
-            "email": email, 
-            "expiry": expiry_iso, 
-            "name": name, 
-            "note": note, 
-            "updated_at": datetime.utcnow().isoformat()
-        }
-        members_collection.insert_one(new_member)
-        new_member.pop('_id', None)
-        return new_member
-
-    def get_member(email):
-        member = members_collection.find_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
-        if member:
-            member.pop('_id', None) 
-        return member
-
-    def remove_member(email):
-        result = members_collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
-        return result.deleted_count > 0
-
-    def list_members():
-        members = list(members_collection.find())
-        for m in members:
-            m.pop('_id', None)
-        return members
-
-except Exception as e:
-    # --- FALLBACK: LOCAL FILE SYSTEM ---
-    MEMBERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'members.json')
-
-    def _load_members():
-        if not os.path.exists(MEMBERS_FILE): return []
-        try:
-            with open(MEMBERS_FILE, 'r', encoding='utf-8') as f: return json.load(f)
-        except: return []
-
-    def _save_members(members):
-        try:
-            with open(MEMBERS_FILE, 'w', encoding='utf-8') as f: json.dump(members, f, indent=2)
-        except Exception: pass
-
-    def add_member(email, expiry_iso, name=None, note=None):
-        members = _load_members()
-        members = [m for m in members if m.get('email', '').lower() != email.lower()]
-        new_member = {"email": email, "expiry": expiry_iso, "name": name, "note": note, "updated_at": datetime.utcnow().isoformat()}
-        members.append(new_member)
-        _save_members(members)
-        return new_member
-
-    def get_member(email):
-        members = _load_members()
-        return next((m for m in members if m.get('email', '').lower() == email.lower()), None)
-
-    def remove_member(email):
-        members = _load_members()
-        initial_len = len(members)
-        members = [m for m in members if m.get('email', '').lower() != email.lower()]
-        if len(members) < initial_len:
-            _save_members(members)
-            return True
-        return False
-        
-    def list_members():
-        return _load_members()
-
-# --- FOLDER CONFIGURATION ---
+# --- CONFIGURATION & UTILS ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
 frontend_dir = os.path.join(os.path.dirname(current_dir), 'frontend')
-
-app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
-app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
-app.secret_key = os.getenv('FLASK_SECRET_KEY', 'dev_secret_key_change_this')
-CORS(app, origins=["http://localhost:3000", "http://localhost:8000", "https://*.onrender.com"], supports_credentials=True)
-
-try:
-    import Archimedes as arch
-except Exception as e:
-    arch = None
-    print("Error importing Archimedes module:", e)
-
-# --- OAuth Configuration ---
-oauth = OAuth(app)
-oauth.register(name='google', client_id=os.getenv("GOOGLE_CLIENT_ID"), client_secret=os.getenv("GOOGLE_CLIENT_SECRET"), server_metadata_url='https://accounts.google.com/.well-known/openid-configuration', client_kwargs={'scope': 'openid email profile'})
-oauth.register(name='github', client_id=os.getenv("GITHUB_CLIENT_ID"), client_secret=os.getenv("GITHUB_CLIENT_SECRET"), api_base_url='https://api.github.com/', access_token_url='https://github.com/login/oauth/access_token', authorize_url='https://github.com/login/oauth/authorize', client_kwargs={'scope': 'user:email'}, userinfo_endpoint='https://api.github.com/user/emails')
+saved_chats_dir = pathlib.Path("./saved_chats")
+saved_chats_dir.mkdir(parents=True, exist_ok=True)
 
 def sanitize_filename(name: str):
     name = re.sub(r'[^A-Za-z0-9\-_ ]+', '', str(name)).strip()
     return name[:120].replace(' ', '_')
+
+# --- MANAGER CLASSES ---
+
+class MembershipManager:
+    def __init__(self):
+        self.mongo_uri = os.getenv("MONGO_URI")
+        self.use_mongo = False
+        self.collection = None
+        self.file_lock = threading.Lock() 
+        self.local_file = os.path.join(current_dir, 'members.json')
+        
+        if self.mongo_uri:
+            try:
+                self.client = MongoClient(self.mongo_uri, serverSelectionTimeoutMS=2000)
+                self.client.server_info() 
+                self.db = self.client.get_database("archimedes_db")
+                self.collection = self.db.members
+                self.use_mongo = True
+                print(">> Membership: Connected to MongoDB Cloud")
+            except Exception as e:
+                print(f">> Membership: MongoDB connection failed ({e}). Using local file.")
+
+    def _load_local(self):
+        if not os.path.exists(self.local_file): return []
+        try:
+            with self.file_lock:
+                with open(self.local_file, 'r', encoding='utf-8') as f: return json.load(f)
+        except: return []
+
+    def _save_local(self, members):
+        try:
+            with self.file_lock:
+                fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(self.local_file), text=True)
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                    json.dump(members, f, indent=2)
+                os.replace(tmp_path, self.local_file)
+        except Exception as e:
+            print(f"Error saving members locally: {e}")
+
+    def add_member(self, email, expiry_iso, name=None, note=None):
+        new_member = {
+            "email": email, "expiry": expiry_iso, "name": name, 
+            "note": note, "updated_at": datetime.utcnow().isoformat()
+        }
+        
+        if self.use_mongo:
+            try:
+                self.collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
+                self.collection.insert_one(new_member)
+                new_member.pop('_id', None)
+                return new_member
+            except Exception:
+                pass
+        
+        members = self._load_local()
+        members = [m for m in members if m.get('email', '').lower() != email.lower()]
+        members.append(new_member)
+        self._save_local(members)
+        return new_member
+
+class ChatHistoryManager:
+    def get_user_dir(self, user_id):
+        if not user_id: return None
+        user_path = saved_chats_dir / sanitize_filename(user_id)
+        user_path.mkdir(exist_ok=True)
+        return user_path
+
+    def get_list(self, user_id):
+        user_path = self.get_user_dir(user_id)
+        if not user_path: return []
+        
+        chats = []
+        for f in user_path.glob("*.json"):
+            try:
+                with open(f, 'r', encoding='utf-8') as json_file:
+                    data = json.load(json_file)
+                    chats.append({
+                        "chatId": data.get("chatId"), 
+                        "title": data.get("title", "Untitled"),
+                        "updated_at": data.get("updated_at", "")
+                    })
+            except: continue
+        
+        chats.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+        return chats
+
+    def get_chat(self, user_id, chat_id):
+        user_path = self.get_user_dir(user_id)
+        if not user_path: return None
+        filepath = user_path / f"{sanitize_filename(chat_id)}.json"
+        if not filepath.exists(): return None
+        with open(filepath, 'r', encoding='utf-8') as f: return json.load(f)
+
+    def save_chat(self, user_id, data):
+        user_path = self.get_user_dir(user_id)
+        if not user_path: return False
+        
+        filepath = user_path / f"{sanitize_filename(data.get('chatId'))}.json"
+        
+        tmp_path = filepath.with_suffix('.tmp')
+        try:
+            with open(tmp_path, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2)
+            tmp_path.replace(filepath)
+            return True
+        except Exception as e:
+            print(f"Save error: {e}")
+            if tmp_path.exists(): tmp_path.unlink()
+            return False
+
+    def delete_all(self, user_id):
+        user_path = self.get_user_dir(user_id)
+        if user_path and user_path.exists():
+            shutil.rmtree(user_path)
+            return True
+        return False
+
+# --- APP INITIALIZATION ---
+
+app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
+app.secret_key = os.getenv('FLASK_SECRET_KEY', 'dev_secret_key_change_this')
+
+CORS(app, origins=["http://localhost:3000", "http://localhost:8000", "https://*.onrender.com"], supports_credentials=True)
+
+membership_mgr = MembershipManager()
+history_mgr = ChatHistoryManager()
+
+# --- AI ENGINE LOADING ---
+arch_engine = None
+try:
+    import Archimedes as arch_module
+    arch_engine = arch_module.ArchimedesEngine()
+    print(">> Archimedes Engine: Successfully Loaded.")
+except Exception as e:
+    print(f"\nCRITICAL ERROR: Archimedes Engine failed to load.")
+    print(f"Reason: {e}\n")
+    traceback.print_exc()
+
+# --- OAUTH ---
+oauth = OAuth(app)
+oauth.register(
+    name='google', 
+    client_id=os.getenv("GOOGLE_CLIENT_ID"), 
+    client_secret=os.getenv("GOOGLE_CLIENT_SECRET"), 
+    server_metadata_url='https://accounts.google.com/.well-known/openid-configuration', 
+    client_kwargs={'scope': 'openid email profile'}
+)
+oauth.register(
+    name='github', 
+    client_id=os.getenv("GITHUB_CLIENT_ID"), 
+    client_secret=os.getenv("GITHUB_CLIENT_SECRET"), 
+    api_base_url='https://api.github.com/', 
+    access_token_url='https://github.com/login/oauth/access_token', 
+    authorize_url='https://github.com/login/oauth/authorize', 
+    client_kwargs={'scope': 'user:email'}, 
+    userinfo_endpoint='https://api.github.com/user/emails'
+)
+
+# --- ROUTES ---
 
 def get_user_identifier():
     user = session.get('user')
@@ -130,12 +198,12 @@ def index():
 
 @app.route("/api/health", methods=["GET"])
 def health():
-    ok = arch is not None
+    ok = arch_engine is not None
     user = session.get('user')
-    return make_response(jsonify({"ok": ok, "user": user, "is_plus": True}))
+    return make_response(jsonify({"ok": ok, "user": user}))
 
-@app.route("/auth_popup")
-def auth_popup():
+@app.route('/auth_popup')
+def auth_popup_render():
     return """
     <!doctype html>
     <html lang="en">
@@ -145,53 +213,16 @@ def auth_popup():
         <title>Sign In - Archimedes</title>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
         <style>
-            body {
-                background-color: #161618;
-                color: #ececf1;
-                font-family: 'Inter', -apple-system, sans-serif;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                height: 100vh;
-                margin: 0;
-            }
-            h3 { 
-                margin-bottom: 24px; 
-                font-weight: 600; 
-                font-size: 20px;
-                letter-spacing: -0.5px;
-            }
-            .btn-auth {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 12px;
-                width: 260px;
-                padding: 12px;
-                margin-bottom: 12px;
-                background-color: #252526;
-                border: 1px solid rgba(255,255,255,0.1);
-                border-radius: 8px;
-                color: #fff;
-                text-decoration: none;
-                font-size: 14px;
-                font-weight: 500;
-                transition: all 0.2s;
-                cursor: pointer;
-            }
-            .btn-auth:hover { 
-                background-color: #2a2a2f; 
-                border-color: rgba(255,255,255,0.2); 
-            }
-            .icon { width: 20px; height: 20px; }
+            body { background-color: #161618; color: #ececf1; font-family: 'Inter', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+            h3 { margin-bottom: 24px; font-weight: 600; font-size: 20px; letter-spacing: -0.5px; }
+            .btn-auth { display: flex; align-items: center; justify-content: center; gap: 12px; width: 260px; padding: 12px; margin-bottom: 12px; background-color: #252526; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: #fff; text-decoration: none; font-size: 14px; font-weight: 500; transition: all 0.2s; cursor: pointer; }
+            .btn-auth:hover { background-color: #2a2a2f; border-color: rgba(255,255,255,0.2); }
         </style>
     </head>
     <body>
         <h3>Sign in to Archimedes</h3>
-        
         <a href="/login/google" class="btn-auth">
-            <svg class="icon" viewBox="0 0 24 24">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                 <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                 <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
@@ -199,9 +230,8 @@ def auth_popup():
             </svg>
             <span>Sign in with Google</span>
         </a>
-
         <a href="/login/github" class="btn-auth">
-            <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
             </svg>
             <span>Sign in with GitHub</span>
@@ -234,6 +264,7 @@ def auth(name):
         
         session.permanent = True
         session['user'] = user_info
+        membership_mgr.add_member(user_info['email'], expiry_iso=None, name=user_info['name'])
         return "<script>window.close();</script>"
     except Exception as e:
         return f"Auth failed: {str(e)}", 400
@@ -247,42 +278,29 @@ def logout():
 def get_history():
     user_id = get_user_identifier()
     if not user_id: return jsonify([])
-    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
-    if not saved_dir.exists(): return jsonify([])
-    chats = []
-    for f in saved_dir.glob("*.json"):
-        try:
-            with open(f, 'r') as json_file:
-                data = json.load(json_file)
-                chats.append({"chatId": data.get("chatId"), "title": data.get("title", "Untitled")})
-        except: continue
-    return jsonify(chats)
+    return jsonify(history_mgr.get_list(user_id))
 
 @app.route("/api/history/<chat_id>", methods=["GET"])
 def get_single_chat(chat_id):
     user_id = get_user_identifier()
     if not user_id: return jsonify({"error": "Unauthorized"}), 401
-    filepath = pathlib.Path("./saved_chats") / sanitize_filename(user_id) / f"{sanitize_filename(chat_id)}.json"
-    if not filepath.exists(): return jsonify({"error": "Not found"}), 404
-    with open(filepath, 'r') as f: return jsonify(json.load(f))
+    data = history_mgr.get_chat(user_id, chat_id)
+    if not data: return jsonify({"error": "Not found"}), 404
+    return jsonify(data)
 
 @app.route("/api/save_chat", methods=["POST"])
 def save_chat():
     user_id = get_user_identifier()
     if not user_id: return jsonify({"error": "Unauthorized"}), 401
     data = request.get_json(force=True)
-    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
-    saved_dir.mkdir(parents=True, exist_ok=True)
-    with open(saved_dir / f"{sanitize_filename(data.get('chatId'))}.json", "w") as f:
-        json.dump(data, f, indent=2)
-    return jsonify({"ok": True})
+    success = history_mgr.save_chat(user_id, data)
+    return jsonify({"ok": success})
 
 @app.route("/api/delete_history", methods=["POST"])
 def delete_history():
     user_id = get_user_identifier()
     if not user_id: return jsonify({"error": "Unauthorized"}), 401
-    saved_dir = pathlib.Path("./saved_chats") / sanitize_filename(user_id)
-    if saved_dir.exists(): shutil.rmtree(saved_dir)
+    history_mgr.delete_all(user_id)
     return jsonify({"ok": True})
 
 @app.route("/api/greetings", methods=["GET"])
@@ -294,85 +312,43 @@ def get_greeting():
         if os.path.exists(greeting_file):
             with open(greeting_file, "r", encoding="utf-8") as f:
                 options = [line.strip() for line in f if line.strip()]
-        
         if not options:
             defaults = ["What If - Upside Down", "What If - Mirror World", "ZERO GRAVITY", "How can I assist you today?"]
             options = defaults + ["How can I assist you today?"] * 6
-            
         selected_line = random.choice(options)
         parts = selected_line.split("--")
-        main_text = parts[0].strip()
-        sub_text = parts[1].strip() if len(parts) > 1 else ""
-
-        return jsonify({"greeting": main_text, "subtext": sub_text})
-        
-    except Exception as e:
-        print(f"Error loading greetings: {e}")
+        return jsonify({"greeting": parts[0].strip(), "subtext": parts[1].strip() if len(parts) > 1 else ""})
+    except Exception:
         return jsonify({"greeting": "How can I assist you today?", "subtext": ""})
 
 @app.route("/api/ask", methods=["POST"])
 def ask():
-    if arch is None:
-        return jsonify({"error": "Backend not initialized."}), 500
-    
+    if arch_engine is None:
+        return jsonify({"error": "AI Engine not initialized. Check server logs."}), 500
+
     data = request.get_json(force=True) or {}
-    prompt = data.get("prompt")
+    user_prompt = data.get("prompt", "").strip()
     history = data.get("history", [])
+    mode = data.get("mode", "momentum")
+
+    if not user_prompt: return jsonify({"error": "Empty prompt"}), 400
     
-    if not prompt: return jsonify({"error": "Missing 'prompt'"}), 400
+    # Format history for the engine
+    history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
 
     def generate():
+        start_time = time.time()
         try:
-            # Format history string for models (Last 8 messages to keep context window manageable)
-            history_str = ""
-            if history:
-                for msg in history[-8:]:
-                    role = "USER" if msg.get('role') == 'user' else "AI"
-                    content = msg.get('content', '')
-                    history_str += f"{role}: {content}\n\n"
-
-            # 1. Router Step: Decide Intent and Refine Prompt
-            router_raw = ""
-            intent = "CHAT"
-            final_prompt = prompt
-            
-            try:
-                # Pass history to router so it understands context
-                for chunk in arch.router_chain.stream({"request": prompt[:1500], "history": history_str}):
-                    router_raw += chunk
-                    yield json.dumps({"thinking": chunk}) + "\n"
-                
-                clean_json = router_raw.replace('```json', '').replace('```', '').strip()
-                parsed_router = json.loads(clean_json)
-                
-                intent = parsed_router.get("intent", "CHAT").upper()
-                final_prompt = parsed_router.get("refined_prompt", prompt)
-                
-                # Send title to frontend to update UI
-                yield json.dumps({"title": parsed_router.get("title", "Conversation")}) + "\n"
-                
-            except Exception as e:
-                print("Router error:", e)
-                # Fallback to defaults if router output is malformed
-                intent = "CHAT"
-                final_prompt = prompt
-
-            # 2. Execution Step: Select Specialist
-            yield json.dumps({"status": f"Calling {intent} specialist..."}) + "\n"
-            
-            # Select appropriate chain, default to CHAT if intent not found
-            selected_chain = arch.chains.get(intent, arch.chains["CHAT"])
-            
-            # Pass formattted history string to specialist
-            for chunk in selected_chain.stream({"request": final_prompt, "history": history_str}):
-                yield json.dumps({"chunk": chunk}) + "\n"
-
+            for chunk in arch_engine.process_request(user_prompt, history_str, mode):
+                if time.time() - start_time > 60:
+                    yield json.dumps({"error": "Response timed out."}) + "\n"
+                    break
+                yield chunk
         except Exception as e:
             traceback.print_exc()
-            yield json.dumps({"error": str(e)}) + "\n"
+            yield json.dumps({"error": "Internal AI error."}) + "\n"
 
-    response = Response(stream_with_context(generate()), mimetype="application/json")
-    return response
+    return Response(stream_with_context(generate()), mimetype="application/json")
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)))
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)
