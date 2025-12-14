@@ -28,7 +28,6 @@ class ArchimedesEngine:
         print("--- [Archimedes] Initializing Engine (Multi-Model System) ---")
         
         # --- API KEY ROTATION LOGIC ---
-        # Scans environment for any variable starting with OPENROUTER_API_KEY
         self.openrouter_keys = [
             val for key, val in os.environ.items() 
             if key.startswith("OPENROUTER_API_KEY") and val.strip()
@@ -54,13 +53,13 @@ class ArchimedesEngine:
         else:
              print(">> Search Module: Import Failed. Check library installation.")
 
-        # --- MODEL FLEET (All Free Tier on OpenRouter) ---
+        # --- MODEL FLEET ---
         self.models = {
             # The Brain / Router
             "default": "meta-llama/llama-3.3-70b-instruct:free",
             
-            # The Specialist: Coding & Technical
-            "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
+            # The Specialist: Coding & Technical (FIXED ID: Removed :free to prevent 404)
+            "coder": "qwen/qwen-2.5-coder-32b-instruct",
             
             # The Specialist: Math, Logic & Deep Thought
             "reasoner": "deepseek/deepseek-r1:free",
@@ -93,18 +92,28 @@ class ArchimedesEngine:
 
     def _should_search(self, query):
         """
-        Efficiently determines if the user wants real-time information.
+        Broad keyword check to determine if search MIGHT be needed.
+        In Precision Mode, the Router can override this to force a search.
         """
         if not self.search_tool:
             return False
             
         # Triggers for "Latest Information" and Real-time data
         triggers = [
-            "who is", "who won", "price", "weather", "news", "latest", 
-            "current", "today", "score", "match", "stock", "when is",
-            "recently", "2024", "2025", "live", "schedule", "result",
-            "vs", "update", "release date", "top", "leader", "stats",
-            "prediction", "odds", "ucl", "champions league", "cup", "game"
+            # Direct questions
+            "who is", "who won", "what is", "where is", "when is", "how to", "how do", 
+            "why is", "which", "define", "meaning", "explain",
+            # Time sensitive
+            "price", "weather", "news", "latest", "current", "today", "now",
+            "recently", "2024", "2025", "live", "schedule", "result", "update",
+            "release date", "roadmap", "upcoming",
+            # Entities & Stats
+            "score", "match", "stock", "stats", "vs", "top", "leader", "rank",
+            "prediction", "odds", "ucl", "champions league", "cup", "game",
+            # Tech / Trends
+            "best", "models", "state of the art", "sota", "benchmark", "review",
+            "specs", "features", "documentation", "docs", "library", "install",
+            "error", "fix", "issue"
         ]
         return any(t in query.lower() for t in triggers)
 
@@ -116,12 +125,79 @@ class ArchimedesEngine:
             # 1. Yield initial status
             yield json.dumps({"status": "Thinking..."}) + "\n"
 
-            # 2. Smart Search Decision
+            # Initialize variables
+            perform_search = self._should_search(user_prompt)
+            target_model = self.models["default"]
+            final_prompt_text = user_prompt
             search_context = ""
-            if self._should_search(user_prompt):
+
+            # --- ROUTING LOGIC (Precision Mode Only) ---
+            if mode == "precision":
+                yield json.dumps({"status": "Analyzing context..."}) + "\n"
+                
+                # UPDATED ROUTER PROMPT: Now aware of HISTORY
+                router_system = (
+                    "You are the Master Router for Archimedes. Your job is to analyze the user request IN CONTEXT of the conversation history.\n"
+                    "1. INFER INTENT: If the user says 'openrouter' after asking about 'best models', they mean 'best models on openrouter'.\n"
+                    "2. Select the best AI model.\n"
+                    "3. Decide if REAL-TIME SEARCH is needed (for news, facts, docs, libraries, sports).\n\n"
+                    "Available Models:\n"
+                    "1. 'coder': ONLY for writing code, debugging, or specific programming tasks.\n"
+                    "2. 'reasoner': For math, logic puzzles, physics, complex reasoning.\n"
+                    "3. 'creative': For poems, stories, roleplay.\n"
+                    "4. 'default': For general chat, simple questions, or search summaries.\n\n"
+                    "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}\n"
+                    "IMPORTANT: The 'refined_prompt' MUST be the FULL standalone question derived from history (e.g., 'What are the best models on OpenRouter?')."
+                )
+                
+                try:
+                    router_llm = self._get_llm(self.models["default"], temperature=0.1)
+                    
+                    # UPDATED CHAIN: Passes 'history' to the router
+                    router_chain = ChatPromptTemplate.from_messages([
+                        ("system", router_system),
+                        ("human", "CHAT HISTORY:\n{history}\n\nCURRENT REQUEST:\n{input}")
+                    ]) | router_llm | StrOutputParser()
+                    
+                    # We use invoke here (not stream) to get the decision
+                    route_decision_str = router_chain.invoke({"history": history_str, "input": user_prompt})
+                    
+                    # Clean and Parse JSON safely
+                    clean_json = route_decision_str.strip()
+                    json_match = re.search(r'\{.*\}', clean_json, re.DOTALL)
+                    if json_match:
+                        route_data = json.loads(json_match.group(0))
+                        
+                        selected_type = route_data.get("model", "default")
+                        final_prompt_text = route_data.get("refined_prompt", user_prompt)
+                        
+                        # Router overrides search decision
+                        if route_data.get("search") is True:
+                            perform_search = True
+                        
+                        # Map to actual Model ID
+                        if selected_type in self.models:
+                            target_model = self.models[selected_type]
+                            
+                            # Yield status update to UI
+                            nice_names = {
+                                "coder": "Qwen 2.5 (Coding Expert)",
+                                "reasoner": "DeepSeek R1 (Logic Core)",
+                                "creative": "Mistral (Creative Engine)",
+                                "default": "Llama 3.3 (General)"
+                            }
+                            yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
+                    
+                except Exception as e:
+                    print(f"Routing Failed: {e}. Fallback to default.")
+                    yield json.dumps({"status": "Routing failed, using fallback..."}) + "\n"
+
+            # --- EXECUTE SEARCH (If needed) ---
+            if perform_search and self.search_tool:
                 yield json.dumps({"status": "Surfing the web..."}) + "\n"
                 try:
-                    raw_results = self.search_tool.invoke(user_prompt)
+                    # Search using the REFINED prompt (which now contains the full context)
+                    raw_results = self.search_tool.invoke(final_prompt_text)
                     
                     # Send Sources to Frontend
                     if isinstance(raw_results, list):
@@ -148,66 +224,7 @@ class ArchimedesEngine:
                     search_context = f"Search failed: {e}"
                     print(f"Search Error: {e}")
 
-            # --- ROUTING LOGIC (Precision Mode Only) ---
-            target_model = self.models["default"]
-            final_prompt_text = user_prompt
-            
-            if mode == "precision":
-                yield json.dumps({"status": "Analyzing complexity..."}) + "\n"
-                
-                # ROUTER PROMPT
-                router_system = (
-                    "You are the Master Router for Archimedes. Your job is to analyze the user request "
-                    "and select the best AI model to handle it. \n"
-                    "Available Models:\n"
-                    "1. 'coder': For Python, HTML, CSS, JavaScript, debugging, or technical docs.\n"
-                    "2. 'reasoner': For math, logic puzzles, physics, complex step-by-step reasoning.\n"
-                    "3. 'creative': For poems, stories, roleplay, or creative writing.\n"
-                    "4. 'default': For general chat, history, simple questions, or search summaries.\n\n"
-                    "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\"}}\n"
-                    "The 'refined_prompt' should be an optimized version of the user request for that specific model.\n"
-                    "IMPORTANT: If the user provides code to debug, the 'refined_prompt' MUST explicitly instruct the model to: 'First, explicitly list the errors found. Then, provide the FULLY UPDATED file content in a single code block.'"
-                )
-                
-                try:
-                    router_llm = self._get_llm(self.models["default"], temperature=0.1)
-                    router_chain = ChatPromptTemplate.from_messages([
-                        ("system", router_system),
-                        ("human", user_prompt)
-                    ]) | router_llm | StrOutputParser()
-                    
-                    # We use invoke here (not stream) to get the decision
-                    route_decision_str = router_chain.invoke({})
-                    
-                    # Clean the output to ensure valid JSON
-                    clean_json = route_decision_str.strip()
-                    if "```json" in clean_json:
-                        clean_json = clean_json.split("```json")[1].split("```")[0]
-                    elif "```" in clean_json:
-                         clean_json = clean_json.split("```")[1].split("```")[0]
-                    
-                    route_data = json.loads(clean_json)
-                    selected_type = route_data.get("model", "default")
-                    
-                    # Map to actual Model ID
-                    if selected_type in self.models:
-                        target_model = self.models[selected_type]
-                        final_prompt_text = route_data.get("refined_prompt", user_prompt)
-                        
-                        # Yield status update to UI
-                        nice_names = {
-                            "coder": "Qwen 2.5 (Coding Expert)",
-                            "reasoner": "DeepSeek R1 (Logic Core)",
-                            "creative": "Mistral (Creative Engine)",
-                            "default": "Llama 3.3 (General)"
-                        }
-                        yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
-                    
-                except Exception as e:
-                    print(f"Routing Failed: {e}. Fallback to default.")
-                    yield json.dumps({"status": "Routing failed, using fallback..."}) + "\n"
-
-            # 3. Construct the System Persona
+            # 4. Construct the System Persona
             system_msg = (
                 "You are Archimedes of Syracuse, the ancient mathematician, physicist, and engineer, "
                 "reawakened as a digital intelligence. "
@@ -238,7 +255,7 @@ class ArchimedesEngine:
                     "Cite sources using their index like [1]."
                 )
 
-            # 4. Prepare the chain
+            # 5. Prepare the chain
             prompt_template = ChatPromptTemplate.from_messages([
                 ("system", system_msg),
                 ("human", "HISTORY:\n{history}\n\nREQ:\n{request}")
