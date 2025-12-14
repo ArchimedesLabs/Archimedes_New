@@ -596,26 +596,38 @@ body {
     color: #374151;
 }
 
+/* --- UPDATED SLEEK SEND/MIC BUTTON --- */
 .btn.primary {
-    background: var(--primary);
+    background: transparent; /* No solid background (Ghost) */
     border: none;
-    border-radius: 50%;
-    width: 36px;
-    height: 36px;
-    color: white;
+    width: 40px; 
+    height: 40px;
+    color: var(--text-muted); /* Gray by default (Mic) */
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s;
+    transition: all 0.2s ease;
     flex-shrink: 0;
-    box-shadow: 0 2px 10px rgba(77, 107, 254, 0.3);
+    box-shadow: none; /* Removed heavy shadow */
+    border-radius: 50%;
 }
+
 .btn.primary:hover {
-    background: var(--accent);
-    transform: scale(1.05);
-    box-shadow: 0 4px 15px rgba(77, 107, 254, 0.5);
+    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.05); /* Very subtle hover */
 }
+
+/* When Send is active (Text exists) */
+.btn.primary.can-send {
+    color: var(--primary); /* Blue icon */
+}
+.btn.primary.can-send:hover {
+    background: rgba(77, 107, 254, 0.1); /* Subtle blue hover */
+    transform: none;
+    box-shadow: none;
+}
+
 .btn.primary:active { transform: scale(0.95); }
 .disclaimer { font-size: 11px; color: var(--text-muted); opacity: 0.7; }
 
@@ -1411,16 +1423,15 @@ body {
     transition: none; /* Disable transition for instant text swaps */
 }
 
-/* --- RECORDING STATE --- */
+/* --- RECORDING STATE (PULSING ICON) --- */
 .btn.recording {
-    background-color: #ef4444 !important; /* Red color */
-    color: white !important;
-    animation: pulse-red 1.5s infinite;
-    box-shadow: none !important;
+    color: #ef4444 !important; /* Red icon */
+    background: rgba(239, 68, 68, 0.1) !important; /* Subtle red bg */
+    animation: pulse-recording 1.5s infinite ease-in-out;
 }
 
-@keyframes pulse-red {
-    0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-    70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+@keyframes pulse-recording {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.1); opacity: 0.8; }
+    100% { transform: scale(1); opacity: 1; }
 }
