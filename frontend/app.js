@@ -70,8 +70,11 @@ let attachedFiles = [];
 let isSidebarReloading = false;
 let gravityIntervals = []; // Store intervals to stop floating later
 
+// --- SPEECH RECOGNITION STATE ---
 let isRecording = false;
 let recognition = null;
+let silenceTimer = null; // Timer to track 3s silence
+let baseInputText = "";  // To store text present before recording started
 
 // --- ANCIENT MANUSCRIPT EFFECT VARIABLES ---
 let rollingTextInterval = null;
@@ -102,18 +105,35 @@ document.addEventListener("DOMContentLoaded", async () => {
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         recognition = new SpeechRecognition();
-        recognition.continuous = false; // Stop after one sentence/pause
+        
+        // Continuous true allows us to keep listening until WE decide to stop (the 3s timer)
+        recognition.continuous = true; 
         recognition.interimResults = true; // Show results while talking
         recognition.lang = 'en-US';
 
+        recognition.onstart = () => {
+             // Start the 3 second safety timer immediately. 
+             // If user says nothing for 3s, we stop.
+             resetSilenceTimer();
+        };
+
         recognition.onresult = (event) => {
-            let transcript = '';
-            for (let i = event.resultIndex; i < event.results.length; ++i) {
-                transcript += event.results[i][0].transcript;
+            // User spoke -> Reset the 3-second timer
+            resetSilenceTimer();
+
+            // Reconstruct the full transcript from this recording session
+            let currentSessionTranscript = '';
+            for (let i = 0; i < event.results.length; ++i) {
+                currentSessionTranscript += event.results[i][0].transcript;
             }
+
             if (promptInput) {
-                promptInput.value = transcript;
-                updateButtonState('idle'); // Will switch to Send icon because input has text
+                // Combine what was there before (baseInputText) + new speech
+                // Add a space if we are appending to existing text
+                const separator = (baseInputText.trim().length > 0 && currentSessionTranscript.trim().length > 0) ? " " : "";
+                promptInput.value = baseInputText + separator + currentSessionTranscript;
+                
+                updateButtonState('idle'); 
             }
         };
 
@@ -1405,6 +1425,10 @@ function startRecording() {
     if (!recognition) return;
     try {
         isRecording = true;
+        
+        // Save whatever text was already there so we append, not overwrite
+        baseInputText = promptInput.value;
+        
         recognition.start();
         updateButtonState('idle'); // Updates UI to red pulse
         promptInput.placeholder = "Listening...";
@@ -1418,7 +1442,20 @@ function stopRecording() {
     if (!recognition) return;
     isRecording = false;
     recognition.stop();
+    
+    // Clear timer when manually stopped or auto-stopped
+    if(silenceTimer) clearTimeout(silenceTimer);
+    silenceTimer = null;
+    
     updateButtonState('idle'); // Updates UI back to normal
     promptInput.placeholder = "Ask Archimedes";
     promptInput.focus();
+}
+
+// Helper to reset the 3s auto-stop timer
+function resetSilenceTimer() {
+    if(silenceTimer) clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => {
+        stopRecording();
+    }, 3000); // 3 seconds
 }

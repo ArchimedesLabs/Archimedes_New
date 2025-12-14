@@ -346,7 +346,14 @@ body {
 }
 .history-item { padding: 10px 12px; border-radius: 8px; color: var(--text-main); font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.2s; flex-shrink: 0; }
 .history-item:hover { background: rgba(255, 255, 255, 0.05); }
-.history-item.active { background: rgba(77, 107, 254, 0.15); color: var(--text-main); border: 1px solid rgba(77, 107, 254, 0.3); }
+
+/* --- ACTIVE CHAT: HIGHLIGHT BORDERS ONLY --- */
+.history-item.active { 
+    background: transparent; /* No fill */
+    color: var(--text-main); 
+    border: 1px solid var(--primary); /* Only border */
+    box-shadow: 0 0 10px rgba(77, 107, 254, 0.05); /* Very faint glow */
+}
 
 .sidebar-footer { 
     margin-top: 0; 
@@ -1020,20 +1027,21 @@ body {
     opacity: 0.8;
 }
 
-/* --- THINKING PROCESS (GEMINI STYLE) --- */
+/* --- THINKING PROCESS (SLEEK/TRANSPARENT) --- */
 .thinking-container {
     margin-bottom: 16px;
     border-radius: 12px;
     overflow: hidden;
-    background: transparent; /* No background initially */
+    background: transparent;
     max-width: 100%;
     transition: all 0.3s ease;
 }
 
-/* Expands into a card when clicked */
+/* Expands into a card when clicked - now SLEEK (Border only) */
 .thinking-container.expanded {
-    background: rgba(30, 30, 35, 0.5);
+    background: transparent; /* No background */
     border: 1px solid rgba(255, 255, 255, 0.1);
+    border-left: 2px solid var(--primary); /* subtle accent */
 }
 
 .thinking-header {
@@ -1137,7 +1145,7 @@ body {
 
 /* --- LIGHT THEME ADJUSTMENTS --- */
 .light-theme .thinking-container.expanded { 
-    background: #f9fafb; 
+    background: transparent;
     border-color: #e5e7eb; 
 }
 .light-theme .thinking-header { 
@@ -1197,7 +1205,7 @@ body {
     opacity: 1;
 }
 
-/* --- MODERN MODE SELECTOR (Gemini Style) --- */
+/* --- MODERN MODE SELECTOR (Transparent/Sleek) --- */
 /* UPDATED: Shifted to right side */
 .mode-select-container {
     position: relative;
@@ -1207,8 +1215,8 @@ body {
 }
 
 .mode-trigger {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: transparent; /* SLEEK: Transparent */
+    border: 1px solid transparent; /* SLEEK: No border default */
     color: var(--text-muted);
     font-size: 13px;
     font-weight: 500;
@@ -1225,9 +1233,8 @@ body {
 }
 
 .mode-trigger:hover, .mode-trigger.active {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05); /* Subtle hover */
     color: var(--text-main);
-    border-color: rgba(255, 255, 255, 0.2);
 }
 
 .mode-icon-display {
@@ -1325,10 +1332,8 @@ body {
 
 /* Light Theme Adjustments */
 .light-theme .mode-trigger {
-    background: #ffffff;
-    border-color: #e5e7eb;
+    background: transparent;
     color: #4b5563;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
 }
 .light-theme .mode-trigger:hover {
     background: #f9fafb;
@@ -1434,4 +1439,47 @@ body {
     0% { transform: scale(1); opacity: 1; }
     50% { transform: scale(1.1); opacity: 0.8; }
     100% { transform: scale(1); opacity: 1; }
+}
+
+/* --- FIXED SETTINGS BUTTON WHEN COLLAPSED (DESKTOP ONLY) --- */
+@media (min-width: 769px) {
+    .sidebar.collapsed {
+        overflow: visible; /* Allow settings to pop out */
+    }
+
+    .sidebar.collapsed .brand,
+    .sidebar.collapsed .controls {
+        display: none; /* Hide other sidebar content */
+    }
+
+    .sidebar.collapsed .sidebar-footer {
+        position: fixed !important; /* Override inline style */
+        bottom: 16px;
+        left: 16px;
+        width: auto;
+        min-width: 0;
+        padding: 0;
+        background: transparent;
+        z-index: 200; /* Ensure above main content */
+        border: none;
+    }
+
+    .sidebar.collapsed .sidebar-footer .btn.subtle {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        justify-content: center;
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+
+    .sidebar.collapsed .sidebar-footer .btn.subtle span {
+        display: none; /* Hide text */
+    }
+
+    .sidebar.collapsed .settings-menu {
+        left: 0;
+        bottom: 45px;
+    }
 }
