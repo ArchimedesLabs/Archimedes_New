@@ -70,6 +70,9 @@ let attachedFiles = [];
 let isSidebarReloading = false;
 let gravityIntervals = []; // Store intervals to stop floating later
 
+let isRecording = false;
+let recognition = null;
+
 // --- ANCIENT MANUSCRIPT EFFECT VARIABLES ---
 let rollingTextInterval = null;
 const ancientChars = "αβγδεζηθικλμνξοπρστυφχψωΣΔΦΩΠΨ☤☥∞∫∂∇ᚠᚢᚦᚨᚱᚲ";
@@ -77,6 +80,7 @@ const ancientChars = "αβγδεζηθικλμνξοπρστυφχψωΣΔΦΩΠ
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
 const ICON_STOP = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>`;
+const ICON_MIC = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
 const ICON_FILE = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>`;
 const ICON_CLOSE = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
 
@@ -92,6 +96,47 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadMainGreeting();
     
     if (promptInput) promptInput.focus();
+
+    // --- SPEECH RECOGNITION SETUP ---
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        recognition = new SpeechRecognition();
+        recognition.continuous = false; // Stop after one sentence/pause
+        recognition.interimResults = true; // Show results while talking
+        recognition.lang = 'en-US';
+
+        recognition.onresult = (event) => {
+            let transcript = '';
+            for (let i = event.resultIndex; i < event.results.length; ++i) {
+                transcript += event.results[i][0].transcript;
+            }
+            if (promptInput) {
+                promptInput.value = transcript;
+                updateButtonState('idle'); // Will switch to Send icon because input has text
+            }
+        };
+
+        recognition.onend = () => {
+            stopRecording();
+        };
+
+        recognition.onerror = (event) => {
+            console.error("Speech error", event.error);
+            stopRecording();
+        };
+    } else {
+        console.warn("Speech Recognition API not supported in this browser.");
+    }
+    
+    // --- INPUT LISTENER FOR ICON SWAP ---
+    if (promptInput) {
+        promptInput.addEventListener("input", () => {
+            updateButtonState('idle');
+        });
+    }
+
+    // INITIAL BUTTON CHECK
+    updateButtonState('idle');
     
     // --- MOBILE LOGIC ---
     if (window.innerWidth <= 768) {
@@ -572,10 +617,27 @@ if(newBtn) {
 
 if (sendBtn) {
     sendBtn.addEventListener("click", (e) => {
+        e.preventDefault(); // Always prevent default first
+
+        // 1. If Generating -> STOP
         if (isGenerating) {
-            e.preventDefault();
             e.stopPropagation();
             stopGeneration();
+            return;
+        }
+
+        // 2. If Input has text -> SEND
+        const hasText = promptInput.value.trim().length > 0;
+        if (hasText) {
+            onSubmit(e); // Trigger the submit function manually
+            return;
+        }
+
+        // 3. If Input empty -> TOGGLE MIC
+        if (isRecording) {
+            stopRecording();
+        } else {
+            startRecording();
         }
     });
 }
@@ -587,12 +649,35 @@ if (promptForm) {
 function updateButtonState(state) {
     if (!sendBtn) return;
     
+    // PRIORITY 1: Generating (Show Stop Square)
     if (state === 'loading') {
         isGenerating = true;
         sendBtn.innerHTML = ICON_STOP;
-    } else {
-        isGenerating = false;
+        sendBtn.classList.remove('recording');
+        return;
+    } 
+    
+    isGenerating = false;
+
+    // PRIORITY 2: Input has Text (Show Send Plane)
+    const hasText = promptInput && promptInput.value.trim().length > 0;
+    if (hasText) {
         sendBtn.innerHTML = ICON_SEND;
+        sendBtn.classList.remove('recording');
+        return;
+    }
+
+    // PRIORITY 3: Input Empty (Show Mic)
+    // If not supported, keep Send icon, otherwise Mic
+    if (recognition) {
+        sendBtn.innerHTML = ICON_MIC;
+        if (isRecording) {
+            sendBtn.classList.add('recording');
+        } else {
+            sendBtn.classList.remove('recording');
+        }
+    } else {
+        sendBtn.innerHTML = ICON_SEND; // Fallback if no speech API
     }
 }
 
@@ -1309,4 +1394,26 @@ function renderSources(sources, container) {
         
         container.appendChild(chip);
     });
+}
+
+function startRecording() {
+    if (!recognition) return;
+    try {
+        isRecording = true;
+        recognition.start();
+        updateButtonState('idle'); // Updates UI to red pulse
+        promptInput.placeholder = "Listening...";
+    } catch (e) {
+        console.error(e);
+        stopRecording();
+    }
+}
+
+function stopRecording() {
+    if (!recognition) return;
+    isRecording = false;
+    recognition.stop();
+    updateButtonState('idle'); // Updates UI back to normal
+    promptInput.placeholder = "Ask Archimedes";
+    promptInput.focus();
 }
