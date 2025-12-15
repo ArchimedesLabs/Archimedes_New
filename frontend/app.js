@@ -408,7 +408,7 @@ async function checkLoginStatus() {
 }
 
 /* =============================================================================
-  FILE UPLOAD LOGIC
+  FILE UPLOAD LOGIC (UPDATED FOR MULTIMODAL)
   =============================================================================
 */
 if (uploadBtn && fileInput) {
@@ -427,26 +427,45 @@ if (uploadBtn && fileInput) {
             }
             if (attachedFiles.some(f => f.name === file.name)) continue;
             
-            // IGNORE IMAGES
-            if (file.type.startsWith('image/')) {
-                alert(`Image analysis is disabled. Skipping ${file.name}`);
-                continue;
-            }
-
+            // Logic to handle Images vs Text
+            const isImage = file.type.startsWith('image/');
+            
             const fileObj = {
                 name: file.name,
-                type: 'text',
+                type: isImage ? 'image' : 'text',
                 content: null
             };
             
             attachedFiles.push(fileObj);
-            const reader = new FileReader();
-            
-            reader.onload = (ev) => {
-                fileObj.content = ev.target.result;
-                renderAttachments();
-            };
-            reader.readAsText(file);
+
+            if (isImage) {
+                // FIX FOR AMAZON NOVA: Convert all images to standard JPEG to avoid MIME type errors
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.width;
+                        canvas.height = img.height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0);
+                        
+                        // Force JPEG format at 0.9 quality
+                        fileObj.content = canvas.toDataURL('image/jpeg', 0.9);
+                        renderAttachments();
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file); 
+            } else {
+                // Handle text files normally
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    fileObj.content = ev.target.result; 
+                    renderAttachments();
+                };
+                reader.readAsText(file);
+            }
         }
         fileInput.value = "";
     });
@@ -770,6 +789,9 @@ async function onSubmit(e){
   let hasContent = !!rawInput;
 
   const textFiles = attachedFiles.filter(f => f.type === 'text');
+  const imageFiles = attachedFiles.filter(f => f.type === 'image');
+
+  // Append text files to prompt
   if (textFiles.length > 0) {
       const fileBlock = textFiles.map(f => 
           `\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`
@@ -778,25 +800,36 @@ async function onSubmit(e){
       hasContent = true;
   }
 
+  // Allow submission if images exist even if text is empty
+  if (imageFiles.length > 0) hasContent = true;
+
   if (!hasContent) return;
   
   // CAPTURE MODE from Hidden Input
   const modeInput = document.getElementById("modeSelector");
-  const selectedMode = modeInput ? modeInput.value : "momentum"; // UPDATED DEFAULT
+  const selectedMode = modeInput ? modeInput.value : "momentum"; 
 
   updateButtonState('loading');
   startRollingText(); // <--- START ROLLING TEXT HERE
   abortController = new AbortController();
 
-  let userDisplay = rawInput || "Analyze the attached files.";
+  let userDisplay = rawInput || (imageFiles.length > 0 ? "Analyze this image." : "Analyze the attached files.");
+  
+  // Prepare visual list of attachments for the chat bubble
+  const attNames = attachedFiles.map(f => f.name).join(', ');
   if (attachedFiles.length > 0) {
-      userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attachedFiles.map(f=>f.name).join(', ')}]</span>`;
+      userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attNames}]</span>`;
   }
 
   // 1. Capture user msg, DON'T scroll bottom yet
   const userMsgDiv = appendMessage(userDisplay, "user", false);
+  
+  // Push text to history (Text only for history to keep it light)
   chatHistory.push({ role: "user", content: enhancedPrompt });
   
+  // Extract Base64 strings for images
+  const imagesPayload = imageFiles.map(f => f.content);
+
   promptInput.value = "";
   attachedFiles = [];
   renderAttachments();
@@ -846,7 +879,8 @@ async function onSubmit(e){
       body: JSON.stringify({ 
           prompt: enhancedPrompt, 
           history: historyPayload,
-          mode: selectedMode // SEND MODE TO BACKEND
+          mode: selectedMode,
+          images: imagesPayload // SEND IMAGES TO API
       }),
       signal: abortController.signal
     });

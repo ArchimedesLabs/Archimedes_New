@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.messages import HumanMessage, SystemMessage
 
 # --- ROBUST IMPORT: Use langchain_community (Stable) ---
 try:
@@ -25,7 +26,7 @@ load_dotenv()
 
 class ArchimedesEngine:
     def __init__(self):
-        print("--- [Archimedes] Initializing Engine (Multi-Model System) ---")
+        print("--- [Archimedes] Initializing Engine (Multimodal System) ---")
         
         # --- API KEY ROTATION LOGIC ---
         self.openrouter_keys = [
@@ -58,29 +59,32 @@ class ArchimedesEngine:
             # The Brain / Router
             "default": "meta-llama/llama-3.3-70b-instruct:free",
             
-            # The Specialist: Coding & Technical (FIXED ID: Removed :free to prevent 404)
+            # The Specialist: Coding & Technical
             "coder": "qwen/qwen-2.5-coder-32b-instruct",
             
             # The Specialist: Math, Logic & Deep Thought
             "reasoner": "deepseek/deepseek-r1:free",
             
             # The Specialist: Creative Writing & Roleplay
-            "creative": "mistralai/mistral-small-24b-instruct-2501:free"
+            "creative": "mistralai/mistral-small-24b-instruct-2501:free",
+            
+            # The Specialist: Vision
+            "vision": "amazon/nova-2-lite-v1:free"
         }
 
-    def _get_llm(self, model_id, temperature=0.7, api_key=None):
-        """Returns a configured ChatOpenAI instance for OpenRouter with Random Key Rotation."""
+    def _get_llm(self, model_id, temperature=0.7, api_key=None, base_url=None):
+        """Returns a configured ChatOpenAI instance. Supports OpenRouter."""
         
-        # Select a random key from the available pool if not explicitly provided
-        if api_key:
-            selected_key = api_key
-        else:
-            selected_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
+        # Default to OpenRouter if no base_url provided
+        if not base_url:
+            base_url = "https://openrouter.ai/api/v1"
+            if not api_key:
+                api_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
 
         return ChatOpenAI(
             model=model_id,
-            openai_api_key=selected_key,
-            openai_api_base="https://openrouter.ai/api/v1",
+            openai_api_key=api_key,
+            openai_api_base=base_url,
             temperature=temperature,
             max_tokens=8192 if "deepseek" in model_id else 4096,
             streaming=True,
@@ -117,7 +121,7 @@ class ArchimedesEngine:
         ]
         return any(t in query.lower() for t in triggers)
 
-    def process_request(self, user_prompt, history_str, mode="momentum"):
+    def process_request(self, user_prompt, history_str, mode="momentum", images=None):
         """
         Main generator function that streams the AI response with FAILOVER support.
         """
@@ -126,13 +130,27 @@ class ArchimedesEngine:
             yield json.dumps({"status": "Thinking..."}) + "\n"
 
             # Initialize variables
-            perform_search = self._should_search(user_prompt)
-            target_model = self.models["default"]
+            if images is None: images = []
+            
+            # If images are present, we force the use of the Vision model
+            if images:
+                target_model = self.models["vision"]
+                perform_search = False # Usually best to disable search when analyzing an image unless explicitly requested
+                yield json.dumps({"status": "Analyzing Image..."}) + "\n"
+            else:
+                target_model = self.models["default"]
+                perform_search = self._should_search(user_prompt)
+
             final_prompt_text = user_prompt
             search_context = ""
-
-            # --- ROUTING LOGIC (Precision Mode Only) ---
-            if mode == "precision":
+            
+            # Context Variables for API Execution
+            current_api_base = "https://openrouter.ai/api/v1"
+            # Default pool is OpenRouter keys
+            api_keys_pool = self.openrouter_keys if self.openrouter_keys else [] 
+            
+            # --- ROUTING LOGIC (Precision Mode Only, and only if NO images) ---
+            if mode == "precision" and not images:
                 yield json.dumps({"status": "Analyzing context..."}) + "\n"
                 
                 # UPDATED ROUTER PROMPT: Now aware of HISTORY
@@ -231,9 +249,11 @@ class ArchimedesEngine:
             )
             
             # Adjust persona slightly based on model
-            if "deepseek" in target_model:
+            if "vision" in target_model or images:
+                system_msg += "You are capable of sight. Analyze the image provided with precision and clarity."
+            elif "deepseek" in target_model:
                 system_msg += "You are currently in Deep Thought mode. Show your reasoning steps clearly using <think> tags if needed, then provide the solution."
-            elif "qwen" in target_model:
+            elif "coder" in target_model:
                 system_msg += (
                     "You are in Coding Mode. Follow this STRICT procedure for debugging:\n"
                     "1. First, analyze the code and explicitly list the errors or bugs found.\n"
@@ -255,78 +275,93 @@ class ArchimedesEngine:
                     "Cite sources using their index like [1]."
                 )
 
-            # 5. Prepare the chain
-            prompt_template = ChatPromptTemplate.from_messages([
-                ("system", system_msg),
-                ("human", "HISTORY:\n{history}\n\nREQ:\n{request}")
-            ])
+            # 5. Prepare the Chain (Text + Vision)
+            messages = [SystemMessage(content=system_msg)]
             
-            # --- FAILOVER LOOP ---
-            max_retries = len(self.openrouter_keys) if self.openrouter_keys else 1
+            # Add History
+            if history_str:
+                messages.append(HumanMessage(content=f"HISTORY:\n{history_str}"))
+
+            # Add Current Request (Vision or Text)
+            if images:
+                # Construct Multimodal Message for OpenRouter/LangChain
+                content_blocks = [{"type": "text", "text": final_prompt_text}]
+                for img_data in images:
+                    content_blocks.append({
+                        "type": "image_url",
+                        "image_url": {"url": img_data}
+                    })
+                messages.append(HumanMessage(content=content_blocks))
+            else:
+                messages.append(HumanMessage(content=f"REQ:\n{final_prompt_text}"))
+            
+            # --- EXECUTION LOOP ---
+            max_retries = len(api_keys_pool)
+            if max_retries == 0: max_retries = 1
             max_retries = min(max_retries, 5) # Cap at 5 attempts
             
             success = False
             
             for attempt in range(max_retries):
-                # Pick a random key from the pool
-                current_key = random.choice(self.openrouter_keys) if self.openrouter_keys else None
+                # Pick a key
+                current_key = random.choice(api_keys_pool) if api_keys_pool else None
                 
                 try:
-                    # Pass the specific key to use for this attempt
-                    llm = self._get_llm(target_model, temperature=0.7, api_key=current_key)
-                    chain = prompt_template | llm | StrOutputParser()
+                    # Pass specific key and base_url for this attempt
+                    llm = self._get_llm(
+                        target_model, 
+                        temperature=0.7, 
+                        api_key=current_key, 
+                        base_url=current_api_base
+                    )
                     
-                    # Create iterator
-                    stream_generator = chain.stream({"history": history_str, "request": final_prompt_text})
+                    # Invoke LLM
+                    stream_generator = llm.stream(messages)
                     
-                    # Manually fetch first chunk to trigger any immediate API errors
+                    # Manually fetch first chunk
                     first_chunk = next(stream_generator)
                     
                     # If we get here, the key worked
                     yield json.dumps({"status": "responding..."}) + "\n"
-                    yield json.dumps({"chunk": first_chunk}) + "\n"
+                    
+                    # Handle different chunk types
+                    if hasattr(first_chunk, 'content'):
+                        yield json.dumps({"chunk": first_chunk.content}) + "\n"
+                    else:
+                        yield json.dumps({"chunk": str(first_chunk)}) + "\n"
                     
                     for chunk in stream_generator:
-                        if chunk:
-                            yield json.dumps({"chunk": chunk}) + "\n"
+                        content = chunk.content if hasattr(chunk, 'content') else str(chunk)
+                        if content:
+                            yield json.dumps({"chunk": content}) + "\n"
                             
                     success = True
                     break # Success! Exit loop
                     
                 except StopIteration:
-                    # Stream was empty but no error occurred
                     success = True
                     break
                     
                 except Exception as e:
                     error_msg = str(e).lower()
-                    # Check for Rate Limit or Quota errors
-                    if "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg:
-                        print(f"FAILOVER: Key failed (429/Quota). Removing from pool.")
-                        if current_key in self.openrouter_keys:
-                            self.openrouter_keys.remove(current_key)
-                        
-                        if attempt < max_retries - 1:
-                            yield json.dumps({"status": "Switching API Key..."}) + "\n"
-                            continue # Retry loop
+                    print(f"Attempt {attempt+1} Failed: {error_msg}")
                     
-                    # If it's a critical error not related to rate limits, or we're out of retries
+                    # Only remove key if it's an OpenRouter key
+                    if "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg:
+                         if "openrouter" in current_api_base and current_key in api_keys_pool:
+                            api_keys_pool.remove(current_key)
+                        
                     if attempt == max_retries - 1:
-                        raise e # Re-raise the error to be caught by outer block
+                        raise e 
             
-            # 6. Generate Title (Always use lightweight model for this)
+            # 6. Generate Title (Only for text)
             if success:
                 try:
-                    title_gen_prompt = ChatPromptTemplate.from_messages([
-                        ("system", "Generate a max 5 word title for this chat. No quotes."),
-                        ("human", user_prompt)
-                    ])
-                    # Use a random key for title gen, fail silently if it breaks
+                    # Simple title generation using Default (OpenRouter)
                     title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                    title_chain = title_gen_prompt | title_llm | StrOutputParser()
-                    generated_title = title_chain.invoke({})
-                    if generated_title:
-                        yield json.dumps({"title": generated_title.strip().replace('"', '')}) + "\n"
+                    generated_title = title_llm.invoke(f"Generate a 3-5 word title for: {user_prompt[:200]}")
+                    if hasattr(generated_title, 'content'):
+                        yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
                 except Exception as e:
                     print(f"Title Gen Error: {e}")
 

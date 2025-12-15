@@ -330,8 +330,11 @@ def ask():
     user_prompt = data.get("prompt", "").strip()
     history = data.get("history", [])
     mode = data.get("mode", "momentum")
+    
+    # Vision functionality restored for Nova 2 Lite
+    images = data.get("images", [])
 
-    if not user_prompt: return jsonify({"error": "Empty prompt"}), 400
+    if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
     
     # Format history for the engine
     history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
@@ -339,7 +342,8 @@ def ask():
     def generate():
         start_time = time.time()
         try:
-            for chunk in arch_engine.process_request(user_prompt, history_str, mode):
+            # Passed 'images' argument to the engine
+            for chunk in arch_engine.process_request(user_prompt, history_str, mode, images):
                 if time.time() - start_time > 60:
                     yield json.dumps({"error": "Response timed out."}) + "\n"
                     break
