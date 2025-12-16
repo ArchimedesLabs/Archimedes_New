@@ -151,8 +151,7 @@ class ChatHistoryManager:
                     with open(f, 'r', encoding='utf-8') as json_file:
                         data = json.load(json_file)
                         # Avoid duplicates if file system is out of sync with DB
-                        # FIX: Use .get() to avoid KeyError if chatId is missing in legacy data
-                        if not any(c.get('chatId') == data.get("chatId") for c in all_chats):
+                        if not any(c['chatId'] == data.get("chatId") for c in all_chats):
                             all_chats.append({
                                 "chatId": data.get("chatId"), 
                                 "title": data.get("title", "Untitled"),
@@ -161,8 +160,8 @@ class ChatHistoryManager:
                 except: continue
         
         # 3. SORT COMBINED LIST
-        # FIX: Filter out items with no chatId and use .get() for safety during dict creation
-        unique_chats = {c.get('chatId'): c for c in all_chats if c.get('chatId')}.values()
+        # Remove duplicates based on chatId just in case
+        unique_chats = {c['chatId']: c for c in all_chats}.values()
         sorted_chats = sorted(unique_chats, key=lambda x: x.get("updated_at", ""), reverse=True)
         
         return sorted_chats
