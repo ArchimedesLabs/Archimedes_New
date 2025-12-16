@@ -45,7 +45,7 @@ class MongoRouter:
             if uri:
                 try:
                     client = MongoClient(uri, serverSelectionTimeoutMS=2000)
-                    client.server_info()
+                    client.server_info() # Trigger connection check
                     self.clients.append(client)
                     print(f">> Connected to Shard: {key}")
                 except Exception as e:
@@ -54,12 +54,18 @@ class MongoRouter:
         if not self.clients:
             print(">> WARNING: No MongoDB connections available. Falling back to local file storage.")
 
-    def get_db(self, user_identifier):
-        """Returns the TARGET database for WRITING new data (Consistent Hashing)."""
+    def get_write_db(self, user_identifier):
+        """Returns the SPECIFIC database for WRITING new data (Consistent Hashing)."""
         if not self.clients or not user_identifier:
             return None
-        shard_index = zlib.crc32(user_identifier.encode('utf-8')) % len(self.clients)
-        return self.clients[shard_index].get_database("archimedes_db")
+        try:
+            # Ensure identifier is a string before encoding
+            uid_str = str(user_identifier)
+            shard_index = zlib.crc32(uid_str.encode('utf-8')) % len(self.clients)
+            return self.clients[shard_index].get_database("archimedes_db")
+        except Exception as e:
+            print(f">> Error calculating shard: {e}")
+            return None
 
     def get_all_dbs(self):
         """Returns ALL databases for READING (Search everywhere)."""
@@ -98,9 +104,9 @@ class MembershipManager:
         }
         
         # Write to the assigned shard
-        db = mongo_router.get_db(email)
-        if db:
-            try:
+        try:
+            db = mongo_router.get_write_db(email)
+            if db:
                 collection = db.members
                 collection.update_one(
                     {"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}},
@@ -108,8 +114,8 @@ class MembershipManager:
                     upsert=True
                 )
                 return new_member
-            except Exception as e:
-                print(f"Membership Mongo Error: {e}, falling back to local.")
+        except Exception as e:
+            print(f"Membership Mongo Error: {e}, falling back to local.")
         
         members = self._load_local()
         members = [m for m in members if m.get('email', '').lower() != email.lower()]
@@ -120,28 +126,34 @@ class MembershipManager:
 class ChatHistoryManager:
     def get_user_dir(self, user_id):
         if not user_id: return None
-        user_path = saved_chats_dir / sanitize_filename(user_id)
-        user_path.mkdir(exist_ok=True)
-        return user_path
+        try:
+            user_path = saved_chats_dir / sanitize_filename(user_id)
+            user_path.mkdir(parents=True, exist_ok=True)
+            return user_path
+        except Exception as e:
+            print(f">> Error creating user directory: {e}")
+            return None
 
     def get_list(self, user_id):
         if not user_id: return []
         
         all_chats = []
         
-        # 1. READ FROM ALL SHARDS (Aggregation)
-        # We check every connected DB to find user's history, regardless of where they "live" now.
-        dbs = mongo_router.get_all_dbs()
-        if dbs:
-            for db in dbs:
-                try:
-                    cursor = db.chats.find(
-                        {"user_id": user_id},
-                        {"chatId": 1, "title": 1, "updated_at": 1, "_id": 0}
-                    )
-                    all_chats.extend(list(cursor))
-                except Exception as e:
-                    print(f"Error fetching list from a shard: {e}")
+        # 1. READ FROM ALL SHARDS (The Search Party)
+        try:
+            dbs = mongo_router.get_all_dbs()
+            if dbs:
+                for db in dbs:
+                    try:
+                        cursor = db.chats.find(
+                            {"user_id": user_id},
+                            {"chatId": 1, "title": 1, "updated_at": 1, "_id": 0}
+                        )
+                        all_chats.extend(list(cursor))
+                    except Exception as e:
+                        print(f"Error fetching list from a shard: {e}")
+        except Exception as e:
+            print(f">> Global Mongo Read Error: {e}")
 
         # 2. READ FROM LOCAL FILES (Merge)
         user_path = self.get_user_dir(user_id)
@@ -150,7 +162,7 @@ class ChatHistoryManager:
                 try:
                     with open(f, 'r', encoding='utf-8') as json_file:
                         data = json.load(json_file)
-                        # Avoid duplicates if file system is out of sync with DB
+                        # Avoid duplicates
                         if not any(c['chatId'] == data.get("chatId") for c in all_chats):
                             all_chats.append({
                                 "chatId": data.get("chatId"), 
@@ -160,7 +172,6 @@ class ChatHistoryManager:
                 except: continue
         
         # 3. SORT COMBINED LIST
-        # Remove duplicates based on chatId just in case
         unique_chats = {c['chatId']: c for c in all_chats}.values()
         sorted_chats = sorted(unique_chats, key=lambda x: x.get("updated_at", ""), reverse=True)
         
@@ -170,7 +181,6 @@ class ChatHistoryManager:
         if not user_id: return None
 
         # 1. SEARCH ALL SHARDS
-        # Since the chat might be on Shard 0 even if user is mapped to Shard 1
         dbs = mongo_router.get_all_dbs()
         if dbs:
             for db in dbs:
@@ -192,41 +202,53 @@ class ChatHistoryManager:
 
     def save_chat(self, user_id, data):
         if not user_id: return False
-        data['user_id'] = user_id
+        try:
+            data['user_id'] = user_id
+        except Exception:
+            print(">> Error: Data payload is invalid")
+            return False
 
-        # 1. WRITE TO ASSIGNED SHARD ONLY
-        db = mongo_router.get_db(user_id)
-        if db:
-            try:
+        save_success = False
+
+        # 1. WRITE TO ASSIGNED SHARD (Wrapped in Try/Except)
+        try:
+            db = mongo_router.get_write_db(user_id)
+            if db:
                 db.chats.update_one(
                     {"user_id": user_id, "chatId": data.get("chatId")},
                     {"$set": data},
                     upsert=True
                 )
-                return True
-            except Exception as e:
-                print(f"Chat History Mongo Save Error: {e}")
-
-        # 2. Fallback to Files
-        user_path = self.get_user_dir(user_id)
-        if not user_path: return False
-        
-        filepath = user_path / f"{sanitize_filename(data.get('chatId'))}.json"
-        tmp_path = filepath.with_suffix('.tmp')
-        try:
-            with open(tmp_path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2)
-            tmp_path.replace(filepath)
-            return True
+                save_success = True
+                print(f">> DEBUG: Saved chat {data.get('chatId')} to MongoDB")
         except Exception as e:
-            if tmp_path.exists(): tmp_path.unlink()
-            return False
+            print(f">> WARNING: MongoDB Save Failed ({e}). Attempting local backup...")
+            save_success = False
+
+        # 2. Fallback to Files (If Mongo failed or not connected)
+        if not save_success:
+            try:
+                user_path = self.get_user_dir(user_id)
+                if user_path:
+                    filepath = user_path / f"{sanitize_filename(data.get('chatId'))}.json"
+                    tmp_path = filepath.with_suffix('.tmp')
+                    
+                    with open(tmp_path, 'w', encoding='utf-8') as f:
+                        json.dump(data, f, indent=2)
+                    tmp_path.replace(filepath)
+                    print(f">> DEBUG: Saved chat {data.get('chatId')} to Local File")
+                    save_success = True
+            except Exception as e:
+                print(f">> CRITICAL: Local File Save Failed: {e}")
+                save_success = False
+
+        return save_success
 
     def delete_all(self, user_id):
         if not user_id: return False
         success = False
 
-        # 1. Delete from ALL Shards to be safe
+        # 1. Delete from ALL Shards
         dbs = mongo_router.get_all_dbs()
         if dbs:
             for db in dbs:
@@ -391,9 +413,20 @@ def get_single_chat(chat_id):
 def save_chat():
     user_id = get_user_identifier()
     if not user_id: return jsonify({"error": "Unauthorized"}), 401
-    data = request.get_json(force=True)
-    success = history_mgr.save_chat(user_id, data)
-    return jsonify({"ok": success})
+    try:
+        data = request.get_json(force=True)
+    except Exception as e:
+        print(f">> Bad JSON in save_chat: {e}")
+        return jsonify({"error": "Bad JSON"}), 400
+
+    # Wrapped in extensive try/except to prevent 500 crashes
+    try:
+        success = history_mgr.save_chat(user_id, data)
+        return jsonify({"ok": success})
+    except Exception as e:
+        print(f">> CRITICAL ERROR in save_chat route: {e}")
+        traceback.print_exc()
+        return jsonify({"error": "Internal Error", "details": str(e)}), 500
 
 @app.route("/api/delete_history", methods=["POST"])
 def delete_history():
