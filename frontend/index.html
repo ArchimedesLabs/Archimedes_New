@@ -112,12 +112,6 @@
     </aside>
 
     <main class="main">
-      <button id="openCodeCanvasBtn" class="right-sidebar-toggle-btn rotated" title="Toggle Code Canvas">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6"></polyline>
-        </svg>
-      </button>
-
       <header class="main-header">
         <button id="showSidebarBtn" class="sidebar-show-btn" title="Open Sidebar">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -134,6 +128,15 @@
       </header>
 
       <div class="top-right-auth">
+        <button id="toggleCodeCanvasBtn" class="btn subtle" title="Code Canvas" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; margin-right: 8px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line>
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                <line x1="12" y1="22.08" x2="12" y2="12"></line>
+            </svg>
+        </button>
+
         <button id="openAuthBtn" class="btn subtle small" title="Sign in" style="display: flex; gap: 6px; align-items: center;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
@@ -163,59 +166,60 @@
       </section>
 
       <div id="composerArea" class="composer-container">
-        <div id="attachmentArea" class="attachment-area"></div>
-
         <form id="promptForm" class="composer" autocomplete="off" onsubmit="return false;">
-          <input type="file" id="fileInput" multiple style="display: none;" />
+          <div id="attachmentArea" class="attachment-area"></div> 
           
-          <button id="uploadBtn" class="btn-upload" type="button" title="Attach files">
-             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
-             </svg>
-          </button>
-          
-          <input id="promptInput" class="prompt-input" type="text" placeholder="Ask Archimedes" maxlength="4000" spellcheck="false" autocapitalize="off" autocomplete="off" />
-          
-          <div class="mode-select-container">
-            <input type="hidden" id="modeSelector" value="momentum">
-            
-            <button id="modeTrigger" class="mode-trigger" type="button">
-                <span id="currentModeIcon" class="mode-icon-display" style="color: #FFD700;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-                </span>
-                <span id="currentModeText">Momentum</span>
-                <svg class="mode-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
+          <div class="input-row"> <input type="file" id="fileInput" multiple style="display: none;" />
+              
+              <button id="uploadBtn" class="btn-upload" type="button" title="Attach files">
+                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                 </svg>
+              </button>
+              
+              <input id="promptInput" class="prompt-input" type="text" placeholder="Ask Archimedes" maxlength="4000" spellcheck="false" autocapitalize="off" autocomplete="off" />
+              
+              <div class="mode-select-container">
+                <input type="hidden" id="modeSelector" value="momentum">
+                
+                <button id="modeTrigger" class="mode-trigger" type="button">
+                    <span id="currentModeIcon" class="mode-icon-display" style="color: #FFD700;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                    </span>
+                    <span id="currentModeText">Momentum</span>
+                    <svg class="mode-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
 
-            <div id="modeMenu" class="mode-menu">
-                <div class="mode-option selected" data-value="momentum">
-                    <div class="mode-option-icon" style="color: #FFD700;">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                <div id="modeMenu" class="mode-menu">
+                    <div class="mode-option selected" data-value="momentum">
+                        <div class="mode-option-icon" style="color: #FFD700;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                        </div>
+                        <div class="mode-option-info">
+                            <span class="mode-option-title">Momentum</span>
+                            <span class="mode-option-desc">High speed, brief</span>
+                        </div>
                     </div>
-                    <div class="mode-option-info">
-                        <span class="mode-option-title">Momentum</span>
-                        <span class="mode-option-desc">High speed, brief</span>
+
+                    <div class="mode-option" data-value="precision">
+                        <div class="mode-option-icon" style="color: #4D6BFE;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                        </div>
+                        <div class="mode-option-info">
+                            <span class="mode-option-title">Precision</span>
+                            <span class="mode-option-desc">Smart reasoning (CoT)</span>
+                        </div>
                     </div>
                 </div>
-
-                <div class="mode-option" data-value="precision">
-                    <div class="mode-option-icon" style="color: #4D6BFE;">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                    </div>
-                    <div class="mode-option-info">
-                        <span class="mode-option-title">Precision</span>
-                        <span class="mode-option-desc">Smart reasoning (CoT)</span>
-                    </div>
-                </div>
-            </div>
+              </div>
+              
+              <button id="sendBtn" class="btn primary" type="submit" aria-label="Send">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+              </button>
           </div>
-          
-          <button id="sendBtn" class="btn primary" type="submit" aria-label="Send">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="22" y1="2" x2="11" y2="13"></line>
-              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-            </svg>
-          </button>
         </form>
         <div class="disclaimer">AI can make mistakes. Verify important information.</div>
       </div>

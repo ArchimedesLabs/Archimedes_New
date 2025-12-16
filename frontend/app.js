@@ -48,7 +48,7 @@ const attachmentArea = document.getElementById("attachmentArea");
 // Code Canvas Elements
 const codeCanvasList = document.getElementById("codeCanvasList");
 const codeCanvas = document.getElementById("codeCanvas"); 
-const openCodeCanvasBtn = document.getElementById("openCodeCanvasBtn");
+const openCodeCanvasBtn = document.getElementById("toggleCodeCanvasBtn");
 
 // Sidebar Toggle Elements
 const mainSidebar = document.getElementById("mainSidebar");
@@ -164,7 +164,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (mainSidebar) mainSidebar.classList.add('collapsed');
         if (codeCanvas) {
             codeCanvas.classList.add('collapsed');
-            if (openCodeCanvasBtn) openCodeCanvasBtn.classList.add('rotated');
         }
     }
     
@@ -182,8 +181,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (codeCanvas && openCodeCanvasBtn) {
         const toggleRightSidebar = () => {
             codeCanvas.classList.toggle("collapsed");
-            const isNowCollapsed = codeCanvas.classList.contains("collapsed");
-            openCodeCanvasBtn.classList.toggle("rotated", isNowCollapsed);
+            openCodeCanvasBtn.classList.toggle("active", !codeCanvas.classList.contains("collapsed"));
         };
         openCodeCanvasBtn.addEventListener('click', toggleRightSidebar);
         openCodeCanvasBtn.style.display = 'flex';
@@ -480,32 +478,40 @@ function renderAttachments() {
         
         attachedFiles.forEach((file, index) => {
             const chip = document.createElement("div");
-            chip.className = "attachment-chip";
             
-            const icon = document.createElement("span");
-            icon.innerHTML = ICON_FILE;
-            icon.style.display = "flex";
-            
-            const nameContainer = document.createElement("div");
-            nameContainer.style.display = "flex";
-            nameContainer.style.alignItems = "center";
-            nameContainer.style.gap = "6px";
-            
-            const name = document.createElement("span");
-            name.textContent = file.name;
-            nameContainer.appendChild(name);
-            
-            const remove = document.createElement("span");
-            remove.className = "attachment-remove";
-            remove.innerHTML = ICON_CLOSE;
-            remove.onclick = () => {
+            // Remove Button (Floating X)
+            const removeBtn = document.createElement("div");
+            removeBtn.className = "attachment-remove";
+            removeBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+            removeBtn.onclick = (e) => {
+                e.stopPropagation(); // Prevent triggering file open if we add that later
                 attachedFiles.splice(index, 1);
                 renderAttachments();
             };
+            chip.appendChild(removeBtn);
+
+            if (file.type === 'image' && file.content) {
+                // IMAGE STYLE: Thumbnail fill
+                chip.className = "attachment-chip";
+                const img = document.createElement("img");
+                img.src = file.content;
+                chip.appendChild(img);
+            } else {
+                // FILE STYLE: Icon + Name
+                chip.className = "attachment-chip file-type";
+                
+                const icon = document.createElement("div");
+                icon.className = "file-icon-display";
+                icon.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+                
+                const name = document.createElement("div");
+                name.className = "file-name-display";
+                name.textContent = file.name;
+                
+                chip.appendChild(icon);
+                chip.appendChild(name);
+            }
             
-            chip.appendChild(icon);
-            chip.appendChild(nameContainer);
-            chip.appendChild(remove);
             attachmentArea.appendChild(chip);
         });
     } else {
