@@ -557,7 +557,7 @@ body {
     padding: 0; /* Reset padding, handled by children */
     min-height: 56px;
     transition: all 0.2s ease;
-    overflow: hidden;
+    /* FIX: Removed overflow:hidden to allow dropdowns to show */
 }
 
 .composer:focus-within {
@@ -1281,6 +1281,7 @@ body {
     margin-left: 8px; 
     margin-right: 8px;
     z-index: 100;
+    flex-shrink: 0; /* FIX: Prevents container from being squashed */
 }
 
 .mode-trigger {

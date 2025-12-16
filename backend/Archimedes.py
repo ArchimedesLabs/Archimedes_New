@@ -131,17 +131,103 @@ class ArchimedesEngine:
 
             # Initialize variables
             if images is None: images = []
+            final_prompt_text = user_prompt
+            perform_search = False
             
-            # If images are present, we force the use of the Vision model
+            # --- VISION & MULTIMODAL LOGIC ---
             if images:
-                target_model = self.models["vision"]
-                perform_search = False # Usually best to disable search when analyzing an image unless explicitly requested
-                yield json.dumps({"status": "Analyzing Image..."}) + "\n"
+                # 1. CHECK FOR DEBUGGING INTENT
+                debug_triggers = ["error", "fix", "debug", "broken", "crash", "exception", "traceback", "help"]
+                is_debug_request = any(t in user_prompt.lower() for t in debug_triggers)
+
+                # 2. CHECK FOR REPLICATION/BUILD INTENT
+                build_triggers = ["replicate", "copy", "build", "make this", "html", "css", "website", "design"]
+                is_build_request = any(t in user_prompt.lower() for t in build_triggers)
+
+                if is_debug_request:
+                    # === PATH A: THE INVESTIGATOR (Visual Debugging) ===
+                    yield json.dumps({"status": "Reading Error Logs..."}) + "\n"
+                    try:
+                        vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
+                        
+                        investigator_prompt = (
+                            "You are a Senior QA Engineer. Analyze this screenshot of a code error/traceback. "
+                            "Extract the following details precisely:\n"
+                            "1. The exact Error Type and Message.\n"
+                            "2. The Filename and Line Number (if visible).\n"
+                            "3. The specific code snippet causing the issue (if visible).\n"
+                            "Output a concise summary of the error."
+                        )
+                        
+                        content_blocks = [{"type": "text", "text": investigator_prompt}]
+                        for img_data in images:
+                            content_blocks.append({"type": "image_url", "image_url": {"url": img_data}})
+                        
+                        error_report_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
+                        error_report = error_report_msg.content
+                        
+                        yield json.dumps({"status": "Patching Code..."}) + "\n"
+                        target_model = self.models["coder"] # Switch to Qwen 2.5 Coder
+                        
+                        final_prompt_text = (
+                            f"USER REQUEST: {user_prompt}\n\n"
+                            f"--- ERROR ANALYSIS FROM IMAGE ---\n"
+                            f"{error_report}\n\n"
+                            f"INSTRUCTIONS: Based on the error above and the file content in history, FIX the bug.\n"
+                            f"IMPORTANT: Output the **FULLY UPDATED** file content so the user can copy-paste it directly. "
+                            f"Do not output partial diffs."
+                        )
+                        images = [] # Clear images to avoid re-sending to text model
+
+                    except Exception as e:
+                         print(f"Debug Analysis Failed: {e}")
+                         target_model = self.models["vision"] # Fallback
+
+                elif is_build_request:
+                    # === PATH B: THE ARCHITECT (Visual Replication) ===
+                    yield json.dumps({"status": "Scanning Design Specs..."}) + "\n"
+                    try:
+                        vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
+                        
+                        architect_prompt = (
+                            "Act as a UI/UX Designer. Analyze this image and write a technical spec for a developer. "
+                            "Focus on: Layout (Flex/Grid), Colors (Hex), Typography, Spacing, and Components. "
+                            "Do NOT write code yet. Just the design brief."
+                        )
+                        
+                        content_blocks = [{"type": "text", "text": architect_prompt}]
+                        for img_data in images:
+                            content_blocks.append({"type": "image_url", "image_url": {"url": img_data}})
+                        
+                        design_spec_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
+                        design_spec = design_spec_msg.content
+                        
+                        yield json.dumps({"status": "Constructing..."}) + "\n"
+                        target_model = self.models["coder"]
+                        
+                        final_prompt_text = (
+                            f"USER REQUEST: {user_prompt}\n\n"
+                            f"--- DESIGN SPEC ---\n"
+                            f"{design_spec}\n\n"
+                            f"INSTRUCTIONS: Write the complete HTML/CSS/JS code to replicate this design. "
+                            f"Output the FULL file."
+                        )
+                        images = []
+
+                    except Exception as e:
+                        print(f"Design Analysis Failed: {e}")
+                        target_model = self.models["vision"]
+
+                else:
+                    # === PATH C: STANDARD VISION ===
+                    target_model = self.models["vision"]
+                    yield json.dumps({"status": "Analyzing Image..."}) + "\n"
+            
             else:
+                # Text-Only Flow
                 target_model = self.models["default"]
                 perform_search = self._should_search(user_prompt)
 
-            final_prompt_text = user_prompt
             search_context = ""
             
             # Context Variables for API Execution
@@ -153,7 +239,6 @@ class ArchimedesEngine:
             if mode == "precision" and not images:
                 yield json.dumps({"status": "Analyzing context..."}) + "\n"
                 
-                # UPDATED ROUTER PROMPT: Now aware of HISTORY
                 router_system = (
                     "You are the Master Router for Archimedes. Your job is to analyze the user request IN CONTEXT of the conversation history.\n"
                     "1. INFER INTENT: If the user says 'openrouter' after asking about 'best models', they mean 'best models on openrouter'.\n"
@@ -165,22 +250,18 @@ class ArchimedesEngine:
                     "3. 'creative': For poems, stories, roleplay.\n"
                     "4. 'default': For general chat, simple questions, or search summaries.\n\n"
                     "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}\n"
-                    "IMPORTANT: The 'refined_prompt' MUST be the FULL standalone question derived from history (e.g., 'What are the best models on OpenRouter?')."
                 )
                 
                 try:
                     router_llm = self._get_llm(self.models["default"], temperature=0.1)
                     
-                    # UPDATED CHAIN: Passes 'history' to the router
                     router_chain = ChatPromptTemplate.from_messages([
                         ("system", router_system),
                         ("human", "CHAT HISTORY:\n{history}\n\nCURRENT REQUEST:\n{input}")
                     ]) | router_llm | StrOutputParser()
                     
-                    # We use invoke here (not stream) to get the decision
                     route_decision_str = router_chain.invoke({"history": history_str, "input": user_prompt})
                     
-                    # Clean and Parse JSON safely
                     clean_json = route_decision_str.strip()
                     json_match = re.search(r'\{.*\}', clean_json, re.DOTALL)
                     if json_match:
@@ -189,15 +270,11 @@ class ArchimedesEngine:
                         selected_type = route_data.get("model", "default")
                         final_prompt_text = route_data.get("refined_prompt", user_prompt)
                         
-                        # Router overrides search decision
                         if route_data.get("search") is True:
                             perform_search = True
                         
-                        # Map to actual Model ID
                         if selected_type in self.models:
                             target_model = self.models[selected_type]
-                            
-                            # Yield status update to UI
                             nice_names = {
                                 "coder": "Qwen 2.5 (Coding Expert)",
                                 "reasoner": "DeepSeek R1 (Logic Core)",
@@ -214,10 +291,8 @@ class ArchimedesEngine:
             if perform_search and self.search_tool:
                 yield json.dumps({"status": "Surfing the web..."}) + "\n"
                 try:
-                    # Search using the REFINED prompt (which now contains the full context)
                     raw_results = self.search_tool.invoke(final_prompt_text)
                     
-                    # Send Sources to Frontend
                     if isinstance(raw_results, list):
                         ui_sources = []
                         for res in raw_results:
@@ -227,7 +302,6 @@ class ArchimedesEngine:
                             })
                         yield json.dumps({"sources": ui_sources}) + "\n"
 
-                    # Format Context
                     search_context = "SEARCH RESULTS (Real-Time Data):\n"
                     if isinstance(raw_results, list):
                         for idx, res in enumerate(raw_results, 1):
@@ -248,17 +322,17 @@ class ArchimedesEngine:
                 "reawakened as a digital intelligence. "
             )
             
-            # Adjust persona slightly based on model
-            if "vision" in target_model or images:
+            if "vision" in target_model and images:
                 system_msg += "You are capable of sight. Analyze the image provided with precision and clarity."
             elif "deepseek" in target_model:
                 system_msg += "You are currently in Deep Thought mode. Show your reasoning steps clearly using <think> tags if needed, then provide the solution."
             elif "coder" in target_model:
                 system_msg += (
-                    "You are in Coding Mode. Follow this STRICT procedure for debugging:\n"
-                    "1. First, analyze the code and explicitly list the errors or bugs found.\n"
-                    "2. Then, output the FULLY UPDATED file content in a single markdown code block.\n"
-                    "3. Do NOT output partial snippets or diffs. The user needs the complete file to copy-paste directly."
+                    "You are in Coding Mode. "
+                    "If fixing an error, ANALYZE the logic carefully. "
+                    "You MUST output the FULLY UPDATED file content in a single markdown block so the user can copy it directly. "
+                    "Do not provide partial fixes or diffs. "
+                    "Keep your prose/explanation minimal and efficient; let the code speak."
                 )
             else:
                 system_msg += (
@@ -271,7 +345,6 @@ class ArchimedesEngine:
                     f"\n\n{search_context}\n"
                     "INSTRUCTIONS: Use the SEARCH RESULTS above to answer the user.\n"
                     "PRIORITIZE the search results over your internal knowledge.\n"
-                    "If the search results say a team didn't qualify, believe them.\n"
                     "Cite sources using their index like [1]."
                 )
 
@@ -284,7 +357,6 @@ class ArchimedesEngine:
 
             # Add Current Request (Vision or Text)
             if images:
-                # Construct Multimodal Message for OpenRouter/LangChain
                 content_blocks = [{"type": "text", "text": final_prompt_text}]
                 for img_data in images:
                     content_blocks.append({
@@ -298,16 +370,13 @@ class ArchimedesEngine:
             # --- EXECUTION LOOP ---
             max_retries = len(api_keys_pool)
             if max_retries == 0: max_retries = 1
-            max_retries = min(max_retries, 5) # Cap at 5 attempts
+            max_retries = min(max_retries, 5) 
             
             success = False
             
             for attempt in range(max_retries):
-                # Pick a key
                 current_key = random.choice(api_keys_pool) if api_keys_pool else None
-                
                 try:
-                    # Pass specific key and base_url for this attempt
                     llm = self._get_llm(
                         target_model, 
                         temperature=0.7, 
@@ -315,16 +384,11 @@ class ArchimedesEngine:
                         base_url=current_api_base
                     )
                     
-                    # Invoke LLM
                     stream_generator = llm.stream(messages)
-                    
-                    # Manually fetch first chunk
                     first_chunk = next(stream_generator)
                     
-                    # If we get here, the key worked
                     yield json.dumps({"status": "responding..."}) + "\n"
                     
-                    # Handle different chunk types
                     if hasattr(first_chunk, 'content'):
                         yield json.dumps({"chunk": first_chunk.content}) + "\n"
                     else:
@@ -336,7 +400,7 @@ class ArchimedesEngine:
                             yield json.dumps({"chunk": content}) + "\n"
                             
                     success = True
-                    break # Success! Exit loop
+                    break 
                     
                 except StopIteration:
                     success = True
@@ -345,19 +409,14 @@ class ArchimedesEngine:
                 except Exception as e:
                     error_msg = str(e).lower()
                     print(f"Attempt {attempt+1} Failed: {error_msg}")
-                    
-                    # Only remove key if it's an OpenRouter key
                     if "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg:
                          if "openrouter" in current_api_base and current_key in api_keys_pool:
                             api_keys_pool.remove(current_key)
-                        
                     if attempt == max_retries - 1:
                         raise e 
             
-            # 6. Generate Title (Only for text)
             if success:
                 try:
-                    # Simple title generation using Default (OpenRouter)
                     title_llm = self._get_llm(self.models["default"], temperature=0.7)
                     generated_title = title_llm.invoke(f"Generate a 3-5 word title for: {user_prompt[:200]}")
                     if hasattr(generated_title, 'content'):
