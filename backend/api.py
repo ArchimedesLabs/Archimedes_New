@@ -59,7 +59,6 @@ class MongoRouter:
         if not self.clients or not user_identifier:
             return None
         try:
-            # Ensure identifier is a string before encoding
             uid_str = str(user_identifier)
             shard_index = zlib.crc32(uid_str.encode('utf-8')) % len(self.clients)
             return self.clients[shard_index].get_database("archimedes_db")
@@ -106,7 +105,8 @@ class MembershipManager:
         # Write to the assigned shard
         try:
             db = mongo_router.get_write_db(email)
-            if db:
+            # FIX: Explicit None check
+            if db is not None:
                 collection = db.members
                 collection.update_one(
                     {"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}},
@@ -139,7 +139,7 @@ class ChatHistoryManager:
         
         all_chats = []
         
-        # 1. READ FROM ALL SHARDS (The Search Party)
+        # 1. READ FROM ALL SHARDS
         try:
             dbs = mongo_router.get_all_dbs()
             if dbs:
@@ -155,14 +155,13 @@ class ChatHistoryManager:
         except Exception as e:
             print(f">> Global Mongo Read Error: {e}")
 
-        # 2. READ FROM LOCAL FILES (Merge)
+        # 2. READ FROM LOCAL FILES
         user_path = self.get_user_dir(user_id)
         if user_path:
             for f in user_path.glob("*.json"):
                 try:
                     with open(f, 'r', encoding='utf-8') as json_file:
                         data = json.load(json_file)
-                        # Avoid duplicates
                         if not any(c['chatId'] == data.get("chatId") for c in all_chats):
                             all_chats.append({
                                 "chatId": data.get("chatId"), 
@@ -171,7 +170,6 @@ class ChatHistoryManager:
                             })
                 except: continue
         
-        # 3. SORT COMBINED LIST
         unique_chats = {c['chatId']: c for c in all_chats}.values()
         sorted_chats = sorted(unique_chats, key=lambda x: x.get("updated_at", ""), reverse=True)
         
@@ -205,15 +203,15 @@ class ChatHistoryManager:
         try:
             data['user_id'] = user_id
         except Exception:
-            print(">> Error: Data payload is invalid")
             return False
 
         save_success = False
 
-        # 1. WRITE TO ASSIGNED SHARD (Wrapped in Try/Except)
+        # 1. WRITE TO ASSIGNED SHARD
         try:
             db = mongo_router.get_write_db(user_id)
-            if db:
+            # FIX: Explicit None check (This was causing your 500 Error)
+            if db is not None:
                 db.chats.update_one(
                     {"user_id": user_id, "chatId": data.get("chatId")},
                     {"$set": data},
@@ -225,7 +223,7 @@ class ChatHistoryManager:
             print(f">> WARNING: MongoDB Save Failed ({e}). Attempting local backup...")
             save_success = False
 
-        # 2. Fallback to Files (If Mongo failed or not connected)
+        # 2. Fallback to Files
         if not save_success:
             try:
                 user_path = self.get_user_dir(user_id)
@@ -248,7 +246,6 @@ class ChatHistoryManager:
         if not user_id: return False
         success = False
 
-        # 1. Delete from ALL Shards
         dbs = mongo_router.get_all_dbs()
         if dbs:
             for db in dbs:
@@ -257,7 +254,6 @@ class ChatHistoryManager:
                     if res.deleted_count > 0: success = True
                 except: pass
 
-        # 2. Delete from Files
         user_path = self.get_user_dir(user_id)
         if user_path and user_path.exists():
             shutil.rmtree(user_path)
@@ -419,7 +415,6 @@ def save_chat():
         print(f">> Bad JSON in save_chat: {e}")
         return jsonify({"error": "Bad JSON"}), 400
 
-    # Wrapped in extensive try/except to prevent 500 crashes
     try:
         success = history_mgr.save_chat(user_id, data)
         return jsonify({"ok": success})
@@ -463,18 +458,15 @@ def ask():
     history = data.get("history", [])
     mode = data.get("mode", "momentum")
     
-    # Vision functionality restored for Nova 2 Lite
     images = data.get("images", [])
 
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
     
-    # Format history for the engine
     history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
 
     def generate():
         start_time = time.time()
         try:
-            # Passed 'images' argument to the engine
             for chunk in arch_engine.process_request(user_prompt, history_str, mode, images):
                 if time.time() - start_time > 60:
                     yield json.dumps({"error": "Response timed out."}) + "\n"
