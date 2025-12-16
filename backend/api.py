@@ -7,6 +7,7 @@ import shutil
 import time
 import threading
 import tempfile
+import zlib  # Added for consistent hashing
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
@@ -28,26 +29,55 @@ def sanitize_filename(name: str):
     name = re.sub(r'[^A-Za-z0-9\-_ ]+', '', str(name)).strip()
     return name[:120].replace(' ', '_')
 
+# --- DB SHARDING MANAGER ---
+
+class MongoRouter:
+    """
+    Manages connections to multiple MongoDB URIs and distributes 
+    users equally based on their email address.
+    """
+    def __init__(self):
+        self.clients = []
+        # List of env vars to check
+        env_keys = ["MONGO_URI", "MONGO_URI_1", "MONGO_URI_2"]
+        
+        print("--- [Archimedes] Initializing Database Shards ---")
+        for key in env_keys:
+            uri = os.getenv(key)
+            if uri:
+                try:
+                    # Connect
+                    client = MongoClient(uri, serverSelectionTimeoutMS=2000)
+                    client.server_info() # Trigger connection check
+                    self.clients.append(client)
+                    print(f">> Connected to Shard: {key}")
+                except Exception as e:
+                    print(f">> Failed to connect to Shard {key}: {e}")
+        
+        if not self.clients:
+            print(">> WARNING: No MongoDB connections available. Falling back to local file storage.")
+
+    def get_db(self, user_identifier):
+        """
+        Returns the specific database instance for a user based on consistent hashing of their email.
+        """
+        if not self.clients or not user_identifier:
+            return None
+        
+        # Consistent Hashing: CRC32(email) % Number of Clients
+        # This ensures the same user always lands on the same DB shard.
+        shard_index = zlib.crc32(user_identifier.encode('utf-8')) % len(self.clients)
+        return self.clients[shard_index].get_database("archimedes_db")
+
+# Initialize Router Global
+mongo_router = MongoRouter()
+
 # --- MANAGER CLASSES ---
 
 class MembershipManager:
     def __init__(self):
-        self.mongo_uri = os.getenv("MONGO_URI")
-        self.use_mongo = False
-        self.collection = None
         self.file_lock = threading.Lock() 
         self.local_file = os.path.join(current_dir, 'members.json')
-        
-        if self.mongo_uri:
-            try:
-                self.client = MongoClient(self.mongo_uri, serverSelectionTimeoutMS=2000)
-                self.client.server_info() 
-                self.db = self.client.get_database("archimedes_db")
-                self.collection = self.db.members
-                self.use_mongo = True
-                print(">> Membership: Connected to MongoDB Cloud")
-            except Exception as e:
-                print(f">> Membership: MongoDB connection failed ({e}). Using local file.")
 
     def _load_local(self):
         if not os.path.exists(self.local_file): return []
@@ -72,15 +102,22 @@ class MembershipManager:
             "note": note, "updated_at": datetime.utcnow().isoformat()
         }
         
-        if self.use_mongo:
+        # Attempt Distributed Mongo Save
+        db = mongo_router.get_db(email)
+        if db:
             try:
-                self.collection.delete_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
-                self.collection.insert_one(new_member)
-                new_member.pop('_id', None)
+                collection = db.members
+                # Update or Insert based on email
+                collection.update_one(
+                    {"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}},
+                    {"$set": new_member},
+                    upsert=True
+                )
                 return new_member
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"Membership Mongo Error: {e}, falling back to local.")
         
+        # Fallback to Local File
         members = self._load_local()
         members = [m for m in members if m.get('email', '').lower() != email.lower()]
         members.append(new_member)
@@ -88,13 +125,37 @@ class MembershipManager:
         return new_member
 
 class ChatHistoryManager:
+    """
+    Handles Chat History. 
+    Priority: MongoDB Shard (if connected) -> Local File System (Fallback)
+    """
+    
+    # --- Local File Helpers ---
     def get_user_dir(self, user_id):
         if not user_id: return None
         user_path = saved_chats_dir / sanitize_filename(user_id)
         user_path.mkdir(exist_ok=True)
         return user_path
 
+    # --- Methods ---
+
     def get_list(self, user_id):
+        if not user_id: return []
+        
+        # 1. Try MongoDB
+        db = mongo_router.get_db(user_id)
+        if db:
+            try:
+                # Return list of chats, sorted by updated_at
+                cursor = db.chats.find(
+                    {"user_id": user_id},
+                    {"chatId": 1, "title": 1, "updated_at": 1, "_id": 0}
+                ).sort("updated_at", -1)
+                return list(cursor)
+            except Exception as e:
+                print(f"Chat History Mongo List Error: {e}")
+
+        # 2. Fallback to Files
         user_path = self.get_user_dir(user_id)
         if not user_path: return []
         
@@ -114,6 +175,21 @@ class ChatHistoryManager:
         return chats
 
     def get_chat(self, user_id, chat_id):
+        if not user_id: return None
+
+        # 1. Try MongoDB
+        db = mongo_router.get_db(user_id)
+        if db:
+            try:
+                chat = db.chats.find_one(
+                    {"user_id": user_id, "chatId": chat_id},
+                    {"_id": 0}
+                )
+                if chat: return chat
+            except Exception as e:
+                print(f"Chat History Mongo Get Error: {e}")
+
+        # 2. Fallback to Files
         user_path = self.get_user_dir(user_id)
         if not user_path: return None
         filepath = user_path / f"{sanitize_filename(chat_id)}.json"
@@ -121,11 +197,29 @@ class ChatHistoryManager:
         with open(filepath, 'r', encoding='utf-8') as f: return json.load(f)
 
     def save_chat(self, user_id, data):
+        if not user_id: return False
+        
+        # Inject user_id into data for DB storage
+        data['user_id'] = user_id
+
+        # 1. Try MongoDB
+        db = mongo_router.get_db(user_id)
+        if db:
+            try:
+                db.chats.update_one(
+                    {"user_id": user_id, "chatId": data.get("chatId")},
+                    {"$set": data},
+                    upsert=True
+                )
+                return True
+            except Exception as e:
+                print(f"Chat History Mongo Save Error: {e}")
+
+        # 2. Fallback to Files
         user_path = self.get_user_dir(user_id)
         if not user_path: return False
         
         filepath = user_path / f"{sanitize_filename(data.get('chatId'))}.json"
-        
         tmp_path = filepath.with_suffix('.tmp')
         try:
             with open(tmp_path, 'w', encoding='utf-8') as f:
@@ -138,11 +232,26 @@ class ChatHistoryManager:
             return False
 
     def delete_all(self, user_id):
+        if not user_id: return False
+        
+        success = False
+
+        # 1. Delete from MongoDB
+        db = mongo_router.get_db(user_id)
+        if db:
+            try:
+                db.chats.delete_many({"user_id": user_id})
+                success = True
+            except Exception as e:
+                print(f"Chat History Mongo Delete Error: {e}")
+
+        # 2. Delete from Files
         user_path = self.get_user_dir(user_id)
         if user_path and user_path.exists():
             shutil.rmtree(user_path)
-            return True
-        return False
+            success = True
+            
+        return success
 
 # --- APP INITIALIZATION ---
 
