@@ -32,7 +32,6 @@
 .light-theme .message.bot { color: #374151; }
 .light-theme .code-block { background: #f3f4f6; border-color: #e5e7eb; }
 .light-theme .code-block pre { color: #1f2937; }
-/* .composer overrides handled below */
 .light-theme .composer { background: #ffffff; box-shadow: 0 4px 20px rgba(0,0,0,0.05); border-color: #e5e7eb; }
 .light-theme .prompt-input { color: #111827; }
 .light-theme .btn.subtle { background: transparent; color: #4b5563; border-color: transparent; }
@@ -49,12 +48,10 @@
 * { box-sizing: border-box; }
 
 /* --- CUSTOM SCROLLBAR STYLING --- */
-/* Firefox */
 * {
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
-/* Chrome, Edge, Safari */
 ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -69,7 +66,6 @@
 ::-webkit-scrollbar-thumb:hover {
     background-color: rgba(255, 255, 255, 0.3);
 }
-/* Light Theme Scrollbar */
 .light-theme * {
     scrollbar-color: rgba(0, 0, 0, 0.1) transparent;
 }
@@ -86,7 +82,6 @@ body {
   background-color: var(--bg-depth);
   color: var(--text-main);
   font-family: var(--font-ui);
-  /* MOBILE FIX: Use dynamic viewport height */
   height: 100vh;
   height: 100dvh; 
   overflow: hidden;
@@ -100,9 +95,35 @@ body {
     height: 100%; 
     display: flex; 
     background: transparent; 
-    transition: transform 0.8s ease-in-out; 
+    transition: transform 0.8s ease-in-out, filter 0.3s ease; 
 }
 .light-theme .app-root { background: rgba(255,255,255,0.8); }
+
+/* --- FULL SCREEN DRAG AND DROP STYLES --- */
+body.drag-active::after {
+    content: "Drop files to upload";
+    position: fixed;
+    inset: 15px;
+    background: rgba(77, 107, 254, 0.05);
+    border: 2px dashed var(--primary);
+    border-radius: var(--radius-lg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+    font-size: 1.4rem;
+    font-weight: 600;
+    z-index: 9999;
+    pointer-events: none;
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    animation: fadeIn 0.2s ease-in-out;
+}
+
+body.drag-active .app-root {
+    filter: blur(2px);
+    transform: scale(0.98);
+}
 
 /* --- UPSIDE DOWN MODE --- */
 .inverted-mode .sidebar,
@@ -189,7 +210,6 @@ body {
     white-space: nowrap;
 }
 
-/* --- BRAND SECTION UPDATED --- */
 .brand { 
     display: flex; 
     align-items: center; 
@@ -199,7 +219,6 @@ body {
     min-width: 228px; 
 }
 
-/* Main Screen Branding */
 .brand-content { display: flex; align-items: center; gap: 12px; }
 .brand-logo { width: 36px; height: 36px; border-radius: 10px; object-fit: cover; }
 .brand-name { font-weight: 700; font-size: 18px; letter-spacing: -0.5px; color: var(--text-main); }
@@ -219,9 +238,7 @@ body {
 .sidebar-toggle-btn:hover { background: rgba(255,255,255,0.1); color: var(--text-main); }
 .light-theme .sidebar-toggle-btn:hover { background: rgba(0,0,0,0.05); }
 
-/* Updated Show Sidebar Button (Now in Header) */
 .sidebar-show-btn {
-    /* Removed absolute positioning */
     display: none; 
     background: transparent;
     border: 1px solid var(--border);
@@ -232,7 +249,7 @@ body {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    margin-right: 4px; /* Space between button and logo */
+    margin-right: 4px; 
     transition: all 0.2s;
 }
 .sidebar-show-btn:hover { color: var(--text-main); border-color: rgba(255,255,255,0.2); transform: scale(1.05); }
@@ -253,10 +270,9 @@ body {
     min-width: 228px; 
 }
 
-/* SEARCH STYLES */
 .search-wrapper {
     width: 100%;
-    position: relative; /* Needed for absolute positioning of suggestions */
+    position: relative; 
 }
 
 .search-input {
@@ -270,7 +286,7 @@ body {
     outline: none;
     font-family: var(--font-ui);
     transition: all 0.2s;
-    display: none; /* Hidden by default */
+    display: none; 
 }
 .light-theme .search-input {
     background: #ffffff;
@@ -278,7 +294,6 @@ body {
 }
 .search-input::placeholder { color: var(--text-muted); }
 
-/* AUTOCOMPLETE SUGGESTIONS */
 .search-suggestions {
     position: absolute;
     top: 100%;
@@ -347,12 +362,11 @@ body {
 .history-item { padding: 10px 12px; border-radius: 8px; color: var(--text-main); font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.2s; flex-shrink: 0; }
 .history-item:hover { background: rgba(255, 255, 255, 0.05); }
 
-/* --- ACTIVE CHAT: HIGHLIGHT BORDERS ONLY --- */
 .history-item.active { 
-    background: transparent; /* No fill */
+    background: transparent; 
     color: var(--text-main); 
-    border: 1px solid var(--primary); /* Only border */
-    box-shadow: 0 0 10px rgba(77, 107, 254, 0.05); /* Very faint glow */
+    border: 1px solid var(--primary); 
+    box-shadow: 0 0 10px rgba(77, 107, 254, 0.05); 
 }
 
 .sidebar-footer { 
@@ -471,7 +485,6 @@ body {
     background: var(--menu-hover);
 }
 
-/* MOBILE FIX: Added overflow hidden to constrain children */
 .main { 
     flex: 1; 
     display: flex; 
@@ -481,7 +494,6 @@ body {
     width: 100%;
 }
 
-/* Main Header Enabled */
 .main-header { 
     display: flex; 
     padding: 20px 24px; 
@@ -491,7 +503,6 @@ body {
     z-index: 50;
 }
 
-/* MOBILE FIX: Added touch scrolling for smooth inertia on iOS */
 .chat-area { 
     flex: 1; 
     overflow-y: auto; 
@@ -541,7 +552,6 @@ body {
     z-index: 10;
 }
 
-/* --- UPDATED COMPOSER (Gemini Style) --- */
 .composer {
     width: 100%;
     max-width: 760px;
@@ -550,14 +560,13 @@ body {
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 26px; /* Slightly tighter radius */
+    border-radius: 26px; 
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
     display: flex;
-    flex-direction: column; /* Stack attachments above input */
-    padding: 0; /* Reset padding, handled by children */
+    flex-direction: column; 
+    padding: 0; 
     min-height: 56px;
     transition: all 0.2s ease;
-    /* FIX: Removed overflow:hidden to allow dropdowns to show */
 }
 
 .composer:focus-within {
@@ -566,7 +575,6 @@ body {
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
 }
 
-/* The wrapper for Input + Buttons */
 .input-row {
     display: flex;
     align-items: center;
@@ -574,32 +582,28 @@ body {
     padding: 8px 12px;
 }
 
-/* --- ATTACHMENT AREA (Gemini Style) --- */
 .attachment-area {
     width: 100%;
-    display: none; /* Hidden by default */
-    flex-wrap: nowrap; /* Horizontal scroll */
+    display: none; 
+    flex-wrap: nowrap; 
     overflow-x: auto;
     overflow-y: hidden;
     gap: 10px;
-    padding: 16px 16px 4px 16px; /* slightly more top padding */
-    /* Removed border-bottom to make it feel inside the composer seamlessly */
+    padding: 16px 16px 4px 16px; 
 }
 
 .attachment-area.show {
     display: flex;
 }
 
-/* Scrollbar hidden for cleanliness */
 .attachment-area::-webkit-scrollbar { height: 0px; display: none; }
 
-/* The Chip Container */
 .attachment-chip {
     position: relative;
     flex-shrink: 0;
-    width: 64px; /* Slightly larger thumbnail */
+    width: 64px; 
     height: 64px;
-    border-radius: 12px; /* Softer corners */
+    border-radius: 12px; 
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
     display: flex;
@@ -616,7 +620,6 @@ body {
     transform: translateY(-2px);
 }
 
-/* Image Preview */
 .attachment-chip img {
     width: 100%;
     height: 100%;
@@ -624,7 +627,6 @@ body {
     transition: opacity 0.2s;
 }
 
-/* Text File Icon Style */
 .attachment-chip.file-type {
     width: auto;
     min-width: 140px;
@@ -633,12 +635,12 @@ body {
     padding: 0 16px;
     gap: 12px;
     justify-content: flex-start;
-    background: #1e1e1e; /* Distinct card background */
+    background: #1e1e1e; 
     border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .attachment-chip.file-type .file-icon-display {
-    color: #e6e6e6; /* White-ish icon */
+    color: #e6e6e6; 
     background: #2c2c2c;
     width: 32px;
     height: 32px;
@@ -664,7 +666,6 @@ body {
     line-height: 1.4;
 }
 
-/* The Remove X Button (Floating Top Right) */
 .attachment-remove {
     position: absolute;
     top: 4px;
@@ -679,7 +680,7 @@ body {
     justify-content: center;
     cursor: pointer;
     color: white;
-    opacity: 0; /* Hidden until hover */
+    opacity: 0; 
     transition: all 0.2s;
     z-index: 10;
     border: 1px solid rgba(255,255,255,0.1);
@@ -697,7 +698,6 @@ body {
     border-color: #ff4d4d;
 }
 
-/* Light Theme Adjustments */
 .light-theme .attachment-chip {
     background: #ffffff;
     border-color: #e5e7eb;
@@ -727,7 +727,6 @@ body {
 }
 .prompt-input::placeholder { color: rgba(255, 255, 255, 0.4); }
 
-/* --- BUTTON UPLOAD FIX --- */
 .btn-upload {
     background: transparent;
     border: none;
@@ -753,34 +752,32 @@ body {
     color: #374151;
 }
 
-/* --- UPDATED SLEEK SEND/MIC BUTTON --- */
 .btn.primary {
-    background: transparent; /* No solid background (Ghost) */
+    background: transparent; 
     border: none;
     width: 40px; 
     height: 40px;
-    color: var(--text-muted); /* Gray by default (Mic) */
+    color: var(--text-muted); 
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     transition: all 0.2s ease;
     flex-shrink: 0;
-    box-shadow: none; /* Removed heavy shadow */
+    box-shadow: none; 
     border-radius: 50%;
 }
 
 .btn.primary:hover {
     color: var(--text-main);
-    background: rgba(255, 255, 255, 0.05); /* Very subtle hover */
+    background: rgba(255, 255, 255, 0.05); 
 }
 
-/* When Send is active (Text exists) */
 .btn.primary.can-send {
-    color: var(--primary); /* Blue icon */
+    color: var(--primary); 
 }
 .btn.primary.can-send:hover {
-    background: rgba(77, 107, 254, 0.1); /* Subtle blue hover */
+    background: rgba(77, 107, 254, 0.1); 
     transform: none;
     box-shadow: none;
 }
@@ -808,7 +805,6 @@ body {
 
 .hljs { background: transparent !important; padding: 0 !important; }
 
-/* RIGHT SIDEBAR (Code Canvas) */
 .right-sidebar {
   width: 840px; 
   max-width: 85vw; 
@@ -862,8 +858,6 @@ body {
   min-width: 380px; 
 }
 
-/* REMOVED: .right-sidebar-toggle-btn styles */
-
 .light-theme .right-sidebar-toggle-btn { background: #ffffff; }
 
 .code-file {
@@ -915,7 +909,6 @@ body {
   white-space: pre;
 }
 
-/* Compact mode for smaller screens */
 @media (max-width: 768px) {
   .sidebar {
     display: flex;
@@ -964,7 +957,6 @@ body {
     width: 100%;
   }
   
-  /* Sidebar Toggle adjustment for mobile */
   .sidebar-show-btn {
     display: flex !important;
     position: relative;
@@ -980,14 +972,10 @@ body {
     z-index: 2005;
   }
   
-  /* REMOVED: .right-sidebar-toggle-btn mobile styles */
-
-  /* FIX: Reduce padding on mobile message container */
   .messages {
     padding: 0 16px;
   }
 
-  /* FIX: Reduce composer padding on mobile to save space */
   .composer-container {
     padding: 12px;
     background: linear-gradient(to top, var(--bg-depth) 40%, transparent);
@@ -997,21 +985,16 @@ body {
     border-radius: 24px;
   }
 
-  /* --- FIX START: COMPACT MODE SELECTOR --- */
-  
-  /* Shift container closer to Send button and Input */
   .mode-select-container {
     margin-left: 5px !important; 
     margin-right: 2px !important;
   }
 
-  /* Hide Text/Chevron */
   #currentModeText, 
   .mode-trigger .mode-chevron {
     display: none !important;
   }
 
-  /* Circular Trigger */
   .mode-trigger {
     min-width: auto !important;
     width: 36px !important;
@@ -1020,32 +1003,26 @@ body {
     justify-content: center !important;
     border-radius: 50% !important; 
     background: rgba(255, 255, 255, 0.05); 
-    /* Visual correction: Nudge icon down slightly to match Send button baseline */
     display: flex !important;
     align-items: center !important;
   }
   
-  /* Fix Icon Size/Position */
   .mode-trigger .mode-icon-display svg {
       width: 16px;
       height: 16px;
-      transform: translateY(1px); /* The vertical shift */
+      transform: translateY(1px); 
   }
 
-  /* Menu Width */
   .mode-menu {
     width: 220px !important; 
     right: 0;
   }
 
-  /* --- FIX END --- */
-
-  /* FIX: Horizontal scrolling for sources on mobile */
   .sources-area {
     flex-wrap: nowrap;
     overflow-x: auto;
     padding-bottom: 8px;
-    margin-right: -16px; /* Bleed to edge */
+    margin-right: -16px; 
     padding-right: 16px; 
     mask-image: linear-gradient(to right, black 90%, transparent 100%);
     -webkit-mask-image: linear-gradient(to right, black 90%, transparent 100%);
@@ -1056,12 +1033,10 @@ body {
     max-width: 160px;
   }
   
-  /* FIX: Ensure content isn't hidden behind composer */
   .chat-area {
       padding-bottom: 110px;
   }
 
-  /* Prevent Zoom on Mobile Inputs */
   .prompt-input {
     font-size: 16px; 
   }
@@ -1096,7 +1071,6 @@ body {
     box-shadow: 0 0 20px rgba(255, 152, 0, 0.6) !important;
 }
 
-/* --- New Style for Chat Placeholders --- */
 .code-placeholder-in-chat {
     background: rgba(77, 107, 254, 0.08);
     border: 1px dashed rgba(77, 107, 254, 0.3);
@@ -1122,7 +1096,6 @@ body {
     opacity: 0.8;
 }
 
-/* --- THINKING PROCESS (SLEEK/TRANSPARENT) --- */
 .thinking-container {
     margin-bottom: 16px;
     border-radius: 12px;
@@ -1132,18 +1105,17 @@ body {
     transition: all 0.3s ease;
 }
 
-/* Expands into a card when clicked - now SLEEK (Border only) */
 .thinking-container.expanded {
-    background: transparent; /* No background */
+    background: transparent; 
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-left: 2px solid var(--primary); /* subtle accent */
+    border-left: 2px solid var(--primary); 
 }
 
 .thinking-header {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 0; /* Minimal vertical padding */
+    padding: 8px 0; 
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
@@ -1156,7 +1128,6 @@ body {
     color: var(--text-main);
 }
 
-/* GEMINI-LIKE SPARKLE ICON */
 .thinking-icon {
     display: flex;
     align-items: center;
@@ -1167,11 +1138,10 @@ body {
     transition: color 0.3s;
 }
 
-/* Add a sparkle animation when active */
 .thinking-container:not(.expanded) .thinking-icon {
     animation: gemini-sparkle 2s infinite ease-in-out;
     background: linear-gradient(135deg, #4D6BFE, #9d4dfe);
-    background-clip: text; /* Standard property added */
+    background-clip: text; 
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
 }
@@ -1188,7 +1158,6 @@ body {
     letter-spacing: 0.2px;
 }
 
-/* Minimal Chevron */
 .thinking-chevron {
     transition: transform 0.3s ease;
     opacity: 0.5;
@@ -1199,18 +1168,17 @@ body {
     transform: rotate(180deg);
 }
 
-/* Accordion Body */
 .thinking-body {
     display: none; 
-    padding: 12px 14px 16px 34px; /* Indent content to align with text */
-    font-family: var(--font-ui); /* Readable UI font, not code */
+    padding: 12px 14px 16px 34px; 
+    font-family: var(--font-ui); 
     font-size: 13px;
     color: #a1a1aa;
     line-height: 1.6;
     max-height: 300px;
     overflow-y: auto;
     white-space: pre-wrap;
-    border-top: 1px solid transparent; /* Hidden unless expanded */
+    border-top: 1px solid transparent; 
 }
 
 .thinking-container.expanded .thinking-body {
@@ -1227,7 +1195,7 @@ body {
 }
 
 .thinking-step span:first-child { 
-    color: var(--primary); /* Bullet point color */
+    color: var(--primary); 
     font-weight: bold; 
     font-size: 14px;
     line-height: 1.4;
@@ -1238,7 +1206,6 @@ body {
     to { opacity: 1; transform: translateY(0); }
 }
 
-/* --- LIGHT THEME ADJUSTMENTS --- */
 .light-theme .thinking-container.expanded { 
     background: transparent;
     border-color: #e5e7eb; 
@@ -1254,17 +1221,12 @@ body {
     border-top-color: #e5e7eb;
 }
 .light-theme .thinking-container:not(.expanded) .thinking-icon {
-    /* Slightly darker gradient for visibility on white */
     background: linear-gradient(135deg, #282c85, #7c3aed);
-    background-clip: text; /* Standard property added */
+    background-clip: text; 
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
 }
 
-
-/* --- ATTACHMENT CHIPS (Legacy removed, moved up) --- */
-
-/* Add to styles.css */
 #mainGreeting {
     opacity: 0;
     transition: opacity 0.4s ease-in-out;
@@ -1274,25 +1236,23 @@ body {
     opacity: 1;
 }
 
-/* --- MODERN MODE SELECTOR (Transparent/Sleek) --- */
-/* UPDATED: Shifted to right side */
 .mode-select-container {
     position: relative;
     margin-left: 8px; 
     margin-right: 8px;
     z-index: 100;
-    flex-shrink: 0; /* FIX: Prevents container from being squashed */
+    flex-shrink: 0; 
 }
 
 .mode-trigger {
-    background: transparent; /* SLEEK: Transparent */
-    border: 1px solid transparent; /* SLEEK: No border default */
+    background: transparent; 
+    border: 1px solid transparent; 
     color: var(--text-muted);
     font-size: 13px;
     font-weight: 500;
     font-family: var(--font-ui);
     padding: 6px 10px 6px 8px;
-    border-radius: 20px; /* Pill shape */
+    border-radius: 20px; 
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1303,7 +1263,7 @@ body {
 }
 
 .mode-trigger:hover, .mode-trigger.active {
-    background: rgba(255, 255, 255, 0.05); /* Subtle hover */
+    background: rgba(255, 255, 255, 0.05); 
     color: var(--text-main);
 }
 
@@ -1322,11 +1282,9 @@ body {
     transform: rotate(180deg);
 }
 
-/* Floating Menu */
 .mode-menu {
     position: absolute;
-    bottom: calc(100% + 8px); /* Floats above */
-    /* UPDATED: Aligned to Right to prevent overflow */
+    bottom: calc(100% + 8px); 
     left: auto;
     right: 0;
     width: 200px;
@@ -1338,7 +1296,6 @@ body {
     padding: 6px;
     box-shadow: 0 10px 30px rgba(0,0,0,0.4);
     
-    /* Animation */
     opacity: 0;
     transform: translateY(10px) scale(0.95);
     pointer-events: none;
@@ -1400,7 +1357,6 @@ body {
     margin-top: 2px;
 }
 
-/* Light Theme Adjustments */
 .light-theme .mode-trigger {
     background: transparent;
     color: #4b5563;
@@ -1418,13 +1374,12 @@ body {
     background: #f3f4f6;
 }
 
-/* --- SOURCE CITATIONS (Perplexity Style) --- */
 .sources-area {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 12px;
-    display: none; /* Hidden by default until sources arrive */
+    display: none; 
     animation: fadeIn 0.3s ease;
 }
 
@@ -1438,7 +1393,7 @@ body {
     gap: 8px;
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid var(--border);
-    border-radius: 20px; /* Pill shape */
+    border-radius: 20px; 
     padding: 6px 10px;
     font-size: 12px;
     color: var(--text-muted);
@@ -1487,7 +1442,6 @@ body {
     box-shadow: 0 2px 8px rgba(0,0,0,0.05);
 }
 
-/* --- ANCIENT MANUSCRIPT EFFECT --- */
 .history-item.deciphering {
     font-family: 'JetBrains Mono', monospace;
     color: var(--accent);
@@ -1495,13 +1449,12 @@ body {
     font-size: 11px;
     opacity: 0.9;
     text-shadow: 0 0 5px rgba(77, 107, 254, 0.4);
-    transition: none; /* Disable transition for instant text swaps */
+    transition: none; 
 }
 
-/* --- RECORDING STATE (PULSING ICON) --- */
 .btn.recording {
-    color: #ef4444 !important; /* Red icon */
-    background: rgba(239, 68, 68, 0.1) !important; /* Subtle red bg */
+    color: #ef4444 !important; 
+    background: rgba(239, 68, 68, 0.1) !important; 
     animation: pulse-recording 1.5s infinite ease-in-out;
 }
 
@@ -1511,26 +1464,25 @@ body {
     100% { transform: scale(1); opacity: 1; }
 }
 
-/* --- FIXED SETTINGS BUTTON WHEN COLLAPSED (DESKTOP ONLY) --- */
 @media (min-width: 769px) {
     .sidebar.collapsed {
-        overflow: visible; /* Allow settings to pop out */
+        overflow: visible; 
     }
 
     .sidebar.collapsed .brand,
     .sidebar.collapsed .controls {
-        display: none; /* Hide other sidebar content */
+        display: none; 
     }
 
     .sidebar.collapsed .sidebar-footer {
-        position: fixed !important; /* Override inline style */
+        position: fixed !important; 
         bottom: 16px;
         left: 16px;
         width: auto;
         min-width: 0;
         padding: 0;
         background: transparent;
-        z-index: 200; /* Ensure above main content */
+        z-index: 200; 
         border: none;
     }
 
@@ -1545,7 +1497,7 @@ body {
     }
 
     .sidebar.collapsed .sidebar-footer .btn.subtle span {
-        display: none; /* Hide text */
+        display: none; 
     }
 
     .sidebar.collapsed .settings-menu {

@@ -65,16 +65,16 @@ let chatHistory = [];
 let isLoggedIn = false;
 let isGenerating = false;
 let abortController = null;
-let currentMode = 'momentum'; // UPDATED DEFAULT
+let currentMode = 'momentum'; 
 let attachedFiles = [];
 let isSidebarReloading = false;
-let gravityIntervals = []; // Store intervals to stop floating later
+let gravityIntervals = []; 
 
 // --- SPEECH RECOGNITION STATE ---
 let isRecording = false;
 let recognition = null;
-let silenceTimer = null; // Timer to track 3s silence
-let baseInputText = "";  // To store text present before recording started
+let silenceTimer = null; 
+let baseInputText = "";  
 
 // --- ANCIENT MANUSCRIPT EFFECT VARIABLES ---
 let rollingTextInterval = null;
@@ -96,40 +96,31 @@ document.addEventListener("DOMContentLoaded", async () => {
     
     if (historyListEl) loadSidebar();
     
-    // Load greetings on the main screen now
     loadMainGreeting();
     
     if (promptInput) promptInput.focus();
 
-    // --- SPEECH RECOGNITION SETUP ---
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         recognition = new SpeechRecognition();
         
-        // Continuous true allows us to keep listening until WE decide to stop (the 3s timer)
         recognition.continuous = true; 
-        recognition.interimResults = true; // Show results while talking
+        recognition.interimResults = true; 
         recognition.lang = 'en-US';
 
         recognition.onstart = () => {
-             // Start the 3 second safety timer immediately. 
-             // If user says nothing for 3s, we stop.
              resetSilenceTimer();
         };
 
         recognition.onresult = (event) => {
-            // User spoke -> Reset the 3-second timer
             resetSilenceTimer();
 
-            // Reconstruct the full transcript from this recording session
             let currentSessionTranscript = '';
             for (let i = 0; i < event.results.length; ++i) {
                 currentSessionTranscript += event.results[i][0].transcript;
             }
 
             if (promptInput) {
-                // Combine what was there before (baseInputText) + new speech
-                // Add a space if we are appending to existing text
                 const separator = (baseInputText.trim().length > 0 && currentSessionTranscript.trim().length > 0) ? " " : "";
                 promptInput.value = baseInputText + separator + currentSessionTranscript;
                 
@@ -149,17 +140,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         console.warn("Speech Recognition API not supported in this browser.");
     }
     
-    // --- INPUT LISTENER FOR ICON SWAP ---
     if (promptInput) {
         promptInput.addEventListener("input", () => {
             updateButtonState('idle');
         });
     }
 
-    // INITIAL BUTTON CHECK
     updateButtonState('idle');
     
-    // --- MOBILE LOGIC ---
     if (window.innerWidth <= 768) {
         if (mainSidebar) mainSidebar.classList.add('collapsed');
         if (codeCanvas) {
@@ -187,7 +175,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         openCodeCanvasBtn.style.display = 'flex';
     }
 
-    // --- SEARCH LOGIC ---
     if (searchBtn && searchInput) {
         searchBtn.addEventListener("click", () => {
             searchBtn.style.display = "none";
@@ -196,7 +183,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
         searchInput.addEventListener("blur", () => {
-            // Hide input and show button if empty
             if (searchInput.value.trim() === "") {
                 searchInput.style.display = "none";
                 searchBtn.style.display = "flex";
@@ -218,7 +204,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
-    // --- CUSTOM MODE SELECTOR LOGIC ---
     const modeTrigger = document.getElementById("modeTrigger");
     const modeMenu = document.getElementById("modeMenu");
     const modeOptions = document.querySelectorAll(".mode-option");
@@ -227,45 +212,37 @@ document.addEventListener("DOMContentLoaded", async () => {
     const currentModeIcon = document.getElementById("currentModeIcon");
 
     if (modeTrigger && modeMenu) {
-        // Toggle Menu
         modeTrigger.addEventListener("click", (e) => {
             e.stopPropagation();
             modeMenu.classList.toggle("show");
             modeTrigger.classList.toggle("active");
         });
 
-        // Handle Selection
         modeOptions.forEach(option => {
             option.addEventListener("click", (e) => {
                 e.stopPropagation();
                 
-                // 1. Update UI Selection State
                 modeOptions.forEach(opt => opt.classList.remove("selected"));
                 option.classList.add("selected");
 
-                // 2. Get Data
                 const value = option.dataset.value;
                 const title = option.querySelector(".mode-option-title").textContent;
                 const iconHTML = option.querySelector(".mode-option-icon").innerHTML;
 
-                // 3. Update Trigger & Hidden Input
                 if (hiddenInput) hiddenInput.value = value;
                 if (currentModeText) currentModeText.textContent = title;
                 if (currentModeIcon) {
                     currentModeIcon.innerHTML = iconHTML;
-                    // 4. Colorize Trigger Icon based on mode
-                    if(value === 'momentum') currentModeIcon.style.color = '#FFD700'; // Gold
-                    else if(value === 'precision') currentModeIcon.style.color = '#4D6BFE'; // Blue
-                    else currentModeIcon.style.color = ''; // Default
+                    if(value === 'momentum') currentModeIcon.style.color = '#FFD700'; 
+                    else if(value === 'precision') currentModeIcon.style.color = '#4D6BFE'; 
+                    else currentModeIcon.style.color = ''; 
                 }
 
-                // 5. Close Menu
                 modeMenu.classList.remove("show");
                 modeTrigger.classList.remove("active");
             });
         });
 
-        // Close when clicking outside
         document.addEventListener("click", (e) => {
             if (!modeTrigger.contains(e.target) && !modeMenu.contains(e.target)) {
                 modeMenu.classList.remove("show");
@@ -293,7 +270,6 @@ document.addEventListener("click", (e) => {
     }
 });
 
-// --- 1. Theme Logic ---
 function loadTheme() {
     const theme = localStorage.getItem("archimedes_theme");
     if (theme === "light") {
@@ -306,7 +282,6 @@ function toggleTheme() {
     localStorage.setItem("archimedes_theme", document.body.classList.contains("light-theme") ? "light" : "dark");
 }
 
-// --- 2. Settings Menu Logic ---
 if (settingsBtn) {
     settingsBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -319,7 +294,6 @@ if (toggleThemeBtn) {
     });
 }
 
-// --- 3. Delete History Logic ---
 if (deleteHistoryBtn) {
     deleteHistoryBtn.addEventListener("click", () => {
         settingsMenu.classList.remove("show");
@@ -349,7 +323,7 @@ if (confirmDeleteBtn) {
             refreshCodeCanvas(); 
             
             closeDeleteModal();
-            loadMainGreeting(); // Reload greeting
+            loadMainGreeting(); 
         } catch (e) {
             console.error("Delete failed", e);
             alert("Failed to delete history.");
@@ -357,7 +331,6 @@ if (confirmDeleteBtn) {
     });
 }
 
-// --- 4. Auth & Storage Logic ---
 function triggerAuthPopup() {
     const width = 400, height = 500;
     const left = (window.innerWidth - width) / 2;
@@ -405,69 +378,98 @@ async function checkLoginStatus() {
     } catch(e) {}
 }
 
-/* =============================================================================
-  FILE UPLOAD LOGIC (UPDATED FOR MULTIMODAL)
-  =============================================================================
-*/
+async function handleFiles(files) {
+    if (files.length === 0) return;
+
+    const fileList = Array.from(files);
+
+    for (const file of fileList) {
+        if (file.size > 10 * 1024 * 1024) {
+            alert(`File ${file.name} is too large (max 10MB)`);
+            continue;
+        }
+        if (attachedFiles.some(f => f.name === file.name)) continue;
+        
+        const isImage = file.type.startsWith('image/');
+        
+        const fileObj = {
+            name: file.name,
+            type: isImage ? 'image' : 'text',
+            content: null
+        };
+        
+        attachedFiles.push(fileObj);
+
+        if (isImage) {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+                    
+                    fileObj.content = canvas.toDataURL('image/jpeg', 0.9);
+                    renderAttachments();
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file); 
+        } else {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                fileObj.content = ev.target.result; 
+                renderAttachments();
+            };
+            reader.readAsText(file);
+        }
+    }
+}
+
 if (uploadBtn && fileInput) {
     uploadBtn.addEventListener("click", () => {
         fileInput.click();
     });
     
-    fileInput.addEventListener("change", async (e) => {
-        const files = Array.from(e.target.files);
-        if (files.length === 0) return;
-
-        for (const file of files) {
-            if (file.size > 10 * 1024 * 1024) {
-                alert(`File ${file.name} is too large (max 10MB)`);
-                continue;
-            }
-            if (attachedFiles.some(f => f.name === file.name)) continue;
-            
-            // Logic to handle Images vs Text
-            const isImage = file.type.startsWith('image/');
-            
-            const fileObj = {
-                name: file.name,
-                type: isImage ? 'image' : 'text',
-                content: null
-            };
-            
-            attachedFiles.push(fileObj);
-
-            if (isImage) {
-                // FIX FOR AMAZON NOVA: Convert all images to standard JPEG to avoid MIME type errors
-                const reader = new FileReader();
-                reader.onload = (ev) => {
-                    const img = new Image();
-                    img.onload = () => {
-                        const canvas = document.createElement('canvas');
-                        canvas.width = img.width;
-                        canvas.height = img.height;
-                        const ctx = canvas.getContext('2d');
-                        ctx.drawImage(img, 0, 0);
-                        
-                        // Force JPEG format at 0.9 quality
-                        fileObj.content = canvas.toDataURL('image/jpeg', 0.9);
-                        renderAttachments();
-                    };
-                    img.src = ev.target.result;
-                };
-                reader.readAsDataURL(file); 
-            } else {
-                // Handle text files normally
-                const reader = new FileReader();
-                reader.onload = (ev) => {
-                    fileObj.content = ev.target.result; 
-                    renderAttachments();
-                };
-                reader.readAsText(file);
-            }
-        }
-        fileInput.value = "";
+    fileInput.addEventListener("change", (e) => {
+        handleFiles(e.target.files);
+        fileInput.value = ""; 
     });
 }
+
+// --- GLOBAL FULL-SCREEN DRAG AND DROP ---
+let dragCounter = 0;
+
+['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+    document.body.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+    }, false);
+});
+
+document.body.addEventListener('dragenter', (e) => {
+    dragCounter++;
+    document.body.classList.add('drag-active');
+});
+
+document.body.addEventListener('dragleave', (e) => {
+    dragCounter--;
+    if (dragCounter <= 0) { 
+        document.body.classList.remove('drag-active');
+        dragCounter = 0;
+    }
+});
+
+document.body.addEventListener('drop', (e) => {
+    dragCounter = 0;
+    document.body.classList.remove('drag-active');
+    
+    const dt = e.dataTransfer;
+    const files = dt.files;
+    handleFiles(files);
+}, false);
 
 function renderAttachments() {
     if (!attachmentArea) return;
@@ -479,25 +481,22 @@ function renderAttachments() {
         attachedFiles.forEach((file, index) => {
             const chip = document.createElement("div");
             
-            // Remove Button (Floating X)
             const removeBtn = document.createElement("div");
             removeBtn.className = "attachment-remove";
             removeBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
             removeBtn.onclick = (e) => {
-                e.stopPropagation(); // Prevent triggering file open if we add that later
+                e.stopPropagation(); 
                 attachedFiles.splice(index, 1);
                 renderAttachments();
             };
             chip.appendChild(removeBtn);
 
             if (file.type === 'image' && file.content) {
-                // IMAGE STYLE: Thumbnail fill
                 chip.className = "attachment-chip";
                 const img = document.createElement("img");
                 img.src = file.content;
                 chip.appendChild(img);
             } else {
-                // FILE STYLE: Icon + Name
                 chip.className = "attachment-chip file-type";
                 
                 const icon = document.createElement("div");
@@ -559,7 +558,6 @@ async function loadSidebar() {
         if (historyListEl) historyListEl.appendChild(div);
     });
 
-    // Re-apply search filter if needed
     if(searchInput && searchInput.value.trim() !== "") {
         const term = searchInput.value.toLowerCase();
         Array.from(historyListEl.children).forEach(item => {
@@ -646,7 +644,7 @@ if(newBtn) {
         if(messagesEl) messagesEl.innerHTML = ""; 
         
         showEmptyState(true); 
-        loadMainGreeting(); // Load Easter eggs on new chat
+        loadMainGreeting(); 
         
         if(promptInput) promptInput.value = ""; 
         chatHistory = []; 
@@ -663,23 +661,20 @@ if(newBtn) {
 
 if (sendBtn) {
     sendBtn.addEventListener("click", (e) => {
-        e.preventDefault(); // Always prevent default first
+        e.preventDefault(); 
 
-        // 1. If Generating -> STOP
         if (isGenerating) {
             e.stopPropagation();
             stopGeneration();
             return;
         }
 
-        // 2. If Input has text -> SEND
         const hasText = promptInput.value.trim().length > 0;
         if (hasText) {
-            onSubmit(e); // Trigger the submit function manually
+            onSubmit(e); 
             return;
         }
 
-        // 3. If Input empty -> TOGGLE MIC
         if (isRecording) {
             stopRecording();
         } else {
@@ -695,38 +690,34 @@ if (promptForm) {
 function updateButtonState(state) {
     if (!sendBtn) return;
     
-    // PRIORITY 1: Generating (Show Stop Square)
     if (state === 'loading') {
         isGenerating = true;
         sendBtn.innerHTML = ICON_STOP;
         sendBtn.classList.remove('recording');
-        sendBtn.classList.remove('can-send'); // Remove send color
+        sendBtn.classList.remove('can-send'); 
         return;
     } 
     
     isGenerating = false;
 
-    // PRIORITY 2: Input has Text (Show Send Plane)
     const hasText = promptInput && promptInput.value.trim().length > 0;
     if (hasText) {
         sendBtn.innerHTML = ICON_SEND;
         sendBtn.classList.remove('recording');
-        sendBtn.classList.add('can-send'); // Add send color
+        sendBtn.classList.add('can-send'); 
         return;
     }
 
-    // PRIORITY 3: Input Empty (Show Mic)
-    // If not supported, keep Send icon, otherwise Mic
     if (recognition) {
         sendBtn.innerHTML = ICON_MIC;
-        sendBtn.classList.remove('can-send'); // Back to gray
+        sendBtn.classList.remove('can-send'); 
         if (isRecording) {
             sendBtn.classList.add('recording');
         } else {
             sendBtn.classList.remove('recording');
         }
     } else {
-        sendBtn.innerHTML = ICON_SEND; // Fallback if no speech API
+        sendBtn.innerHTML = ICON_SEND; 
         sendBtn.classList.remove('can-send');
     }
 }
@@ -740,12 +731,9 @@ function stopGeneration() {
     }
 }
 
-/* --- ANCIENT MANUSCRIPT FUNCTIONS --- */
 function startRollingText() {
     if (rollingTextInterval) clearInterval(rollingTextInterval);
     
-    // Ensure there is a visible item to animate. 
-    // If it's a new chat, the sidebar might be empty, so we inject a temp placeholder.
     let activeItem = document.querySelector('.history-item.active');
     if (!activeItem && historyListEl) {
         const tempItem = document.createElement('div');
@@ -755,21 +743,17 @@ function startRollingText() {
     }
 
     rollingTextInterval = setInterval(() => {
-        // We query the selector every tick. This ensures that if loadSidebar() 
-        // rebuilds the DOM (e.g., when title is generated), we immediately 
-        // latch onto the new element without stopping the animation.
         const target = document.querySelector('.history-item.active');
         if (target) {
             target.classList.add('deciphering');
             let text = "";
-            // Generate a random length string of ancient chars
             const len = Math.floor(Math.random() * 5) + 8; 
             for(let i=0; i<len; i++) {
                 text += ancientChars[Math.floor(Math.random() * ancientChars.length)];
             }
             target.textContent = text;
         }
-    }, 80); // 80ms speed
+    }, 80); 
 }
 
 function stopRollingText() {
@@ -777,12 +761,10 @@ function stopRollingText() {
         clearInterval(rollingTextInterval);
         rollingTextInterval = null;
     }
-    // Remove the class from the active item
     const target = document.querySelector('.history-item.active');
     if (target) {
         target.classList.remove('deciphering');
     }
-    // Reload sidebar to ensure the real title (or "New Chat") is restored properly
     loadSidebar();
 }
 
@@ -797,7 +779,6 @@ async function onSubmit(e){
   const textFiles = attachedFiles.filter(f => f.type === 'text');
   const imageFiles = attachedFiles.filter(f => f.type === 'image');
 
-  // Append text files to prompt
   if (textFiles.length > 0) {
       const fileBlock = textFiles.map(f => 
           `\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`
@@ -806,34 +787,28 @@ async function onSubmit(e){
       hasContent = true;
   }
 
-  // Allow submission if images exist even if text is empty
   if (imageFiles.length > 0) hasContent = true;
 
   if (!hasContent) return;
   
-  // CAPTURE MODE from Hidden Input
   const modeInput = document.getElementById("modeSelector");
   const selectedMode = modeInput ? modeInput.value : "momentum"; 
 
   updateButtonState('loading');
-  startRollingText(); // <--- START ROLLING TEXT HERE
+  startRollingText(); 
   abortController = new AbortController();
 
   let userDisplay = rawInput || (imageFiles.length > 0 ? "Analyze this image." : "Analyze the attached files.");
   
-  // Prepare visual list of attachments for the chat bubble
   const attNames = attachedFiles.map(f => f.name).join(', ');
   if (attachedFiles.length > 0) {
       userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attNames}]</span>`;
   }
 
-  // 1. Capture user msg, DON'T scroll bottom yet
   const userMsgDiv = appendMessage(userDisplay, "user", false);
   
-  // Push text to history (Text only for history to keep it light)
   chatHistory.push({ role: "user", content: enhancedPrompt });
   
-  // Extract Base64 strings for images
   const imagesPayload = imageFiles.map(f => f.content);
 
   promptInput.value = "";
@@ -842,7 +817,6 @@ async function onSubmit(e){
   
   showEmptyState(false); 
 
-  // 2. Capture bot msg, DON'T scroll bottom yet
   const botMsgDiv = appendMessage("", "bot", false);
   
   const thinkingHTML = `
@@ -863,8 +837,6 @@ async function onSubmit(e){
   `;
   botMsgDiv.innerHTML = thinkingHTML;
 
-  // 3. Scroll to the User's Message (Start of the interaction)
-  // Use a slight timeout to ensure DOM render before scroll
   setTimeout(() => {
     userMsgDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, 50);
@@ -886,7 +858,7 @@ async function onSubmit(e){
           prompt: enhancedPrompt, 
           history: historyPayload,
           mode: selectedMode,
-          images: imagesPayload // SEND IMAGES TO API
+          images: imagesPayload 
       }),
       signal: abortController.signal
     });
@@ -962,7 +934,6 @@ async function onSubmit(e){
       }
     }
     
-    // Auto-hide thinking if minimal
     if (thinkingBody.innerText.length < 10) {
         thinkingContainer.style.display = 'none';
     }
@@ -982,11 +953,9 @@ async function onSubmit(e){
     
   } finally {
     updateButtonState('idle');
-    stopRollingText(); // <--- STOP ROLLING TEXT HERE
+    stopRollingText(); 
   }
 }
-
-// --- Utils ---
 
 function generateUUID() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -999,13 +968,11 @@ function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
     messagesEl.classList.add("empty");
-    // CHANGED: Source updated to logo-plus.png
     messagesEl.innerHTML = `
       <div class="empty-state">
         <div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" /></div>
         <h2 id="mainGreeting">&nbsp;</h2>
       </div>`;
-    // Ensure we reload the greeting logic whenever we show the empty state
     setTimeout(loadMainGreeting, 100);
   } else {
     messagesEl.classList.remove("empty");
@@ -1038,7 +1005,6 @@ function renderMessageContent(text) {
     const infoString = match[1] ? match[1].trim() : 'Code Snippet';
     const codeText = match[2].replace(/\n$/, ""); 
 
-    // Always show placeholders for code in chat, move real code to canvas
     const placeholder = document.createElement("div");
     placeholder.className = "code-placeholder-in-chat";
     placeholder.innerHTML = `
@@ -1098,7 +1064,6 @@ function appendMessage(text, role = "bot", autoScroll = true){
   }
   targetEl.appendChild(div);
   
-  // Only scroll if autoScroll is true (default)
   if (autoScroll) {
     targetEl.scrollTo({ top: targetEl.scrollHeight, behavior: 'smooth' });
   }
@@ -1126,7 +1091,6 @@ function openFileModal(filename, content) {
 if (closeFileModalBtn) closeFileModalBtn.addEventListener("click", () => fileModal.classList.remove("active"));
 if (closeFileModalOverlay) closeFileModalOverlay.addEventListener("click", () => fileModal.classList.remove("active"));
 
-// --- GREETING & EASTER EGGS LOGIC ---
 async function loadMainGreeting() {
     try {
         const res = await fetch('/api/greetings');
@@ -1134,13 +1098,9 @@ async function loadMainGreeting() {
             const data = await res.json();
             const greetingEl = document.getElementById("mainGreeting");
             if (greetingEl) {
-                // Set the text from API
                 greetingEl.textContent = data.greeting;
-                
-                // Trigger the fade-in
                 greetingEl.classList.add("visible");
                 
-                // Create or reset subtext element
                 let subText = document.querySelector("#mainGreeting + p");
                 if (!subText) {
                     subText = document.createElement("p");
@@ -1149,14 +1109,12 @@ async function loadMainGreeting() {
                     greetingEl.after(subText);
                 }
                 
-                // Default subtext from API
                 if (data.subtext) {
                     subText.textContent = data.subtext;
                 } else {
                     subText.textContent = "";
                 }
                 
-                // Easter Egg Overrides
                 if (data.greeting === "What If - Upside Down") {
                     document.body.classList.add("inverted-mode");
                     if (fixBtn) fixBtn.style.display = "flex";
@@ -1233,7 +1191,6 @@ async function loadMainGreeting() {
         }
     } catch (e) {
         console.error("Could not load greetings", e);
-        // Fallback
         const greetingEl = document.getElementById("mainGreeting");
         if(greetingEl) {
             greetingEl.textContent = "How can I assist you today?";
@@ -1278,7 +1235,6 @@ function resetEasterEggs() {
     }
 }
 
-// Updated Fix Button Logic
 if (fixBtn) {
     fixBtn.addEventListener("click", () => {
         let msg = "System Restored.";
@@ -1293,17 +1249,14 @@ if (fixBtn) {
 
         resetEasterEggs();
         
-        // Use timeout to ensure reset animation plays first
         setTimeout(() => {
             if(mainGreeting) mainGreeting.textContent = msg;
-            // Clear subtext on fix
             let subText = document.querySelector("#mainGreeting + p");
             if(subText) subText.textContent = "";
         }, 1600);
     });
 }
 
-// ---------- Code Canvas Logic ----------
 function refreshCodeCanvas(streamingContent = null) {
     if (!codeCanvasList) return;
     
@@ -1435,7 +1388,6 @@ function renderSources(sources, container) {
     container.classList.add("show");
     
     sources.forEach((source, index) => {
-        // Extract domain name (e.g., skysports.com)
         let domain = source.url;
         try {
             const urlObj = new URL(source.url);
@@ -1448,7 +1400,6 @@ function renderSources(sources, container) {
         chip.target = "_blank";
         chip.rel = "noopener noreferrer";
         
-        // Favicon image using Google's S2 service
         const favUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
         
         chip.innerHTML = `
@@ -1465,12 +1416,9 @@ function startRecording() {
     if (!recognition) return;
     try {
         isRecording = true;
-        
-        // Save whatever text was already there so we append, not overwrite
         baseInputText = promptInput.value;
-        
         recognition.start();
-        updateButtonState('idle'); // Updates UI to red pulse
+        updateButtonState('idle'); 
         promptInput.placeholder = "Listening...";
     } catch (e) {
         console.error(e);
@@ -1483,19 +1431,17 @@ function stopRecording() {
     isRecording = false;
     recognition.stop();
     
-    // Clear timer when manually stopped or auto-stopped
     if(silenceTimer) clearTimeout(silenceTimer);
     silenceTimer = null;
     
-    updateButtonState('idle'); // Updates UI back to normal
+    updateButtonState('idle'); 
     promptInput.placeholder = "Ask Archimedes";
     promptInput.focus();
 }
 
-// Helper to reset the 3s auto-stop timer
 function resetSilenceTimer() {
     if(silenceTimer) clearTimeout(silenceTimer);
     silenceTimer = setTimeout(() => {
         stopRecording();
-    }, 3000); // 3 seconds
+    }, 3000); 
 }
