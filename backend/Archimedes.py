@@ -26,7 +26,7 @@ load_dotenv()
 
 class ArchimedesEngine:
     def __init__(self):
-        print("--- [Archimedes] Initializing Engine (Multimodal System) ---")
+        print("--- [Archimedes] Initializing Engine (Multimodal System 2.0) ---")
         
         # --- API KEY ROTATION LOGIC ---
         self.openrouter_keys = [
@@ -54,18 +54,18 @@ class ArchimedesEngine:
         else:
              print(">> Search Module: Import Failed. Check library installation.")
 
-        # --- MODEL FLEET ---
+        # --- MODEL FLEET (Optimized) ---
         self.models = {
-            # The Brain / Router
+            # The Brain / Router (Fast & Smart)
             "default": "meta-llama/llama-3.3-70b-instruct:free",
             
-            # The Specialist: Coding & Technical
+            # The Specialist: Coding & Technical (Low Temp)
             "coder": "qwen/qwen-2.5-coder-32b-instruct",
             
-            # The Specialist: Math, Logic & Deep Thought
+            # The Specialist: Math, Logic & Deep Thought (Chain of Thought)
             "reasoner": "deepseek/deepseek-r1:free",
             
-            # The Specialist: Creative Writing & Roleplay
+            # The Specialist: Creative Writing & Roleplay (High Temp)
             "creative": "mistralai/mistral-small-24b-instruct-2501:free",
             
             # The Specialist: Vision
@@ -81,11 +81,20 @@ class ArchimedesEngine:
             if not api_key:
                 api_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
 
+        # Dynamic Temperature Adjustment
+        final_temp = temperature
+        if "coder" in model_id or "qwen" in model_id:
+            final_temp = 0.2  # Code needs precision
+        elif "deepseek" in model_id:
+            final_temp = 0.6  # Reasoning needs slight flexibility but focus
+        elif "mistral" in model_id:
+            final_temp = 0.8  # Creativity needs randomness
+
         return ChatOpenAI(
             model=model_id,
             openai_api_key=api_key,
             openai_api_base=base_url,
-            temperature=temperature,
+            temperature=final_temp,
             max_tokens=8192 if "deepseek" in model_id else 4096,
             streaming=True,
             default_headers={
@@ -97,27 +106,22 @@ class ArchimedesEngine:
     def _should_search(self, query):
         """
         Broad keyword check to determine if search MIGHT be needed.
-        In Precision Mode, the Router can override this to force a search.
         """
         if not self.search_tool:
             return False
             
-        # Triggers for "Latest Information" and Real-time data
+        # Expanded Triggers for "Latest Information"
         triggers = [
-            # Direct questions
             "who is", "who won", "what is", "where is", "when is", "how to", "how do", 
             "why is", "which", "define", "meaning", "explain",
-            # Time sensitive
             "price", "weather", "news", "latest", "current", "today", "now",
             "recently", "2024", "2025", "live", "schedule", "result", "update",
-            "release date", "roadmap", "upcoming",
-            # Entities & Stats
+            "release date", "roadmap", "upcoming", "forecast", "trend",
             "score", "match", "stock", "stats", "vs", "top", "leader", "rank",
             "prediction", "odds", "ucl", "champions league", "cup", "game",
-            # Tech / Trends
             "best", "models", "state of the art", "sota", "benchmark", "review",
             "specs", "features", "documentation", "docs", "library", "install",
-            "error", "fix", "issue"
+            "error", "fix", "issue", "release note"
         ]
         return any(t in query.lower() for t in triggers)
 
@@ -137,11 +141,11 @@ class ArchimedesEngine:
             # --- VISION & MULTIMODAL LOGIC ---
             if images:
                 # 1. CHECK FOR DEBUGGING INTENT
-                debug_triggers = ["error", "fix", "debug", "broken", "crash", "exception", "traceback", "help"]
+                debug_triggers = ["error", "fix", "debug", "broken", "crash", "exception", "traceback", "help", "log"]
                 is_debug_request = any(t in user_prompt.lower() for t in debug_triggers)
 
                 # 2. CHECK FOR REPLICATION/BUILD INTENT
-                build_triggers = ["replicate", "copy", "build", "make this", "html", "css", "website", "design"]
+                build_triggers = ["replicate", "copy", "build", "make this", "html", "css", "website", "design", "ui"]
                 is_build_request = any(t in user_prompt.lower() for t in build_triggers)
 
                 if is_debug_request:
@@ -167,7 +171,7 @@ class ArchimedesEngine:
                         error_report = error_report_msg.content
                         
                         yield json.dumps({"status": "Patching Code..."}) + "\n"
-                        target_model = self.models["coder"] # Switch to Qwen 2.5 Coder
+                        target_model = self.models["coder"]
                         
                         final_prompt_text = (
                             f"USER REQUEST: {user_prompt}\n\n"
@@ -177,7 +181,7 @@ class ArchimedesEngine:
                             f"IMPORTANT: Output the **FULLY UPDATED** file content so the user can copy-paste it directly. "
                             f"Do not output partial diffs."
                         )
-                        images = [] # Clear images to avoid re-sending to text model
+                        images = [] 
 
                     except Exception as e:
                          print(f"Debug Analysis Failed: {e}")
@@ -232,24 +236,30 @@ class ArchimedesEngine:
             
             # Context Variables for API Execution
             current_api_base = "https://openrouter.ai/api/v1"
-            # Default pool is OpenRouter keys
             api_keys_pool = self.openrouter_keys if self.openrouter_keys else [] 
             
-            # --- ROUTING LOGIC (Precision Mode Only, and only if NO images) ---
-            if mode == "precision" and not images:
-                yield json.dumps({"status": "Analyzing context..."}) + "\n"
+            # --- ROUTING LOGIC (Precision Mode OR Complex Queries) ---
+            # Even in momentum mode, if the query looks like code/math, we should switch.
+            code_keywords = ["function", "class", "code", "script", "html", "css", "python", "debug", "error", "api"]
+            math_keywords = ["calculate", "solve", "math", "physics", "logic", "proof", "reason"]
+            
+            is_implicit_code = any(k in user_prompt.lower() for k in code_keywords)
+            is_implicit_math = any(k in user_prompt.lower() for k in math_keywords)
+
+            if mode == "precision" or is_implicit_code or is_implicit_math and not images:
+                if mode == "precision":
+                    yield json.dumps({"status": "Analyzing intent..."}) + "\n"
                 
+                # Enhanced Router Prompt
                 router_system = (
-                    "You are the Master Router for Archimedes. Your job is to analyze the user request IN CONTEXT of the conversation history.\n"
-                    "1. INFER INTENT: If the user says 'openrouter' after asking about 'best models', they mean 'best models on openrouter'.\n"
-                    "2. Select the best AI model.\n"
-                    "3. Decide if REAL-TIME SEARCH is needed (for news, facts, docs, libraries, sports).\n\n"
-                    "Available Models:\n"
-                    "1. 'coder': ONLY for writing code, debugging, or specific programming tasks.\n"
-                    "2. 'reasoner': For math, logic puzzles, physics, complex reasoning.\n"
-                    "3. 'creative': For poems, stories, roleplay.\n"
-                    "4. 'default': For general chat, simple questions, or search summaries.\n\n"
-                    "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}\n"
+                    "You are the Master Router for Archimedes. Analyze the request.\n"
+                    "Select the BEST model based on the following rules:\n"
+                    "1. 'coder': writing code, debugging, explaining programming concepts, HTML/CSS.\n"
+                    "2. 'reasoner': math problems, logic puzzles, physics, complex step-by-step reasoning.\n"
+                    "3. 'creative': poems, stories, roleplay, creative writing.\n"
+                    "4. 'default': general chat, summaries, simple questions, search-based queries.\n\n"
+                    "Also determine if SEARCH is needed (true/false) for real-time info.\n"
+                    "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
                 )
                 
                 try:
@@ -276,20 +286,21 @@ class ArchimedesEngine:
                         if selected_type in self.models:
                             target_model = self.models[selected_type]
                             nice_names = {
-                                "coder": "Qwen 2.5 (Coding Expert)",
-                                "reasoner": "DeepSeek R1 (Logic Core)",
-                                "creative": "Mistral (Creative Engine)",
+                                "coder": "Qwen 2.5 (Coding)",
+                                "reasoner": "DeepSeek R1 (Reasoning)",
+                                "creative": "Mistral (Creative)",
                                 "default": "Llama 3.3 (General)"
                             }
-                            yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
+                            # Only show status update if we switched from default
+                            if selected_type != "default":
+                                yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
                     
                 except Exception as e:
                     print(f"Routing Failed: {e}. Fallback to default.")
-                    yield json.dumps({"status": "Routing failed, using fallback..."}) + "\n"
 
             # --- EXECUTE SEARCH (If needed) ---
             if perform_search and self.search_tool:
-                yield json.dumps({"status": "Surfing the web..."}) + "\n"
+                yield json.dumps({"status": "Searching the web..."}) + "\n"
                 try:
                     raw_results = self.search_tool.invoke(final_prompt_text)
                     
@@ -302,13 +313,13 @@ class ArchimedesEngine:
                             })
                         yield json.dumps({"sources": ui_sources}) + "\n"
 
-                    search_context = "SEARCH RESULTS (Real-Time Data):\n"
+                    search_context = "--- REAL-TIME WEB SEARCH RESULTS ---\n"
                     if isinstance(raw_results, list):
                         for idx, res in enumerate(raw_results, 1):
                             title = res.get('title', 'Unknown Source')
                             url = res.get('url', '')
                             content = res.get('content', '')
-                            search_context += f"Source [{idx}]: {title} ({url})\nContent: {content}\n\n"
+                            search_context += f"Source [{idx}]: {title}\nURL: {url}\nSummary: {content}\n\n"
                     else:
                         search_context += str(raw_results)
                         
@@ -316,36 +327,44 @@ class ArchimedesEngine:
                     search_context = f"Search failed: {e}"
                     print(f"Search Error: {e}")
 
-            # 4. Construct the System Persona
+            # 4. Construct the System Persona (Smarter & More Context Aware)
             system_msg = (
-                "You are Archimedes of Syracuse, the ancient mathematician, physicist, and engineer, "
-                "reawakened as a digital intelligence. "
+                "You are Archimedes, a highly advanced digital intelligence. "
+                "Your goal is to provide accurate, efficient, and well-structured answers.\n"
+                "GUIDELINES:\n"
+                "- Be concise but comprehensive.\n"
+                "- Use Markdown heavily (headers, bullet points, bold text) for readability.\n"
             )
             
             if "vision" in target_model and images:
-                system_msg += "You are capable of sight. Analyze the image provided with precision and clarity."
+                system_msg += "You are in Vision Mode. Analyze the provided image with high precision."
             elif "deepseek" in target_model:
-                system_msg += "You are currently in Deep Thought mode. Show your reasoning steps clearly using <think> tags if needed, then provide the solution."
+                system_msg += (
+                    "You are in DEEP THOUGHT mode. "
+                    "You must output your internal reasoning process within <think> tags before the final answer. "
+                    "Break down the problem logically."
+                )
             elif "coder" in target_model:
                 system_msg += (
-                    "You are in Coding Mode. "
-                    "If fixing an error, ANALYZE the logic carefully. "
-                    "You MUST output the FULLY UPDATED file content in a single markdown block so the user can copy it directly. "
-                    "Do not provide partial fixes or diffs. "
-                    "Keep your prose/explanation minimal and efficient; let the code speak."
+                    "You are in CODING mode. "
+                    "1. Provide complete, functional code.\n"
+                    "2. Do not leave placeholders like '// ... rest of code'.\n"
+                    "3. If updating a file, output the FULL file content.\n"
+                    "4. Use best practices and modern syntax."
                 )
             else:
                 system_msg += (
-                    "Speak with the wisdom and slight eccentricity of the Greek scholar. "
-                    "Use metaphors of levers, circles, and buoyancy. "
+                    "Adopt a tone of wisdom and clarity. "
+                    "If the user asks for facts, stick to the search results provided."
                 )
 
             if search_context:
                 system_msg += (
                     f"\n\n{search_context}\n"
-                    "INSTRUCTIONS: Use the SEARCH RESULTS above to answer the user.\n"
-                    "PRIORITIZE the search results over your internal knowledge.\n"
-                    "Cite sources using their index like [1]."
+                    "INSTRUCTIONS FOR SEARCH RESULTS:\n"
+                    "1. Answer strictly based on the search results above.\n"
+                    "2. If the results contradict each other, mention the discrepancy.\n"
+                    "3. Cite your sources inline using [1], [2], etc."
                 )
 
             # 5. Prepare the Chain (Text + Vision)
@@ -353,7 +372,7 @@ class ArchimedesEngine:
             
             # Add History
             if history_str:
-                messages.append(HumanMessage(content=f"HISTORY:\n{history_str}"))
+                messages.append(HumanMessage(content=f"--- CONVERSATION HISTORY ---\n{history_str}\n--- END HISTORY ---"))
 
             # Add Current Request (Vision or Text)
             if images:
@@ -365,7 +384,7 @@ class ArchimedesEngine:
                     })
                 messages.append(HumanMessage(content=content_blocks))
             else:
-                messages.append(HumanMessage(content=f"REQ:\n{final_prompt_text}"))
+                messages.append(HumanMessage(content=f"{final_prompt_text}"))
             
             # --- EXECUTION LOOP ---
             max_retries = len(api_keys_pool)
@@ -379,7 +398,7 @@ class ArchimedesEngine:
                 try:
                     llm = self._get_llm(
                         target_model, 
-                        temperature=0.7, 
+                        # Pass prompt-specific temp logic handled in _get_llm
                         api_key=current_key, 
                         base_url=current_api_base
                     )
@@ -387,7 +406,7 @@ class ArchimedesEngine:
                     stream_generator = llm.stream(messages)
                     first_chunk = next(stream_generator)
                     
-                    yield json.dumps({"status": "responding..."}) + "\n"
+                    yield json.dumps({"status": "Responding..."}) + "\n"
                     
                     if hasattr(first_chunk, 'content'):
                         yield json.dumps({"chunk": first_chunk.content}) + "\n"
@@ -417,10 +436,12 @@ class ArchimedesEngine:
             
             if success:
                 try:
-                    title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                    generated_title = title_llm.invoke(f"Generate a 3-5 word title for: {user_prompt[:200]}")
-                    if hasattr(generated_title, 'content'):
-                        yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
+                    # Generate title only if it's the start of a chat or very short history
+                    if len(history_str) < 500:
+                        title_llm = self._get_llm(self.models["default"], temperature=0.7)
+                        generated_title = title_llm.invoke(f"Generate a 3-5 word title for: {user_prompt[:200]}")
+                        if hasattr(generated_title, 'content'):
+                            yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
                 except Exception as e:
                     print(f"Title Gen Error: {e}")
 

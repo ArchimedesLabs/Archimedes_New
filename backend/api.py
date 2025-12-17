@@ -105,7 +105,6 @@ class MembershipManager:
         # Write to the assigned shard
         try:
             db = mongo_router.get_write_db(email)
-            # FIX: Explicit None check
             if db is not None:
                 collection = db.members
                 collection.update_one(
@@ -210,7 +209,6 @@ class ChatHistoryManager:
         # 1. WRITE TO ASSIGNED SHARD
         try:
             db = mongo_router.get_write_db(user_id)
-            # FIX: Explicit None check (This was causing your 500 Error)
             if db is not None:
                 db.chats.update_one(
                     {"user_id": user_id, "chatId": data.get("chatId")},
@@ -466,9 +464,10 @@ def ask():
 
     def generate():
         start_time = time.time()
+        # Increased timeout to 120 seconds to allow DeepSeek to "Think"
         try:
             for chunk in arch_engine.process_request(user_prompt, history_str, mode, images):
-                if time.time() - start_time > 60:
+                if time.time() - start_time > 120: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"
                     break
                 yield chunk
