@@ -29,10 +29,37 @@
   --menu-bg: #ffffff;
   --menu-hover: #f3f4f6;
 }
-/* Hide the gold pattern in light mode for readability */
-.light-theme .bg-layer {
-    display: none !important;
+
+/* LIGHT THEME STRIPES - Opacity increased to show through overlay */
+.light-theme .bg-layer-1 {
+    display: block !important;
+    background-image: 
+    repeating-linear-gradient(20deg, transparent, transparent 499px, rgba(0, 191, 255, 0.6) 500px, rgba(0, 191, 255, 0.6) 503px, transparent 504px),
+    repeating-linear-gradient(-20deg, transparent, transparent 499px, rgba(0, 191, 255, 0.6) 500px, rgba(0, 191, 255, 0.6) 503px, transparent 504px);
 }
+
+.light-theme .bg-layer-2 {
+    display: block !important;
+    background-image: 
+    repeating-linear-gradient(70deg, transparent, transparent 449px, rgba(0, 191, 255, 0.5) 450px, rgba(0, 191, 255, 0.5) 453px, transparent 454px),
+    repeating-linear-gradient(-70deg, transparent, transparent 449px, rgba(0, 191, 255, 0.5) 450px, rgba(0, 191, 255, 0.5) 453px, transparent 454px);
+}
+
+.light-theme .bg-layer-3 {
+    display: block !important;
+    background-image: 
+    repeating-linear-gradient(45deg, transparent, transparent 599px, rgba(0, 191, 255, 0.45) 600px, rgba(0, 191, 255, 0.45) 603px, transparent 604px),
+    repeating-linear-gradient(-45deg, transparent, transparent 599px, rgba(0, 191, 255, 0.45) 600px, rgba(0, 191, 255, 0.45) 603px, transparent 604px);
+}
+
+.light-theme .bg-layer-4 {
+    display: block !important;
+    background-image: 
+    repeating-linear-gradient(90deg, transparent, transparent 699px, rgba(0, 191, 255, 0.5) 700px, rgba(0, 191, 255, 0.5) 703px, transparent 704px),
+    repeating-linear-gradient(20deg, transparent, transparent 499px, rgba(0, 191, 255, 0.4) 500px, rgba(0, 191, 255, 0.4) 503px, transparent 504px),
+    repeating-linear-gradient(-70deg, transparent, transparent 449px, rgba(0, 191, 255, 0.4) 450px, rgba(0, 191, 255, 0.4) 453px, transparent 454px);
+}
+
 
 .light-theme .message.bot { color: #374151; }
 .light-theme .code-block { background: #f3f4f6; border-color: #e5e7eb; }
@@ -174,7 +201,8 @@ body {
     background: transparent; 
     transition: transform 0.8s ease-in-out, filter 0.3s ease; 
 }
-.light-theme .app-root { background: rgba(255,255,255,0.8); }
+/* Reduce overlay opacity in light theme so stripes show through */
+.light-theme .app-root { background: rgba(255,255,255,0.4); }
 
 /* --- FULL SCREEN DRAG AND DROP STYLES --- */
 body.drag-active::after {
