@@ -29,6 +29,11 @@
   --menu-bg: #ffffff;
   --menu-hover: #f3f4f6;
 }
+/* Hide the gold pattern in light mode for readability */
+.light-theme body {
+    background-image: none !important;
+}
+
 .light-theme .message.bot { color: #374151; }
 .light-theme .code-block { background: #f3f4f6; border-color: #e5e7eb; }
 .light-theme .code-block pre { color: #1f2937; }
@@ -80,6 +85,96 @@
 body {
   margin: 0;
   background-color: var(--bg-depth);
+  
+  /* --- IRREGULAR WEB PATTERN (FIXED: SMOOTH EDGES) --- */
+  background-image: 
+    /* Group A: Shallow Cross (20deg & -20deg) */
+    repeating-linear-gradient(
+        20deg, 
+        transparent, 
+        transparent 499px, 
+        rgba(255, 215, 0, 0.25) 500px, 
+        rgba(255, 215, 0, 0.25) 503px,
+        transparent 504px
+    ),
+    repeating-linear-gradient(
+        -20deg, 
+        transparent, 
+        transparent 499px, 
+        rgba(255, 215, 0, 0.25) 500px, 
+        rgba(255, 215, 0, 0.25) 503px,
+        transparent 504px
+    ),
+    
+    /* Group B: Steep Cross (70deg & -70deg) */
+    repeating-linear-gradient(
+        70deg, 
+        transparent, 
+        transparent 449px, 
+        rgba(255, 215, 0, 0.20) 450px, 
+        rgba(255, 215, 0, 0.20) 453px,
+        transparent 454px
+    ),
+    repeating-linear-gradient(
+        -70deg, 
+        transparent, 
+        transparent 449px, 
+        rgba(255, 215, 0, 0.20) 450px, 
+        rgba(255, 215, 0, 0.20) 453px,
+        transparent 454px
+    ),
+    
+    /* Group C: Diagonal Medium (45deg & -45deg) */
+    repeating-linear-gradient(
+        45deg, 
+        transparent, 
+        transparent 599px, 
+        rgba(255, 215, 0, 0.15) 600px, 
+        rgba(255, 215, 0, 0.15) 603px,
+        transparent 604px
+    ),
+    repeating-linear-gradient(
+        -45deg, 
+        transparent, 
+        transparent 599px, 
+        rgba(255, 215, 0, 0.15) 600px, 
+        rgba(255, 215, 0, 0.15) 603px,
+        transparent 604px
+    ),
+    
+    /* Group D: Anchors (Vertical & Wide) */
+    repeating-linear-gradient(
+        90deg,
+        transparent,
+        transparent 699px,
+        rgba(255, 215, 0, 0.18) 700px,
+        rgba(255, 215, 0, 0.18) 703px,
+        transparent 704px
+    ),
+    /* Two offset layers to fill gaps without breaking geometry */
+    repeating-linear-gradient(
+        20deg,
+        transparent,
+        transparent 499px,
+        rgba(255, 215, 0, 0.15) 500px,
+        rgba(255, 215, 0, 0.15) 503px,
+        transparent 504px
+    ),
+    repeating-linear-gradient(
+        -70deg,
+        transparent,
+        transparent 449px,
+        rgba(255, 215, 0, 0.15) 450px,
+        rgba(255, 215, 0, 0.15) 453px,
+        transparent 454px
+    );
+    
+  /* Simplified positioning to prevent seam cuts */
+  background-position: center top;
+    
+  background-attachment: fixed; 
+  /* -------------------------------------------------------- */
+
   color: var(--text-main);
   font-family: var(--font-ui);
   height: 100vh;
