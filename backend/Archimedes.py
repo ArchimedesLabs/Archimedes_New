@@ -3,6 +3,7 @@ import json
 import traceback
 import re
 import random
+import time
 from dotenv import load_dotenv
 
 # --- Libraries for AI ---
@@ -26,7 +27,7 @@ load_dotenv()
 
 class ArchimedesEngine:
     def __init__(self):
-        print("--- [Archimedes] Initializing Engine (Multimodal System 2.0) ---")
+        print("--- [Archimedes] Initializing Engine (Multimodal System 2.3 - Chimera Edition) ---")
         
         # --- API KEY ROTATION LOGIC ---
         self.openrouter_keys = [
@@ -54,18 +55,20 @@ class ArchimedesEngine:
         else:
              print(">> Search Module: Import Failed. Check library installation.")
 
-        # --- MODEL FLEET (Optimized) ---
+        # --- MODEL FLEET ---
         self.models = {
-            # The Brain / Router (Fast & Smart)
+            # The Brain: Meta Llama 3.3 70B (Smartest Free Open Model for general chat)
             "default": "meta-llama/llama-3.3-70b-instruct:free",
             
-            # The Specialist: Coding & Technical (Low Temp)
-            "coder": "qwen/qwen-2.5-coder-32b-instruct",
+            # The Specialist: Coding (Qwen is consistently best for code)
+            "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
             
-            # The Specialist: Math, Logic & Deep Thought (Chain of Thought)
-            "reasoner": "deepseek/deepseek-r1:free",
+            # The Specialist: Deep Research / Reasoning
+            # UPDATED: Switched to TNG DeepSeek R1T2 Chimera (from your screenshot)
+            # This model is optimized for reasoning (<think> tags) and speed.
+            "reasoner": "tngtech/deepseek-r1t2-chimera:free",
             
-            # The Specialist: Creative Writing & Roleplay (High Temp)
+            # The Specialist: Creative Writing
             "creative": "mistralai/mistral-small-24b-instruct-2501:free",
             
             # The Specialist: Vision
@@ -85,17 +88,23 @@ class ArchimedesEngine:
         final_temp = temperature
         if "coder" in model_id or "qwen" in model_id:
             final_temp = 0.2  # Code needs precision
-        elif "deepseek" in model_id:
+        elif "deepseek" in model_id or "chimera" in model_id:
             final_temp = 0.6  # Reasoning needs slight flexibility but focus
         elif "mistral" in model_id:
             final_temp = 0.8  # Creativity needs randomness
+
+        # Adjust max tokens
+        # DeepSeek/Chimera models support large context, allowing ample room for <think> blocks
+        max_toks = 4096
+        if "deepseek" in model_id or "chimera" in model_id:
+            max_toks = 8192
 
         return ChatOpenAI(
             model=model_id,
             openai_api_key=api_key,
             openai_api_base=base_url,
             temperature=final_temp,
-            max_tokens=8192 if "deepseek" in model_id else 4096,
+            max_tokens=max_toks,
             streaming=True,
             default_headers={
                 "HTTP-Referer": "https://archimedes.ai",
@@ -137,6 +146,10 @@ class ArchimedesEngine:
             if images is None: images = []
             final_prompt_text = user_prompt
             perform_search = False
+            
+            # Context Variables for API Execution
+            current_api_base = "https://openrouter.ai/api/v1"
+            api_keys_pool = self.openrouter_keys if self.openrouter_keys else [] 
             
             # --- VISION & MULTIMODAL LOGIC ---
             if images:
@@ -228,78 +241,135 @@ class ArchimedesEngine:
                     yield json.dumps({"status": "Analyzing Image..."}) + "\n"
             
             else:
-                # Text-Only Flow
-                target_model = self.models["default"]
-                perform_search = self._should_search(user_prompt)
+                # Text-Only Flow - Check for Deep Research Mode
+                if mode == "deep-research" and self.search_tool:
+                    # === DEEP RESEARCH AGENT (ITERATIVE) ===
+                    target_model = self.models["reasoner"] # Chimera Model for Synthesis
+                    
+                    # Step 1: Planning
+                    yield json.dumps({"status": "Planning research strategy..."}) + "\n"
+                    planner_llm = self._get_llm(self.models["reasoner"], temperature=0.5)
+                    
+                    plan_prompt = (
+                        f"You are a Senior Research Architect. The user wants a deep dive on: '{user_prompt}'.\n"
+                        "Generate 3 distinct, specific, and high-value search queries that would cover different aspects of this topic comprehensively.\n"
+                        "Output strictly a JSON list of strings. Example: [\"query1\", \"query2\", \"query3\"]"
+                    )
+                    
+                    try:
+                        plan_response = planner_llm.invoke(plan_prompt).content
+                        # Extract list from response
+                        clean_plan = re.search(r'\[.*\]', plan_response, re.DOTALL)
+                        if clean_plan:
+                            queries = json.loads(clean_plan.group(0))
+                        else:
+                            queries = [user_prompt, user_prompt + " analysis", user_prompt + " latest details"]
+                    except:
+                        queries = [user_prompt]
 
+                    # Step 2: Execution Loop
+                    yield json.dumps({"status": f"Executing {len(queries)} research cycles..."}) + "\n"
+                    aggregated_context = ""
+                    all_sources = []
+                    
+                    for i, q in enumerate(queries):
+                        yield json.dumps({"status": f"Researching: {q}..."}) + "\n"
+                        try:
+                            res = self.search_tool.invoke(q)
+                            if isinstance(res, list):
+                                for item in res:
+                                    aggregated_context += f"\n--- Source: {item.get('url')} ---\nContent: {item.get('content')}\n"
+                                    all_sources.append({"url": item.get('url'), "title": item.get('title') or q})
+                        except Exception as e:
+                            print(f"Search error on '{q}': {e}")
+                    
+                    # Deduplicate sources for UI
+                    unique_sources = {v['url']: v for v in all_sources}.values()
+                    yield json.dumps({"sources": list(unique_sources)}) + "\n"
+                    
+                    # Step 3: Synthesis
+                    yield json.dumps({"status": "Synthesizing Deep Report..."}) + "\n"
+                    search_context = aggregated_context
+                    
+                    final_prompt_text = (
+                        f"USER TOPIC: {user_prompt}\n\n"
+                        f"--- EXTENSIVE RESEARCH DATA ---\n{search_context}\n\n"
+                        "INSTRUCTIONS:\n"
+                        "Write a comprehensive 'Deep Research Report' based strictly on the data above.\n"
+                        "1. Structure it with clear Sections and Headers.\n"
+                        "2. Cover multiple angles (pros/cons, history, technical details, etc.).\n"
+                        "3. Be extremely detailed. Do not summarize briefly.\n"
+                        "4. Cite sources using [1], [2] notation where appropriate.\n"
+                        "5. If data is missing, state it clearly."
+                    )
+                    perform_search = False # Handled manually above
+
+                else:
+                    # Standard Momentum/Precision Mode
+                    target_model = self.models["default"]
+                    perform_search = self._should_search(user_prompt)
+
+                    # --- ROUTING LOGIC (Precision Mode OR Complex Queries) ---
+                    code_keywords = ["function", "class", "code", "script", "html", "css", "python", "debug", "error", "api"]
+                    math_keywords = ["calculate", "solve", "math", "physics", "logic", "proof", "reason"]
+                    
+                    is_implicit_code = any(k in user_prompt.lower() for k in code_keywords)
+                    is_implicit_math = any(k in user_prompt.lower() for k in math_keywords)
+
+                    if mode == "precision" or is_implicit_code or is_implicit_math and not images:
+                        if mode == "precision":
+                            yield json.dumps({"status": "Analyzing intent..."}) + "\n"
+                        
+                        # Enhanced Router Prompt
+                        router_system = (
+                            "You are the Master Router for Archimedes. Analyze the request.\n"
+                            "Select the BEST model based on the following rules:\n"
+                            "1. 'coder': writing code, debugging, explaining programming concepts, HTML/CSS.\n"
+                            "2. 'reasoner': math problems, logic puzzles, physics, complex step-by-step reasoning.\n"
+                            "3. 'creative': poems, stories, roleplay, creative writing.\n"
+                            "4. 'default': general chat, summaries, simple questions, search-based queries.\n\n"
+                            "Also determine if SEARCH is needed (true/false) for real-time info.\n"
+                            "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
+                        )
+                        
+                        try:
+                            router_llm = self._get_llm(self.models["default"], temperature=0.1)
+                            
+                            router_chain = ChatPromptTemplate.from_messages([
+                                ("system", router_system),
+                                ("human", "CHAT HISTORY:\n{history}\n\nCURRENT REQUEST:\n{input}")
+                            ]) | router_llm | StrOutputParser()
+                            
+                            route_decision_str = router_chain.invoke({"history": history_str, "input": user_prompt})
+                            
+                            clean_json = route_decision_str.strip()
+                            json_match = re.search(r'\{.*\}', clean_json, re.DOTALL)
+                            if json_match:
+                                route_data = json.loads(json_match.group(0))
+                                
+                                selected_type = route_data.get("model", "default")
+                                final_prompt_text = route_data.get("refined_prompt", user_prompt)
+                                
+                                if route_data.get("search") is True:
+                                    perform_search = True
+                                
+                                if selected_type in self.models:
+                                    target_model = self.models[selected_type]
+                                    nice_names = {
+                                        "coder": "Qwen 2.5 (Coding)",
+                                        "reasoner": "DeepSeek Chimera (Reasoning)",
+                                        "creative": "Mistral (Creative)",
+                                        "default": "Llama 3.3 (General)"
+                                    }
+                                    if selected_type != "default":
+                                        yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
+                            
+                        except Exception as e:
+                            print(f"Routing Failed: {e}. Fallback to default.")
+
+            # --- EXECUTE SEARCH (If needed and not already done in Deep Mode) ---
             search_context = ""
-            
-            # Context Variables for API Execution
-            current_api_base = "https://openrouter.ai/api/v1"
-            api_keys_pool = self.openrouter_keys if self.openrouter_keys else [] 
-            
-            # --- ROUTING LOGIC (Precision Mode OR Complex Queries) ---
-            # Even in momentum mode, if the query looks like code/math, we should switch.
-            code_keywords = ["function", "class", "code", "script", "html", "css", "python", "debug", "error", "api"]
-            math_keywords = ["calculate", "solve", "math", "physics", "logic", "proof", "reason"]
-            
-            is_implicit_code = any(k in user_prompt.lower() for k in code_keywords)
-            is_implicit_math = any(k in user_prompt.lower() for k in math_keywords)
-
-            if mode == "precision" or is_implicit_code or is_implicit_math and not images:
-                if mode == "precision":
-                    yield json.dumps({"status": "Analyzing intent..."}) + "\n"
-                
-                # Enhanced Router Prompt
-                router_system = (
-                    "You are the Master Router for Archimedes. Analyze the request.\n"
-                    "Select the BEST model based on the following rules:\n"
-                    "1. 'coder': writing code, debugging, explaining programming concepts, HTML/CSS.\n"
-                    "2. 'reasoner': math problems, logic puzzles, physics, complex step-by-step reasoning.\n"
-                    "3. 'creative': poems, stories, roleplay, creative writing.\n"
-                    "4. 'default': general chat, summaries, simple questions, search-based queries.\n\n"
-                    "Also determine if SEARCH is needed (true/false) for real-time info.\n"
-                    "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
-                )
-                
-                try:
-                    router_llm = self._get_llm(self.models["default"], temperature=0.1)
-                    
-                    router_chain = ChatPromptTemplate.from_messages([
-                        ("system", router_system),
-                        ("human", "CHAT HISTORY:\n{history}\n\nCURRENT REQUEST:\n{input}")
-                    ]) | router_llm | StrOutputParser()
-                    
-                    route_decision_str = router_chain.invoke({"history": history_str, "input": user_prompt})
-                    
-                    clean_json = route_decision_str.strip()
-                    json_match = re.search(r'\{.*\}', clean_json, re.DOTALL)
-                    if json_match:
-                        route_data = json.loads(json_match.group(0))
-                        
-                        selected_type = route_data.get("model", "default")
-                        final_prompt_text = route_data.get("refined_prompt", user_prompt)
-                        
-                        if route_data.get("search") is True:
-                            perform_search = True
-                        
-                        if selected_type in self.models:
-                            target_model = self.models[selected_type]
-                            nice_names = {
-                                "coder": "Qwen 2.5 (Coding)",
-                                "reasoner": "DeepSeek R1 (Reasoning)",
-                                "creative": "Mistral (Creative)",
-                                "default": "Llama 3.3 (General)"
-                            }
-                            # Only show status update if we switched from default
-                            if selected_type != "default":
-                                yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
-                    
-                except Exception as e:
-                    print(f"Routing Failed: {e}. Fallback to default.")
-
-            # --- EXECUTE SEARCH (If needed) ---
-            if perform_search and self.search_tool:
+            if perform_search and self.search_tool and mode != "deep-research":
                 yield json.dumps({"status": "Searching the web..."}) + "\n"
                 try:
                     raw_results = self.search_tool.invoke(final_prompt_text)
@@ -326,6 +396,10 @@ class ArchimedesEngine:
                 except Exception as e:
                     search_context = f"Search failed: {e}"
                     print(f"Search Error: {e}")
+            elif mode == "deep-research" and "aggregated_context" in locals():
+                 # For deep research, context is already built but we don't double-add here
+                 # We simply ensure system msg knows about it
+                 pass
 
             # 4. Construct the System Persona (Smarter & More Context Aware)
             system_msg = (
@@ -352,13 +426,8 @@ class ArchimedesEngine:
                     "3. If updating a file, output the FULL file content.\n"
                     "4. Use best practices and modern syntax."
                 )
-            else:
-                system_msg += (
-                    "Adopt a tone of wisdom and clarity. "
-                    "If the user asks for facts, stick to the search results provided."
-                )
-
-            if search_context:
+            
+            if search_context and mode != "deep-research":
                 system_msg += (
                     f"\n\n{search_context}\n"
                     "INSTRUCTIONS FOR SEARCH RESULTS:\n"

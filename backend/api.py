@@ -464,10 +464,10 @@ def ask():
 
     def generate():
         start_time = time.time()
-        # Increased timeout to 120 seconds to allow DeepSeek to "Think"
+        # FIXED: Increased timeout to 600 seconds (10 minutes) for Deep Research
         try:
             for chunk in arch_engine.process_request(user_prompt, history_str, mode, images):
-                if time.time() - start_time > 120: 
+                if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"
                     break
                 yield chunk

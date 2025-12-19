@@ -4,6 +4,8 @@ const apiBase = "";
 
 // DOM Elements
 const messagesEl = document.getElementById("messages");
+// FIXED: Added chatArea specifically for scrolling
+const chatArea = document.getElementById("chatArea");
 const promptForm = document.getElementById("promptForm");
 const promptInput = document.getElementById("promptInput");
 const newBtn = document.getElementById("newBtn");
@@ -87,6 +89,18 @@ const ICON_MIC = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" st
 
 const ICON_FILE = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>`;
 const ICON_CLOSE = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+
+// FIXED: Helper to scroll the correct container safely
+function scrollToBottom() {
+    if (chatArea) {
+        // Immediate scroll
+        chatArea.scrollTop = chatArea.scrollHeight;
+        // Delayed scroll to account for image loads or reflows
+        requestAnimationFrame(() => {
+            chatArea.scrollTop = chatArea.scrollHeight;
+        });
+    }
+}
 
 document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
@@ -204,6 +218,22 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+    // --- NEW LOGIC FOR FOCUS AND PRO BUTTONS ---
+    const focusBtn = document.getElementById("focusBtn");
+    const proBtn = document.getElementById("proBtn");
+
+    if (focusBtn) {
+        focusBtn.addEventListener("click", () => {
+            focusBtn.classList.toggle("active");
+        });
+    }
+    if (proBtn) {
+        proBtn.addEventListener("click", () => {
+            proBtn.classList.toggle("active");
+        });
+    }
+    // -------------------------------------------
+
     const modeTrigger = document.getElementById("modeTrigger");
     const modeMenu = document.getElementById("modeMenu");
     const modeOptions = document.querySelectorAll(".mode-option");
@@ -234,7 +264,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (currentModeIcon) {
                     currentModeIcon.innerHTML = iconHTML;
                     if(value === 'momentum') currentModeIcon.style.color = '#FFD700'; 
-                    else if(value === 'precision') currentModeIcon.style.color = '#4D6BFE'; 
+                    else if(value === 'precision') currentModeIcon.style.color = '#4D6BFE';
+                    else if(value === 'deep-research') currentModeIcon.style.color = '#FF5555';
                     else currentModeIcon.style.color = ''; 
                 }
 
@@ -631,7 +662,7 @@ async function loadConversation(chatId) {
             chatHistory.forEach(msg => {
                 appendMessage(msg.content, msg.role);
             });
-            messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+            scrollToBottom();
         }
         refreshCodeCanvas();
     }
@@ -921,7 +952,8 @@ async function onSubmit(e){
             messageContent.innerHTML = "";
             messageContent.appendChild(frag);
 
-            messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+            // FIXED: Using scrollToBottom helper
+            scrollToBottom();
             refreshCodeCanvas(finalFullText); 
           }
           else if (data.title) {
@@ -1068,7 +1100,7 @@ function appendMessage(text, role = "bot", autoScroll = true){
   targetEl.appendChild(div);
   
   if (autoScroll) {
-    targetEl.scrollTo({ top: targetEl.scrollHeight, behavior: 'smooth' });
+    scrollToBottom();
   }
   return div;
 }
