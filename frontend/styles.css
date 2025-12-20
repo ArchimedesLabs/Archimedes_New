@@ -882,27 +882,64 @@ body.drag-active .app-root {
 
 /* --- NEW PERPLEXITY-STYLE BUTTONS --- */
 .btn-pill {
-    background: rgba(255,255,255,0.05);
-    border: 1px solid rgba(255,255,255,0.1);
+    background: transparent;
+    border: 1px solid transparent; /* Cleaner initial state */
     border-radius: 20px;
     padding: 6px 12px;
-    color: #8e8ea0;
+    color: var(--text-muted);
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600; /* Slightly bolder font */
+    font-family: var(--font-ui);
     display: flex;
     align-items: center;
     gap: 6px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+    letter-spacing: 0.3px;
 }
-.btn-pill:hover, .btn-pill.active {
-    background: rgba(255,255,255,0.1);
-    color: #ececf1;
-    border-color: rgba(255,255,255,0.2);
+
+.btn-pill svg { 
+    width: 14px; 
+    height: 14px; 
+    opacity: 0.7;
+    transition: opacity 0.2s;
 }
-.btn-pill svg { width: 14px; height: 14px; }
-.light-theme .btn-pill { background: rgba(0,0,0,0.05); border-color: transparent; color: #6b7280; }
-.light-theme .btn-pill:hover, .light-theme .btn-pill.active { background: rgba(0,0,0,0.1); color: #111827; }
+
+.btn-pill:hover {
+    background: rgba(255,255,255,0.05);
+    color: var(--text-main);
+}
+
+.btn-pill:hover svg {
+    opacity: 1;
+}
+
+/* Active State - The Sleek Glow */
+.btn-pill.active {
+    background: rgba(77, 107, 254, 0.15);
+    color: var(--primary);
+    border-color: rgba(77, 107, 254, 0.2);
+    box-shadow: 0 0 10px rgba(77, 107, 254, 0.1);
+}
+
+.btn-pill.active svg {
+    opacity: 1;
+    fill: rgba(77, 107, 254, 0.2); /* Subtle fill on active icon */
+}
+
+/* Light Theme Adjustments */
+.light-theme .btn-pill { 
+    color: #6b7280; 
+}
+.light-theme .btn-pill:hover { 
+    background: rgba(0,0,0,0.05); 
+    color: #111827; 
+}
+.light-theme .btn-pill.active {
+    background: rgba(77, 107, 254, 0.1);
+    color: var(--primary);
+    border-color: rgba(77, 107, 254, 0.2);
+}
 /* ------------------------------------ */
 
 .btn.primary {

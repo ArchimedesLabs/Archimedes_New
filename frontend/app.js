@@ -218,18 +218,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
-    // --- NEW LOGIC FOR FOCUS AND PRO BUTTONS ---
-    const focusBtn = document.getElementById("focusBtn");
-    const proBtn = document.getElementById("proBtn");
+    // --- NEW LOGIC FOR EUREKA AND FULCRUM BUTTONS ---
+    const eurekaBtn = document.getElementById("eurekaBtn");
+    const fulcrumBtn = document.getElementById("fulcrumBtn");
 
-    if (focusBtn) {
-        focusBtn.addEventListener("click", () => {
-            focusBtn.classList.toggle("active");
+    if (eurekaBtn) {
+        eurekaBtn.addEventListener("click", () => {
+            eurekaBtn.classList.toggle("active");
         });
     }
-    if (proBtn) {
-        proBtn.addEventListener("click", () => {
-            proBtn.classList.toggle("active");
+    if (fulcrumBtn) {
+        fulcrumBtn.addEventListener("click", () => {
+            fulcrumBtn.classList.toggle("active");
         });
     }
     // -------------------------------------------
