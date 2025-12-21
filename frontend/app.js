@@ -218,15 +218,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
-    // --- NEW LOGIC FOR EUREKA AND FULCRUM BUTTONS ---
-    const eurekaBtn = document.getElementById("eurekaBtn");
+    // --- NEW LOGIC FOR FULCRUM BUTTON (EUREKA REMOVED) ---
     const fulcrumBtn = document.getElementById("fulcrumBtn");
 
-    if (eurekaBtn) {
-        eurekaBtn.addEventListener("click", () => {
-            eurekaBtn.classList.toggle("active");
-        });
-    }
     if (fulcrumBtn) {
         fulcrumBtn.addEventListener("click", () => {
             fulcrumBtn.classList.toggle("active");
@@ -278,6 +272,28 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (!modeTrigger.contains(e.target) && !modeMenu.contains(e.target)) {
                 modeMenu.classList.remove("show");
                 modeTrigger.classList.remove("active");
+            }
+        });
+    }
+
+    // --- NEW TOOLS MENU LOGIC ---
+    const toolsBtn = document.getElementById("toolsBtn");
+    const toolsMenu = document.getElementById("toolsMenu");
+
+    if (toolsBtn && toolsMenu) {
+        toolsBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toolsMenu.classList.toggle("show");
+            
+            // Close the Mode menu if it's open, to prevent overlap
+            const modeMenu = document.getElementById("modeMenu");
+            if (modeMenu) modeMenu.classList.remove("show");
+        });
+
+        // Close menu when clicking outside
+        document.addEventListener("click", (e) => {
+            if (!toolsBtn.contains(e.target) && !toolsMenu.contains(e.target)) {
+                toolsMenu.classList.remove("show");
             }
         });
     }
@@ -823,7 +839,14 @@ async function onSubmit(e){
   if (!hasContent) return;
   
   const modeInput = document.getElementById("modeSelector");
-  const selectedMode = modeInput ? modeInput.value : "momentum"; 
+  let selectedMode = modeInput ? modeInput.value : "momentum"; 
+
+  // --- OVERRIDE MODE IF FULCRUM IS ACTIVE ---
+  const fulcrumBtn = document.getElementById("fulcrumBtn");
+  if (fulcrumBtn && fulcrumBtn.classList.contains("active")) {
+      selectedMode = "deep-research";
+  }
+  // -------------------------------------------
 
   updateButtonState('loading');
   startRollingText(); 

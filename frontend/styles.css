@@ -1477,24 +1477,30 @@ body.drag-active .app-root {
     transform: rotate(180deg);
 }
 
+/* =========================================
+   UPDATED SLEEK MENUS (Gemini/Grok Style) 
+   ========================================= */
+
+/* --- Mode Menu (The Dropdown) --- */
 .mode-menu {
     position: absolute;
     bottom: calc(100% + 8px); 
     left: auto;
     right: 0;
-    width: 200px;
-    background: rgba(30, 30, 35, 0.95);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
+    width: 240px; /* Slightly wider for better spacing */
+    background: #18181b; /* Deep matte black/grey */
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px; /* Larger radius looks more modern */
     padding: 6px;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    box-shadow: 
+        0 4px 6px -1px rgba(0, 0, 0, 0.1), 
+        0 2px 4px -1px rgba(0, 0, 0, 0.06),
+        0 20px 25px -5px rgba(0, 0, 0, 0.5); /* Deep premium shadow */
     
     opacity: 0;
-    transform: translateY(10px) scale(0.95);
+    transform: translateY(10px) scale(0.98);
     pointer-events: none;
-    transition: all 0.15s cubic-bezier(0.25, 0.8, 0.25, 1);
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); /* Snappy "Apple-like" easing */
 }
 
 .mode-menu.show {
@@ -1503,70 +1509,196 @@ body.drag-active .app-root {
     pointer-events: auto;
 }
 
+/* --- Mode Options (The Items) --- */
 .mode-option {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: 8px;
+    gap: 12px;
+    padding: 10px 12px;
+    margin-bottom: 2px;
+    border-radius: 10px;
     cursor: pointer;
-    transition: background 0.2s;
+    transition: all 0.2s ease;
+    border: 1px solid transparent; /* Prevents layout shift when selected */
 }
 
+/* Hover State - Subtle Lighten */
 .mode-option:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.04);
 }
 
+/* SELECTED STATE - The Clean Look */
+/* Instead of a full purple background, we use a neutral highlight + border */
 .mode-option.selected {
-    background: rgba(77, 107, 254, 0.15);
+    background: rgba(255, 255, 255, 0.08); /* Clean dark grey highlight */
+    border-color: rgba(255, 255, 255, 0.06); /* Very subtle border */
+    box-shadow: 0 1px 2px rgba(0,0,0,0.2);
 }
 
+/* Title Styling */
+.mode-option-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: #a1a1aa; /* Muted by default */
+    transition: color 0.2s;
+}
+
+/* When selected, text turns bright white (High Contrast) instead of colored */
 .mode-option.selected .mode-option-title {
-    color: var(--primary);
+    color: #ffffff; 
+    font-weight: 600;
 }
 
+.mode-option-desc {
+    font-size: 12px;
+    color: #52525b; /* Darker muted text */
+    margin-top: 2px;
+}
+
+.mode-option.selected .mode-option-desc {
+    color: #a1a1aa; /* Lightens up slightly when selected */
+}
+
+/* Icon Styling */
 .mode-option-icon {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
-}
-.mode-option.selected .mode-option-icon {
-    color: var(--primary);
+    color: #71717a !important; /* Force gray, overriding inline styles */
+    opacity: 0.7;
+    transition: all 0.2s ease;
 }
 
-.mode-option-info {
+/* When selected, pure white icon (no colors) */
+.mode-option.selected .mode-option-icon {
+    color: #ffffff !important; /* Force white */
+    opacity: 1;
+    transform: scale(1.05);
+    filter: none; /* No glows */
+}
+
+
+/* --- Tools Menu (Fulcrum/Deep Research) --- */
+.tools-menu {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 0;
+    width: 250px;
+    background: #18181b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    padding: 6px;
+    box-shadow: 0 20px 40px -5px rgba(0, 0, 0, 0.6);
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+    pointer-events: none;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    z-index: 2000;
+}
+
+.tools-menu.show {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+}
+
+.tools-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.2s;
+    color: #a1a1aa;
+    border: 1px solid transparent;
+}
+
+.tools-option:hover {
+    background: rgba(255, 255, 255, 0.04);
+    color: #ececf1;
+}
+
+/* ACTIVE STATE (Fulcrum ON) */
+/* No purple bg - just a clean "active" look with a glow */
+.tools-option.active {
+    background: rgba(255, 255, 255, 0.08); /* Clean grey */
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.tools-icon {
+    color: #71717a; /* Default grey */
+    transition: color 0.2s;
+}
+
+/* Icon turns white when active (clean, no blue/glows) */
+.tools-option.active .tools-icon {
+    color: #ffffff; 
+    filter: none;
+}
+
+.tools-info {
+    flex: 1;
     display: flex;
     flex-direction: column;
 }
 
-.mode-option-title {
+.tools-title {
     font-size: 13px;
     font-weight: 600;
-    color: var(--text-main);
 }
 
-.mode-option-desc {
+.tools-desc {
     font-size: 11px;
-    color: var(--text-muted);
-    margin-top: 2px;
+    opacity: 0.7;
 }
 
-.light-theme .mode-trigger {
-    background: transparent;
-    color: #4b5563;
+.tools-check {
+    opacity: 0;
+    color: #ececf1; /* Subtle white checkmark */
+    transform: translateX(-5px);
+    transition: all 0.2s ease;
 }
-.light-theme .mode-trigger:hover {
-    background: #f9fafb;
-    color: #111827;
+
+.tools-option.active .tools-check {
+    opacity: 1;
+    transform: translateX(0);
 }
-.light-theme .mode-menu {
-    background: rgba(255, 255, 255, 0.95);
-    border-color: #e5e7eb;
+
+/* --- Light Theme Overrides for New Menus --- */
+.light-theme .mode-menu,
+.light-theme .tools-menu {
+    background: #ffffff;
+    border-color: #e4e4e7;
     box-shadow: 0 10px 30px rgba(0,0,0,0.1);
 }
-.light-theme .mode-option:hover {
-    background: #f3f4f6;
+
+.light-theme .mode-option:hover,
+.light-theme .tools-option:hover {
+    background: #f4f4f5;
+}
+
+.light-theme .mode-option.selected,
+.light-theme .tools-option.active {
+    background: #f0f9ff; /* Very faint blue tint for light mode */
+    border-color: #bfdbfe;
+    box-shadow: none;
+}
+
+.light-theme .mode-option-title { color: #52525b; }
+.light-theme .mode-option.selected .mode-option-title { color: #0f172a; }
+
+.light-theme .mode-option-desc { color: #a1a1aa; }
+.light-theme .mode-option.selected .mode-option-desc { color: #64748b; }
+
+/* Light Theme Icon Overrides (Dark Black instead of White) */
+.light-theme .mode-option.selected .mode-option-icon,
+.light-theme .tools-option.active .tools-icon {
+    color: #18181b !important;
+}
+.light-theme .tools-check {
+    color: #18181b;
 }
 
 .sources-area {
