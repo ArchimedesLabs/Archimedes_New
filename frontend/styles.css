@@ -1832,3 +1832,39 @@ body.drag-active .app-root {
         bottom: 45px;
     }
 }
+
+/* --- Generation Controls (Continue/Restart) --- */
+.generation-controls-overlay {
+    margin-top: 15px;
+    padding-top: 15px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    animation: fadeIn 0.3s ease;
+}
+
+.control-btns-group {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-start;
+}
+
+.generation-controls-overlay .btn-pill {
+    padding: 8px 16px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.generation-controls-overlay .btn-pill:hover {
+    background: rgba(77, 107, 254, 0.1);
+    border-color: var(--primary);
+    color: var(--text-main);
+    transform: translateY(-1px);
+}
+
+.light-theme .generation-controls-overlay {
+    border-top-color: #e5e7eb;
+}
+
+.light-theme .generation-controls-overlay .btn-pill {
+    background: #f9fafb;
+}
