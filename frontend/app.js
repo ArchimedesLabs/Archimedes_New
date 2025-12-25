@@ -1156,7 +1156,7 @@ function stopRecording() {
     if (!isGenerating) {
         updateButtonState('idle'); 
     }
-    promptInput.placeholder = "Ask Archimedes"; 
+    promptInput.placeholder = ""; 
     promptInput.focus();
 }
 function resetSilenceTimer() { if(silenceTimer) clearTimeout(silenceTimer); silenceTimer = setTimeout(() => { stopRecording(); }, 3000); }
