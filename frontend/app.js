@@ -1019,6 +1019,12 @@ async function loadMainGreeting() {
                 let subText = document.querySelector("#mainGreeting + p");
                 if (!subText) { subText = document.createElement("p"); subText.style.color = "var(--text-muted)"; subText.style.marginTop = "10px"; greetingEl.after(subText); }
                 if (data.subtext) subText.textContent = data.subtext; else subText.textContent = "";
+
+                // --- NEW: SET RANDOM PLACEHOLDER FROM GREETINGS.TXT ---
+                if (promptInput) {
+                    promptInput.placeholder = data.placeholder || "Ask Archimedes";
+                }
+
                 if (data.greeting === "What If - Upside Down") { document.body.classList.add("inverted-mode"); if (fixBtn) fixBtn.style.display = "flex"; subText.textContent = "Maybe Everything could be fixed"; subText.classList.add("text-normal"); } 
                 else if (data.greeting === "What If - Mirror World") { document.body.classList.add("mirror-mode"); if (fixBtn) { fixBtn.style.display = "flex"; fixBtn.textContent = "Shatter Mirror"; } subText.textContent = "Objects in mirror are closer than they appear"; }
                 else if (data.greeting === "ZERO GRAVITY") {

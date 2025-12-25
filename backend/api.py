@@ -440,11 +440,22 @@ def get_greeting():
         if not options:
             defaults = ["What If - Upside Down", "What If - Mirror World", "ZERO GRAVITY", "How can I assist you today?"]
             options = defaults + ["How can I assist you today?"] * 6
+        
         selected_line = random.choice(options)
         parts = selected_line.split("--")
-        return jsonify({"greeting": parts[0].strip(), "subtext": parts[1].strip() if len(parts) > 1 else ""})
+        
+        # Parse all 3 parts: Greeting, Subtext, Placeholder
+        greeting = parts[0].strip()
+        subtext = parts[1].strip() if len(parts) > 1 else ""
+        placeholder = parts[2].strip() if len(parts) > 2 else "Ask Archimedes"
+
+        return jsonify({
+            "greeting": greeting, 
+            "subtext": subtext, 
+            "placeholder": placeholder
+        })
     except Exception:
-        return jsonify({"greeting": "How can I assist you today?", "subtext": ""})
+        return jsonify({"greeting": "How can I assist you today?", "subtext": "", "placeholder": "Ask Archimedes"})
 
 @app.route("/api/ask", methods=["POST"])
 def ask():
