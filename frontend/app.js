@@ -1,5 +1,3 @@
-{
-
 /* app.js — Streaming, History, Persistence, Highlighting, File Artifacts, Settings & Theme */
 
 const apiBase = ""; 
@@ -87,9 +85,10 @@ let rollingTextInterval = null;
 const ancientChars = "αβγδεζηθικλμνξοπρστυφχψωΣΔΦΩΠΨ☤☥∞∫∂∇ᚠᚢᚦᚨᚱᚲ";
 
 // SVG Icons
-const ICON_SEND = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`;
+const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><polyline points="5 12 12 5 19 12"></polyline></svg>`;
 const ICON_STOP = `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>`;
 const ICON_MIC = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
+
 // New Icons for the Send Button Area
 const ICON_RESTART = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>`;
 const ICON_CONTINUE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>`;
@@ -116,23 +115,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (promptInput) promptInput.focus();
 
     // --- INJECT MIC BUTTON BETWEEN MODE AND SEND ---
-    // We target the .actions-right container and insert the mic BEFORE the send button.
     const actionsRight = document.querySelector('.actions-right');
     if (actionsRight) {
         const micBtn = document.createElement('button');
         micBtn.id = 'micBtn';
-        micBtn.className = 'btn-upload'; // Reuse existing class for basic styling
-        micBtn.style.marginRight = '8px'; // Add some spacing between Mic and Send
+        micBtn.className = 'btn-upload'; 
+        micBtn.type = 'button'; // FIXED: Prevent it from acting as a submit button
+        micBtn.style.marginRight = '8px'; 
         micBtn.title = 'Voice Input';
         micBtn.innerHTML = ICON_MIC;
         
-        // Add click listener for Mic
         micBtn.addEventListener('click', () => {
             if (isRecording) stopRecording();
             else startRecording();
         });
         
-        // Insert Mic before Send Button
         if (sendBtn) {
             actionsRight.insertBefore(micBtn, sendBtn);
         } else {
@@ -159,7 +156,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (promptInput) {
                 const separator = (baseInputText.trim().length > 0 && currentSessionTranscript.trim().length > 0) ? " " : "";
                 promptInput.value = baseInputText + separator + currentSessionTranscript;
-                updateButtonState('idle'); 
+                if (!isGenerating) updateButtonState('idle'); 
             }
         };
         recognition.onend = () => { stopRecording(); };
@@ -168,7 +165,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (promptInput) {
         promptInput.addEventListener("input", () => {
-            updateButtonState('idle');
+            // SAFEGUARD: Only reset button state if we are NOT generating
+            if (!isGenerating) {
+                updateButtonState('idle');
+            }
         });
     }
 
@@ -274,7 +274,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 });
 
-// User Profile & Settings Logic (Truncated for brevity)
 if (userTopProfile) {
     userTopProfile.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -316,8 +315,9 @@ if (confirmDeleteBtn) {
             chatHistory = [];
             currentChatId = generateUUID();
             currentChatTitle = "New Chat";
-            lastGenerationState = 'none'; // Reset state
-            updateButtonState('idle'); // Update send button state
+            lastGenerationState = 'none'; 
+            isGenerating = false; 
+            updateButtonState('idle'); 
             refreshCodeCanvas(); 
             closeDeleteModal();
             loadMainGreeting(); 
@@ -325,7 +325,6 @@ if (confirmDeleteBtn) {
     });
 }
 
-// Auth Popup Logic
 function triggerAuthPopup() {
     const width = 400, height = 500;
     const left = (window.innerWidth - width) / 2;
@@ -400,7 +399,6 @@ if (uploadBtn && fileInput) {
     fileInput.addEventListener("change", (e) => { handleFiles(e.target.files); fileInput.value = ""; });
 }
 
-// Drag & Drop
 let dragCounter = 0;
 ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => { document.body.addEventListener(eventName, (e) => { e.preventDefault(); e.stopPropagation(); }, false); });
 document.body.addEventListener('dragenter', (e) => { dragCounter++; document.body.classList.add('drag-active'); });
@@ -508,7 +506,8 @@ async function loadConversation(chatId) {
         }
         refreshCodeCanvas();
         lastGenerationState = 'none';
-        updateButtonState('idle'); // Refresh Send button icon
+        isGenerating = false; 
+        updateButtonState('idle'); 
     }
     loadSidebar();
 }
@@ -526,6 +525,7 @@ if(newBtn) {
         if(promptInput) promptInput.focus();
         loadSidebar();
         lastGenerationState = 'none';
+        isGenerating = false;
         updateButtonState('idle');
     });
 }
@@ -533,33 +533,18 @@ if(newBtn) {
 if (sendBtn) {
     sendBtn.addEventListener("click", (e) => {
         e.preventDefault(); 
-        
-        // 1. If Generating -> STOP
-        if (isGenerating) { 
-            e.stopPropagation(); 
-            stopGeneration(); 
-            return; 
-        }
-
+        if (isGenerating) { e.stopPropagation(); stopGeneration(); return; }
         const hasText = promptInput.value.trim().length > 0;
+        if (hasText) { onSubmit(e); return; }
         
-        // 2. If Text -> SEND
-        if (hasText) { 
-            onSubmit(e); 
-            return; 
-        }
-
-        // 3. If Empty -> Check State
+        // Handle Logic for empty clicks based on state
         if (lastGenerationState === 'stopped') {
             window.handleControl('continue');
         } 
         else if (lastGenerationState === 'completed') {
             window.handleControl('restart');
         }
-        else {
-            // If just empty and no state, do nothing (or focus input)
-            promptInput.focus();
-        }
+        else { promptInput.focus(); }
     });
 }
 if (promptForm) promptForm.addEventListener("submit", onSubmit);
@@ -572,14 +557,34 @@ function updateButtonState(state) {
         isGenerating = true;
         sendBtn.innerHTML = ICON_STOP;
         sendBtn.classList.remove('can-send'); 
+        sendBtn.classList.add('can-stop'); 
         sendBtn.title = "Stop Generating";
         return;
     } 
     
-    isGenerating = false;
+    // SAFEGUARD: Only revert to idle if state is truly idle.
+    if (isGenerating && state !== 'reset_forced') {
+         if (micBtn) {
+            if (isRecording) {
+                micBtn.style.color = '#ef4444';
+                micBtn.style.background = 'rgba(239, 68, 68, 0.1)';
+            } else {
+                micBtn.style.color = '';
+                micBtn.style.background = '';
+            }
+        }
+        return; 
+    }
+
+    sendBtn.classList.remove('can-stop'); 
+    if (state === 'reset_forced') {
+        isGenerating = false;
+    }
+    
+    isGenerating = false; 
+
     const hasText = promptInput && promptInput.value.trim().length > 0;
 
-    // Handle Mic Button Active State
     if (micBtn) {
         if (isRecording) {
             micBtn.style.color = '#ef4444';
@@ -590,29 +595,24 @@ function updateButtonState(state) {
         }
     }
 
-    // Logic for Send Button Replacements
     if (hasText) {
-        // Typing -> Show SEND
         sendBtn.innerHTML = ICON_SEND;
         sendBtn.classList.add('can-send'); 
         sendBtn.title = "Send";
     } 
     else {
-        // Empty -> Check Last State
+        // --- BUTTON STATE LOGIC FOR STOP/RESTART ---
         if (lastGenerationState === 'stopped') {
-            // Show CONTINUE
             sendBtn.innerHTML = ICON_CONTINUE;
-            sendBtn.classList.add('can-send'); // Use same active styling
+            sendBtn.classList.add('can-send'); 
             sendBtn.title = "Continue";
         }
         else if (lastGenerationState === 'completed') {
-            // Show RESTART
             sendBtn.innerHTML = ICON_RESTART;
             sendBtn.classList.add('can-send');
             sendBtn.title = "Restart Reply";
         }
         else {
-            // Default -> Show SEND (inactive)
             sendBtn.innerHTML = ICON_SEND;
             sendBtn.classList.remove('can-send');
             sendBtn.title = "Send";
@@ -625,12 +625,11 @@ function stopGeneration() {
         abortController.abort();
         abortController = null;
         lastGenerationState = 'stopped';
-        updateButtonState('idle');
+        updateButtonState('reset_forced'); 
         refreshCodeCanvas();
     }
 }
 
-// ... (Manuscript Effect) ...
 function startRollingText() {
     if (rollingTextInterval) clearInterval(rollingTextInterval);
     let activeItem = document.querySelector('.history-item.active');
@@ -666,6 +665,10 @@ async function onSubmit(e){
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
 
+  // --- CHECK SYSTEM COMMANDS ---
+  const isContinueCmd = rawInput === "[[CONTINUE]]";
+  const isRestartCmd = rawInput === "[[RESTART]]";
+
   const textFiles = attachedFiles.filter(f => f.type === 'text');
   const imageFiles = attachedFiles.filter(f => f.type === 'image');
   if (textFiles.length > 0) {
@@ -674,7 +677,8 @@ async function onSubmit(e){
       hasContent = true;
   }
   if (imageFiles.length > 0) hasContent = true;
-  if (!hasContent) return;
+  
+  if (!hasContent && !isContinueCmd && !isRestartCmd) return;
   
   const modeInput = document.getElementById("modeSelector");
   let selectedMode = modeInput ? modeInput.value : "momentum"; 
@@ -691,20 +695,54 @@ async function onSubmit(e){
   let botMsgDiv = null;
 
   // --- SEAMLESS CONTINUATION LOGIC ---
-  if (isSeamlessContinue) {
+  if (isContinueCmd) {
+      // Logic for Continue: Append to existing last message
       const botMessages = document.querySelectorAll('.message.bot');
       if (botMessages.length > 0) {
           botMsgDiv = botMessages[botMessages.length - 1];
+          // Re-grab references to existing elements
           messageContent = botMsgDiv.querySelector('.message-content');
           thinkingContainer = botMsgDiv.querySelector('.thinking-container');
           thinkingLabel = botMsgDiv.querySelector('.thinking-label');
           thinkingBody = botMsgDiv.querySelector('.thinking-body');
           sourcesArea = botMsgDiv.querySelector('.sources-area');
           thinkingIcon = botMsgDiv.querySelector('.thinking-icon');
-          enhancedPrompt = "Continue the previous output exactly where it stopped. Do not repeat the beginning.";
+          
+          if(thinkingBody) {
+             const separator = document.createElement("div"); 
+             separator.className = "thinking-step";
+             separator.innerHTML = `<span>›</span> <span>Resuming generation...</span>`;
+             thinkingBody.appendChild(separator);
+          }
       }
-      isSeamlessContinue = false;
-  } else {
+      isSeamlessContinue = false; 
+  } 
+  else if (isRestartCmd) {
+      showEmptyState(false);
+      botMsgDiv = appendMessage("", "bot", false);
+      const thinkingHTML = `
+          <div class="thinking-container" onclick="this.classList.toggle('expanded')">
+              <div class="thinking-header">
+                  <div class="thinking-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg></div>
+                  <div class="thinking-label">Regenerating...</div>
+                  <div class="thinking-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></div>
+              </div>
+              <div class="thinking-body"></div>
+          </div>
+          <div class="sources-area"></div>
+          <div class="message-content"></div>
+      `;
+      botMsgDiv.innerHTML = thinkingHTML;
+      setTimeout(() => { if(botMsgDiv) botMsgDiv.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
+
+      thinkingContainer = botMsgDiv.querySelector('.thinking-container');
+      thinkingLabel = botMsgDiv.querySelector('.thinking-label');
+      thinkingBody = botMsgDiv.querySelector('.thinking-body');
+      sourcesArea = botMsgDiv.querySelector('.sources-area');
+      messageContent = botMsgDiv.querySelector('.message-content');
+      thinkingIcon = botMsgDiv.querySelector('.thinking-icon');
+  } 
+  else {
       let userDisplay = rawInput || (imageFiles.length > 0 ? "Analyze this image." : "Analyze the attached files.");
       if (attachedFiles.length > 0) { const attNames = attachedFiles.map(f => f.name).join(', '); userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attNames}]</span>`; }
 
@@ -815,10 +853,18 @@ async function onSubmit(e){
     if (thinkingBody && thinkingBody.innerText.length < 10 && thinkingContainer) thinkingContainer.style.display = 'none';
 
     if (botMsgDiv) {
-        if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
-             chatHistory[chatHistory.length-1].content += finalFullText;
+        if (isContinueCmd) {
+            if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
+                 chatHistory[chatHistory.length-1].content += finalFullText;
+            }
+        } else if (isRestartCmd) {
+            chatHistory.push({ role: "bot", content: finalFullText });
         } else {
-             chatHistory.push({ role: "bot", content: finalFullText });
+             if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
+                 chatHistory[chatHistory.length-1].content += finalFullText;
+             } else {
+                 chatHistory.push({ role: "bot", content: finalFullText });
+             }
         }
     }
     
@@ -839,28 +885,35 @@ async function onSubmit(e){
         lastGenerationState = 'stopped';
     } else {
         console.error("Submit error", err);
-        if(messageContent) messageContent.innerHTML += "<br><span style='color:#ff4d4d'>Server error or connection lost.</span>";
+        if(messageContent && !messageContent.innerHTML.includes('Server error')) {
+            messageContent.innerHTML += "<br><span style='color:#ff4d4d'>Server error or connection lost.</span>";
+        }
         lastGenerationState = 'stopped';
     }
     if (thinkingContainer) thinkingContainer.classList.add('expanded');
     
   } finally {
     stopRollingText();
-    // Update button state will handle showing Continue/Restart based on lastGenerationState
-    updateButtonState('idle');
+    updateButtonState('reset_forced'); 
   }
 }
 
 window.handleControl = async function(action) {
     if (action === 'restart') {
-        isSeamlessContinue = true; 
-        promptInput.value = " [[CONTINUE]] "; 
+        const lastUserMsg = chatHistory.slice().reverse().find(m => m.role === 'user');
+        const botMsgs = document.querySelectorAll('.message.bot');
+        if (botMsgs.length > 0) {
+             const lastBot = botMsgs[botMsgs.length - 1];
+             if (lastBot.textContent.includes("Error") || lastBot.textContent.trim() === "") {
+                 lastBot.remove();
+             }
+        }
+        promptInput.value = "[[RESTART]]"; 
         const event = new Event('submit');
         promptForm.dispatchEvent(event);
     } 
     else if (action === 'continue') {
-        isSeamlessContinue = true;
-        promptInput.value = " [[CONTINUE]] ";
+        promptInput.value = "[[CONTINUE]]";
         const event = new Event('submit');
         promptForm.dispatchEvent(event);
     }
@@ -880,6 +933,7 @@ function showEmptyState(show = true){
     setTimeout(loadMainGreeting, 100);
   } else { messagesEl.classList.remove("empty"); }
 }
+
 function formatText(text) {
     let formatted = text
         .replace(/^###### (.*$)/gim, '<h6>$1</h6>')
@@ -888,11 +942,16 @@ function formatText(text) {
         .replace(/^### (.*$)/gim, '<h3>$1</h3>')
         .replace(/^## (.*$)/gim, '<h2>$1</h2>')
         .replace(/^# (.*$)/gim, '<h1>$1</h1>')
-        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>') 
-        .replace(/\*(.*?)\*/g, '<i>$1</i>')     
-        .replace(/\n/g, '<br>');                 
+        .replace(/^\> (.*$)/gim, '<blockquote>$1</blockquote>')
+        .replace(/^\s*[\-\*]\s+(.*)$/gim, '<li>$1</li>')
+        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+        .replace(/\*(.*?)\*/g, '<i>$1</i>')
+        .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+        .replace(/\n/g, '<br>');
+    formatted = formatted.replace(/<\/li><br>/g, '</li>');
     return formatted;
 }
+
 function renderMessageContent(text) {
   const frag = document.createDocumentFragment();
   const completeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
@@ -1087,7 +1146,11 @@ function stopRecording() {
     if (!recognition) return;
     isRecording = false; recognition.stop();
     if(silenceTimer) clearTimeout(silenceTimer); silenceTimer = null;
-    updateButtonState('idle'); promptInput.placeholder = "Ask Archimedes"; promptInput.focus();
+    
+    if (!isGenerating) {
+        updateButtonState('idle'); 
+    }
+    promptInput.placeholder = "Ask Archimedes"; 
+    promptInput.focus();
 }
 function resetSilenceTimer() { if(silenceTimer) clearTimeout(silenceTimer); silenceTimer = setTimeout(() => { stopRecording(); }, 3000); }
-}

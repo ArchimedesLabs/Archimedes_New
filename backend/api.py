@@ -460,20 +460,25 @@ def ask():
 
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
     
+    # --- UPDATE: Passing the RAW history list to the engine ---
+    # This allows the engine to accurately parse previous messages for Restart/Continue
+    # instead of relying on a string concatenation.
     history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
 
     def generate():
         start_time = time.time()
         # FIXED: Increased timeout to 600 seconds (10 minutes) for Deep Research
         try:
-            for chunk in arch_engine.process_request(user_prompt, history_str, mode, images):
+            # We now pass 'history' (list) as a kwargs or directly if updated
+            # For backward compatibility with existing method signature in Archimedes.py
+            for chunk in arch_engine.process_request(user_prompt, history_str, mode, images, raw_history=history):
                 if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"
                     break
                 yield chunk
         except Exception as e:
             traceback.print_exc()
-            yield json.dumps({"error": "Internal AI error."}) + "\n"
+            yield json.dumps({"error": f"{str(e)}" }) + "\n"
 
     return Response(stream_with_context(generate()), mimetype="application/json")
 

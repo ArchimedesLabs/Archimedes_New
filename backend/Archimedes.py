@@ -134,7 +134,7 @@ class ArchimedesEngine:
         ]
         return any(t in query.lower() for t in triggers)
 
-    def process_request(self, user_prompt, history_str, mode="momentum", images=None):
+    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None):
         """
         Main generator function that streams the AI response with FAILOVER support.
         """
@@ -147,6 +147,41 @@ class ArchimedesEngine:
             final_prompt_text = user_prompt
             perform_search = False
             
+            # --- HANDLE SYSTEM COMMANDS (RESTART / CONTINUE) ---
+            if "[[RESTART]]" in user_prompt:
+                yield json.dumps({"status": "Regenerating..."}) + "\n"
+                
+                # Logic: If raw_history is available, use it (Safer). 
+                # Otherwise fall back to regex on history_str.
+                if raw_history and isinstance(raw_history, list) and len(raw_history) > 0:
+                    # Find the last message with role='user'
+                    # We iterate backwards
+                    for msg in reversed(raw_history):
+                        if msg.get('role') == 'user':
+                            final_prompt_text = msg.get('content', '')
+                            # Adjust history_str logic is tricky here without rebuilding it, 
+                            # but usually 'final_prompt_text' is enough for the LLM context 
+                            # if we just exclude the very last bot error.
+                            break
+                else:
+                    # Legacy Regex Fallback
+                    last_user_matches = re.findall(r"USER:(.*?)(?:\n|$)", history_str, re.DOTALL)
+                    if last_user_matches:
+                        final_prompt_text = last_user_matches[-1].strip()
+                        last_user_idx = history_str.rfind("USER:")
+                        if last_user_idx != -1:
+                            history_str = history_str[:last_user_idx]
+                    else:
+                        final_prompt_text = "Repeat the previous output."
+            
+            elif "[[CONTINUE]]" in user_prompt:
+                yield json.dumps({"status": "Continuing..."}) + "\n"
+                final_prompt_text = (
+                    "You stopped abruptly in the previous message. "
+                    "Please continue generating the response exactly from where you left off. "
+                    "Do not repeat the beginning. Start immediately with the next words."
+                )
+
             # Context Variables for API Execution
             current_api_base = "https://openrouter.ai/api/v1"
             api_keys_pool = self.openrouter_keys if self.openrouter_keys else [] 
@@ -397,8 +432,6 @@ class ArchimedesEngine:
                     search_context = f"Search failed: {e}"
                     print(f"Search Error: {e}")
             elif mode == "deep-research" and "aggregated_context" in locals():
-                 # For deep research, context is already built but we don't double-add here
-                 # We simply ensure system msg knows about it
                  pass
 
             # 4. Construct the System Persona (Smarter & More Context Aware)
