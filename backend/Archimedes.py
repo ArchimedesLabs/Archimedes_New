@@ -61,7 +61,6 @@ class ArchimedesEngine:
             "default": "meta-llama/llama-3.3-70b-instruct:free",
             
             # The Specialist: Coding (Qwen 3 Coder - 480B)
-            # FIX: Updated to the Qwen3 Coder Free endpoint from your screenshot
             "coder": "qwen/qwen3-coder:free",
             
             # The Specialist: Deep Research / Reasoning
@@ -139,8 +138,8 @@ class ArchimedesEngine:
         Main generator function that streams the AI response with FAILOVER support.
         """
         try:
-            # 1. Yield initial status
-            yield json.dumps({"status": "Thinking..."}) + "\n"
+            # 1. Yield initial status - COOLER
+            yield json.dumps({"status": "Igniting Synapses..."}) + "\n"
 
             # Initialize variables
             if images is None: images = []
@@ -149,22 +148,16 @@ class ArchimedesEngine:
             
             # --- HANDLE SYSTEM COMMANDS (RESTART / CONTINUE) ---
             if "[[RESTART]]" in user_prompt:
-                yield json.dumps({"status": "Regenerating..."}) + "\n"
+                yield json.dumps({"status": "Re-calibrating..."}) + "\n"
                 
                 # Logic: If raw_history is available, use it (Safer). 
                 # Otherwise fall back to regex on history_str.
                 if raw_history and isinstance(raw_history, list) and len(raw_history) > 0:
-                    # Find the last message with role='user'
-                    # We iterate backwards
                     for msg in reversed(raw_history):
                         if msg.get('role') == 'user':
                             final_prompt_text = msg.get('content', '')
-                            # Adjust history_str logic is tricky here without rebuilding it, 
-                            # but usually 'final_prompt_text' is enough for the LLM context 
-                            # if we just exclude the very last bot error.
                             break
                 else:
-                    # Legacy Regex Fallback
                     last_user_matches = re.findall(r"USER:(.*?)(?:\n|$)", history_str, re.DOTALL)
                     if last_user_matches:
                         final_prompt_text = last_user_matches[-1].strip()
@@ -175,7 +168,7 @@ class ArchimedesEngine:
                         final_prompt_text = "Repeat the previous output."
             
             elif "[[CONTINUE]]" in user_prompt:
-                yield json.dumps({"status": "Continuing..."}) + "\n"
+                yield json.dumps({"status": "Resuming Data Stream..."}) + "\n"
                 final_prompt_text = (
                     "You stopped abruptly in the previous message. "
                     "Please continue generating the response exactly from where you left off. "
@@ -198,7 +191,7 @@ class ArchimedesEngine:
 
                 if is_debug_request:
                     # === PATH A: THE INVESTIGATOR (Visual Debugging) ===
-                    yield json.dumps({"status": "Reading Error Logs..."}) + "\n"
+                    yield json.dumps({"status": "Deciphering Stack Trace..."}) + "\n"
                     try:
                         vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
                         
@@ -218,7 +211,7 @@ class ArchimedesEngine:
                         error_report_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
                         error_report = error_report_msg.content
                         
-                        yield json.dumps({"status": "Patching Code..."}) + "\n"
+                        yield json.dumps({"status": "Synthesizing Fix..."}) + "\n"
                         target_model = self.models["coder"]
                         
                         final_prompt_text = (
@@ -237,7 +230,7 @@ class ArchimedesEngine:
 
                 elif is_build_request:
                     # === PATH B: THE ARCHITECT (Visual Replication) ===
-                    yield json.dumps({"status": "Scanning Design Specs..."}) + "\n"
+                    yield json.dumps({"status": "Deconstructing Pixel Matrix..."}) + "\n"
                     try:
                         vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
                         
@@ -254,7 +247,7 @@ class ArchimedesEngine:
                         design_spec_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
                         design_spec = design_spec_msg.content
                         
-                        yield json.dumps({"status": "Constructing..."}) + "\n"
+                        yield json.dumps({"status": "Compiling Blueprint..."}) + "\n"
                         target_model = self.models["coder"]
                         
                         final_prompt_text = (
@@ -273,7 +266,7 @@ class ArchimedesEngine:
                 else:
                     # === PATH C: STANDARD VISION ===
                     target_model = self.models["vision"]
-                    yield json.dumps({"status": "Analyzing Image..."}) + "\n"
+                    yield json.dumps({"status": "Analyzing Visual Data..."}) + "\n"
             
             else:
                 # Text-Only Flow - Check for Deep Research Mode
@@ -282,7 +275,7 @@ class ArchimedesEngine:
                     target_model = self.models["reasoner"] # Chimera Model for Synthesis
                     
                     # Step 1: Planning
-                    yield json.dumps({"status": "Planning research strategy..."}) + "\n"
+                    yield json.dumps({"status": "Strategizing Information Vector..."}) + "\n"
                     planner_llm = self._get_llm(self.models["reasoner"], temperature=0.5)
                     
                     plan_prompt = (
@@ -303,12 +296,12 @@ class ArchimedesEngine:
                         queries = [user_prompt]
 
                     # Step 2: Execution Loop
-                    yield json.dumps({"status": f"Executing {len(queries)} research cycles..."}) + "\n"
+                    yield json.dumps({"status": f"Executing {len(queries)} Research Vectors..."}) + "\n"
                     aggregated_context = ""
                     all_sources = []
                     
                     for i, q in enumerate(queries):
-                        yield json.dumps({"status": f"Researching: {q}..."}) + "\n"
+                        yield json.dumps({"status": f"Scanning Sector: {q}..."}) + "\n"
                         try:
                             res = self.search_tool.invoke(q)
                             if isinstance(res, list):
@@ -323,7 +316,7 @@ class ArchimedesEngine:
                     yield json.dumps({"sources": list(unique_sources)}) + "\n"
                     
                     # Step 3: Synthesis
-                    yield json.dumps({"status": "Synthesizing Deep Report..."}) + "\n"
+                    yield json.dumps({"status": "Distilling Knowledge..."}) + "\n"
                     search_context = aggregated_context
                     
                     final_prompt_text = (
@@ -353,7 +346,7 @@ class ArchimedesEngine:
 
                     if mode == "precision" or is_implicit_code or is_implicit_math and not images:
                         if mode == "precision":
-                            yield json.dumps({"status": "Analyzing intent..."}) + "\n"
+                            yield json.dumps({"status": "Analyzing Intent..."}) + "\n"
                         
                         # Enhanced Router Prompt
                         router_system = (
@@ -390,14 +383,15 @@ class ArchimedesEngine:
                                 
                                 if selected_type in self.models:
                                     target_model = self.models[selected_type]
-                                    nice_names = {
-                                        "coder": "Qwen 3 (Coding)",
-                                        "reasoner": "DeepSeek Chimera (Reasoning)",
-                                        "creative": "Mistral (Creative)",
-                                        "default": "Llama 3.3 (General)"
+                                    # --- UPDATED: Cool Statuses instead of Model Names ---
+                                    cool_statuses = {
+                                        "coder": "Initializing Dev Environment...",
+                                        "reasoner": "Engaging Deep Thought Protocols...",
+                                        "creative": "Accessing Creative Matrix...",
+                                        "default": "Optimizing Neural Pathways..."
                                     }
                                     if selected_type != "default":
-                                        yield json.dumps({"status": f"Routing to {nice_names.get(selected_type, 'Specialist')}..."}) + "\n"
+                                        yield json.dumps({"status": cool_statuses.get(selected_type, "Calibrating...")}) + "\n"
                             
                         except Exception as e:
                             print(f"Routing Failed: {e}. Fallback to default.")
@@ -405,7 +399,7 @@ class ArchimedesEngine:
             # --- EXECUTE SEARCH (If needed and not already done in Deep Mode) ---
             search_context = ""
             if perform_search and self.search_tool and mode != "deep-research":
-                yield json.dumps({"status": "Searching the web..."}) + "\n"
+                yield json.dumps({"status": "Scanning Global Network..."}) + "\n"
                 try:
                     raw_results = self.search_tool.invoke(final_prompt_text)
                     
@@ -508,7 +502,7 @@ class ArchimedesEngine:
                     stream_generator = llm.stream(messages)
                     first_chunk = next(stream_generator)
                     
-                    yield json.dumps({"status": "Responding..."}) + "\n"
+                    yield json.dumps({"status": "Transmitting Data..."}) + "\n"
                     
                     if hasattr(first_chunk, 'content'):
                         yield json.dumps({"chunk": first_chunk.content}) + "\n"
