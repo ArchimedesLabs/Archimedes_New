@@ -60,11 +60,11 @@ class ArchimedesEngine:
             # The Brain: Meta Llama 3.3 70B (Smartest Free Open Model for general chat)
             "default": "meta-llama/llama-3.3-70b-instruct:free",
             
-            # The Specialist: Coding (Qwen is consistently best for code)
-            "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
+            # The Specialist: Coding (Qwen 3 Coder - 480B)
+            # FIX: Updated to the Qwen3 Coder Free endpoint from your screenshot
+            "coder": "qwen/qwen3-coder:free",
             
             # The Specialist: Deep Research / Reasoning
-            # UPDATED: Switched to TNG DeepSeek R1T2 Chimera (from your screenshot)
             # This model is optimized for reasoning (<think> tags) and speed.
             "reasoner": "tngtech/deepseek-r1t2-chimera:free",
             
@@ -391,7 +391,7 @@ class ArchimedesEngine:
                                 if selected_type in self.models:
                                     target_model = self.models[selected_type]
                                     nice_names = {
-                                        "coder": "Qwen 2.5 (Coding)",
+                                        "coder": "Qwen 3 (Coding)",
                                         "reasoner": "DeepSeek Chimera (Reasoning)",
                                         "creative": "Mistral (Creative)",
                                         "default": "Llama 3.3 (General)"

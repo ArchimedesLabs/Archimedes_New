@@ -400,13 +400,42 @@ if (uploadBtn && fileInput) {
 }
 
 let dragCounter = 0;
-['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => { document.body.addEventListener(eventName, (e) => { e.preventDefault(); e.stopPropagation(); }, false); });
-document.body.addEventListener('dragenter', (e) => { dragCounter++; document.body.classList.add('drag-active'); });
-document.body.addEventListener('dragleave', (e) => { dragCounter--; if (dragCounter <= 0) { document.body.classList.remove('drag-active'); dragCounter = 0; } });
+// Helper to check if dragging files
+const isFileDrag = (e) => e.dataTransfer.types && Array.from(e.dataTransfer.types).includes("Files");
+
+['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => { 
+    document.body.addEventListener(eventName, (e) => { 
+        // Only interrupt if it is a file drag
+        if (isFileDrag(e)) {
+            e.preventDefault(); 
+            e.stopPropagation(); 
+        }
+    }, false); 
+});
+
+document.body.addEventListener('dragenter', (e) => { 
+    if (isFileDrag(e)) {
+        dragCounter++; 
+        document.body.classList.add('drag-active'); 
+    }
+});
+
+document.body.addEventListener('dragleave', (e) => { 
+    if (isFileDrag(e)) {
+        dragCounter--; 
+        if (dragCounter <= 0) { 
+            document.body.classList.remove('drag-active'); 
+            dragCounter = 0; 
+        } 
+    }
+});
+
 document.body.addEventListener('drop', (e) => {
-    dragCounter = 0;
-    document.body.classList.remove('drag-active');
-    handleFiles(e.dataTransfer.files);
+    if (isFileDrag(e)) {
+        dragCounter = 0;
+        document.body.classList.remove('drag-active');
+        handleFiles(e.dataTransfer.files);
+    }
 }, false);
 
 function renderAttachments() {
@@ -929,7 +958,7 @@ function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
     messagesEl.classList.add("empty");
-    messagesEl.innerHTML = `<div class="empty-state"><div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" /></div><h2 id="mainGreeting">&nbsp;</h2></div>`;
+    messagesEl.innerHTML = `<div class="empty-state"><div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" draggable="false" /></div><h2 id="mainGreeting">&nbsp;</h2></div>`;
     setTimeout(loadMainGreeting, 100);
   } else { messagesEl.classList.remove("empty"); }
 }
