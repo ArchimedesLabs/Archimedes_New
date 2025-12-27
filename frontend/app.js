@@ -964,7 +964,57 @@ function showEmptyState(show = true){
 }
 
 function formatText(text) {
-    let formatted = text
+    // 1. Temporary storage for tables to avoid messing up inline formatting
+    const tables = [];
+    
+    // Helper: Parse Inline Markdown (Bold, Italic, Code, Link)
+    const formatInline = (str) => {
+        return str
+            .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+            .replace(/\*(.*?)\*/g, '<i>$1</i>')
+            .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+            .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    };
+    
+    // Identify blocks of text that look like tables (starting with pipes)
+    let formatted = text.replace(/((?:\|.*\|(?:\r?\n|$))+)/g, (match) => {
+        const rows = match.trim().split(/\r?\n/);
+        if (rows.length < 2) return match;
+        
+        // Check if second row is a separator (contains only |- : and whitespace)
+        const separatorLine = rows[1].replace(/\|/g, '').trim();
+        if (!/^[-:\s]+$/.test(separatorLine)) return match;
+
+        let html = '<div class="table-container"><table class="styled-table">';
+        
+        // Helper to cleanly split rows by pipe
+        const cleanSplit = (row) => {
+            const parts = row.split('|');
+            if (row.trim().startsWith('|')) parts.shift();
+            if (row.trim().endsWith('|')) parts.pop();
+            return parts;
+        };
+        
+        // Header
+        const headers = cleanSplit(rows[0]);
+        html += '<thead><tr>' + headers.map(c => `<th>${formatInline(c.trim())}</th>`).join('') + '</tr></thead>';
+        
+        // Body
+        html += '<tbody>';
+        for (let i = 2; i < rows.length; i++) {
+            const cells = cleanSplit(rows[i]);
+            if (cells.length) {
+                 html += '<tr>' + cells.map(c => `<td>${formatInline(c.trim())}</td>`).join('') + '</tr>';
+            }
+        }
+        html += '</tbody></table></div>';
+        
+        tables.push(html);
+        return `__TABLE_${tables.length - 1}__`; 
+    });
+
+    // 2. Standard Markdown Formatting
+    formatted = formatted
         .replace(/^###### (.*$)/gim, '<h6>$1</h6>')
         .replace(/^##### (.*$)/gim, '<h5>$1</h5>')
         .replace(/^#### (.*$)/gim, '<h4>$1</h4>')
@@ -976,8 +1026,14 @@ function formatText(text) {
         .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
         .replace(/\*(.*?)\*/g, '<i>$1</i>')
         .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
         .replace(/\n/g, '<br>');
+
     formatted = formatted.replace(/<\/li><br>/g, '</li>');
+    
+    // 3. Restore Tables
+    formatted = formatted.replace(/__TABLE_(\d+)__/g, (match, id) => tables[id]);
+
     return formatted;
 }
 

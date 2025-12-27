@@ -657,3 +657,64 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 .generation-controls-overlay .btn-pill:hover { background: rgba(77, 107, 254, 0.1); border-color: var(--primary); color: var(--text-main); transform: translateY(-1px); }
 .light-theme .generation-controls-overlay { border-top-color: #e5e7eb; }
 .light-theme .generation-controls-overlay .btn-pill { background: #f9fafb; }
+
+/* --- Modern Styled Tables (NEW) --- */
+.table-container {
+    overflow-x: auto;
+    margin: 20px 0;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.2);
+}
+
+.styled-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    white-space: nowrap; /* Prevents ugly wrapping on small cols */
+}
+
+.styled-table th {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-main);
+    font-weight: 600;
+    text-align: left;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    letter-spacing: 0.5px;
+}
+
+.styled-table td {
+    padding: 12px 16px;
+    color: var(--text-muted);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    transition: color 0.2s;
+}
+
+.styled-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.styled-table tbody tr:hover td {
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--text-main);
+}
+
+/* Light Theme Overrides for Tables */
+.light-theme .table-container {
+    background: #ffffff;
+    border-color: #e5e7eb;
+}
+.light-theme .styled-table th {
+    background: #f9fafb;
+    color: #111827;
+    border-bottom-color: #e5e7eb;
+}
+.light-theme .styled-table td {
+    color: #4b5563;
+    border-bottom-color: #f3f4f6;
+}
+.light-theme .styled-table tbody tr:hover td {
+    background: #f9fafb;
+    color: #111827;
+}
