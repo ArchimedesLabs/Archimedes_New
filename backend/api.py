@@ -431,6 +431,17 @@ def delete_history():
 @app.route("/api/greetings", methods=["GET"])
 def get_greeting():
     import random
+
+    # --- CEO OVERRIDE START ---
+    current_email = get_user_identifier()
+    if current_email == "advitwastaken@gmail.com":
+        return jsonify({
+            "greeting": "Hi CEO", 
+            "subtext": "You are the only one smart", 
+            "placeholder": "Begin Writing, its yours"
+        })
+    # --- CEO OVERRIDE END ---
+
     try:
         greeting_file = os.path.join(current_dir, "greetings.txt")
         options = []
