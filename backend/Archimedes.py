@@ -138,7 +138,7 @@ class ArchimedesEngine:
         Main generator function that streams the AI response with FAILOVER support.
         """
         try:
-            # 1. Yield initial status - COOLER
+            # 1. Yield initial status
             yield json.dumps({"status": "Igniting Synapses..."}) + "\n"
 
             # Initialize variables
@@ -532,8 +532,8 @@ class ArchimedesEngine:
             
             if success:
                 try:
-                    # Generate title only if it's the start of a chat or very short history
-                    if len(history_str) < 500:
+                    # Generate title ONLY if this is the first interaction (history is empty)
+                    if not raw_history:
                         title_llm = self._get_llm(self.models["default"], temperature=0.7)
                         generated_title = title_llm.invoke(f"Generate a 3-5 word title for: {user_prompt[:200]}")
                         if hasattr(generated_title, 'content'):
