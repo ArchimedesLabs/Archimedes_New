@@ -432,16 +432,50 @@ def delete_history():
 def get_greeting():
     import random
 
-    # --- CEO OVERRIDE START ---
     current_email = get_user_identifier()
+
+    # --- CEO OVERRIDE ---
     if current_email == "advitwastaken@gmail.com":
         return jsonify({
             "greeting": "Hi CEO", 
             "subtext": "You are the only one smart", 
             "placeholder": "Begin Writing, its yours"
         })
-    # --- CEO OVERRIDE END ---
+    
+    # --- CEO's WIFE OVERRIDE ---
+    elif current_email == "kamnapatel693@gmail.com":
+        # Randomly choose between the two specified roasts
+        options = [
+            {
+                "greeting": "Welcome, Your Highness",
+                "subtext": "The CEO is working hard to fund your shopping spree.",
+                "placeholder": "What do we need to buy today?"
+            },
+            {
+                "greeting": "Hello Smart Person",
+                "subtext": "'s wife, Sorry you aren't",
+                "placeholder": "Maybe you can type, or the door is there"
+            }
+        ]
+        return jsonify(random.choice(options))
 
+    # --- CMO OVERRIDE ---
+    elif current_email == "guy893869@gmail.com":
+        options = [
+            {
+                "greeting": "MR. CMO",
+                "subtext": "Need a Frooti?",
+                "placeholder": "Or Maybe you don't"
+            },
+            {
+                "greeting": "Never go behind a DP",
+                "subtext": "If something happens to you, the app won't be developed",
+                "placeholder": "maybe it will, most probably"
+            }
+        ]
+        return jsonify(random.choice(options))
+
+    # --- STANDARD GREETINGS ---
     try:
         greeting_file = os.path.join(current_dir, "greetings.txt")
         options = []
