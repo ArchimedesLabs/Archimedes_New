@@ -1190,19 +1190,32 @@ async function loadMainGreeting() {
                 greetingEl.classList.add("visible");
                 let subText = document.querySelector("#mainGreeting + p");
                 if (!subText) { subText = document.createElement("p"); subText.style.color = "var(--text-muted)"; subText.style.marginTop = "10px"; greetingEl.after(subText); }
+                
+                // Default subtext/placeholder from API
                 if (data.subtext) subText.textContent = data.subtext; else subText.textContent = "";
-
-                // --- NEW: SET RANDOM PLACEHOLDER FROM GREETINGS.TXT ---
                 if (promptInput) {
                     promptInput.placeholder = data.placeholder || "Ask Archimedes";
                 }
 
-                if (data.greeting === "What If - Upside Down") { document.body.classList.add("inverted-mode"); if (fixBtn) fixBtn.style.display = "flex"; subText.textContent = "Maybe Everything could be fixed"; subText.classList.add("text-normal"); } 
-                else if (data.greeting === "What If - Mirror World") { document.body.classList.add("mirror-mode"); if (fixBtn) { fixBtn.style.display = "flex"; fixBtn.textContent = "Shatter Mirror"; } subText.textContent = "Objects in mirror are closer than they appear"; }
+                if (data.greeting === "What If - Upside Down") { 
+                    document.body.classList.add("inverted-mode"); 
+                    if (fixBtn) fixBtn.style.display = "flex"; 
+                    subText.textContent = "Australian Mode Activated."; 
+                    subText.classList.add("text-normal"); 
+                    if(promptInput) promptInput.placeholder = "¿uʍop ǝpısdn ǝdʎʇ noʎ uɐƆ";
+                } 
+                else if (data.greeting === "What If - Mirror World") { 
+                    document.body.classList.add("mirror-mode"); 
+                    if (fixBtn) { fixBtn.style.display = "flex"; fixBtn.textContent = "Shatter Mirror"; } 
+                    subText.textContent = "Wait, who is that handsome devil?";
+                    if(promptInput) promptInput.placeholder = ".sedemihcrA ksA";
+                }
                 else if (data.greeting === "ZERO GRAVITY") {
                     document.body.classList.add("zero-gravity-mode");
                     if (fixBtn) { fixBtn.style.display = "flex"; fixBtn.textContent = "Restore Gravity"; fixBtn.style.zIndex = "99999"; }
-                    subText.textContent = "Hold on to something!";
+                    subText.textContent = "Isaac Newton has left the chat.";
+                    if(promptInput) promptInput.placeholder = "Catch me if you can!";
+                    
                     gravityIntervals.forEach(clearInterval); gravityIntervals = [];
                     const targets = document.querySelectorAll('.btn, .brand-logo, .history-item, .message, input, h1, h2, svg, img');
                     targets.forEach(el => {
@@ -1257,11 +1270,37 @@ function resetEasterEggs() {
 if (fixBtn) {
     fixBtn.addEventListener("click", () => {
         let msg = "System Restored.";
-        if (document.body.classList.contains("inverted-mode")) msg = "World orientation restored.";
-        else if (document.body.classList.contains("mirror-mode")) msg = "Mirror shattered. Reality stabilized.";
-        else if (document.body.classList.contains("zero-gravity-mode")) msg = "Gravity checked out, I'm back.";
+        let sub = "";
+        let place = "Ask Archimedes";
+
+        if (document.body.classList.contains("inverted-mode")) {
+            msg = "World orientation restored.";
+            sub = "My neck hurts from hanging like a bat.";
+            place = "Finally, normal typing.";
+        }
+        else if (document.body.classList.contains("mirror-mode")) {
+            msg = "Mirror shattered. Reality stabilized.";
+            sub = "Seven years of bad luck? Nah, we have backups.";
+            place = "Back to left-to-right.";
+        }
+        else if (document.body.classList.contains("zero-gravity-mode")) {
+            msg = "Gravity initialized.";
+            sub = "Please keep your arms and legs inside the vehicle.";
+            place = "Firmly planted on the ground.";
+        }
+
         resetEasterEggs();
-        setTimeout(() => { if(mainGreeting) mainGreeting.textContent = msg; let subText = document.querySelector("#mainGreeting + p"); if(subText) subText.textContent = ""; }, 1600);
+        
+        setTimeout(() => { 
+            if(mainGreeting) mainGreeting.textContent = msg; 
+            let subText = document.querySelector("#mainGreeting + p"); 
+            if(subText) {
+                subText.textContent = sub;
+                // Important: remove the 'text-normal' class used in Upside Down mode
+                subText.classList.remove("text-normal"); 
+            }
+            if(promptInput) promptInput.placeholder = place;
+        }, 1600);
     });
 }
 function refreshCodeCanvas(streamingContent = null) {
@@ -1312,7 +1351,7 @@ function renderSources(sources, container) {
         let domain = source.url; try { const urlObj = new URL(source.url); domain = urlObj.hostname.replace('www.', ''); } catch(e) {}
         const chip = document.createElement("a"); chip.className = "source-chip"; chip.href = source.url; chip.target = "_blank"; chip.rel = "noopener noreferrer";
         const favUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
-        chip.innerHTML = `<span class="source-index">${index + 1}</span><img src="${favUrl}" class="source-favicon" onerror="this.style.display='none'" /><span class="source-title">${domain}</span>`;
+        chip.innerHTML = `<span class="source-index">${index + 1}</span><img src="${favUrl}" class="source-favicon" onerror="this.style.display='none'"/><span class="source-title">${domain}</span>`;
         container.appendChild(chip);
     });
 }
