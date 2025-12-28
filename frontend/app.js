@@ -602,7 +602,8 @@ async function loadConversation(chatId) {
         if(messagesEl) {
             messagesEl.innerHTML = "";
             messagesEl.classList.remove("empty");
-            chatHistory.forEach(msg => { appendMessage(msg.content, msg.role); });
+            // PASS SOURCES TO APPEND MESSAGE
+            chatHistory.forEach(msg => { appendMessage(msg.content, msg.role, true, msg.sources); });
             scrollToBottom();
         }
         refreshCodeCanvas();
@@ -784,6 +785,8 @@ async function onSubmit(e){
   
   let thinkingLabel, thinkingBody, sourcesArea, messageContent, thinkingIcon, thinkingContainer;
   let botMsgDiv = null;
+  // TRACK SOURCES FOR THIS GENERATION
+  let currentSources = []; 
 
   // --- SEAMLESS CONTINUATION LOGIC ---
   if (isContinueCmd) {
@@ -912,7 +915,10 @@ async function onSubmit(e){
               thinkingBody.appendChild(document.createTextNode(data.thinking));
               if (thinkingContainer.classList.contains('expanded')) thinkingBody.scrollTop = thinkingBody.scrollHeight;
           }
-          else if (data.sources && sourcesArea) { renderSources(data.sources, sourcesArea); }
+          else if (data.sources && sourcesArea) { 
+              currentSources = data.sources; // CAPTURE SOURCES
+              renderSources(data.sources, sourcesArea); 
+          }
           else if (data.chunk) {
             if (isFirstChunk) {
               if(thinkingLabel) thinkingLabel.textContent = "Finished";
@@ -929,7 +935,7 @@ async function onSubmit(e){
                 if (botMsgDiv.querySelector('.message-content')) messageContent.appendChild(streamContainer);
             }
             streamContainer.innerHTML = "";
-            streamContainer.appendChild(renderMessageContent(finalFullText));
+            streamContainer.appendChild(renderMessageContent(finalFullText, currentSources));
             scrollToBottom();
             refreshCodeCanvas(finalFullText); 
           }
@@ -949,12 +955,12 @@ async function onSubmit(e){
                  chatHistory[chatHistory.length-1].content += finalFullText;
             }
         } else if (isRestartCmd) {
-            chatHistory.push({ role: "bot", content: finalFullText });
+            chatHistory.push({ role: "bot", content: finalFullText, sources: currentSources });
         } else {
              if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
                  chatHistory[chatHistory.length-1].content += finalFullText;
              } else {
-                 chatHistory.push({ role: "bot", content: finalFullText });
+                 chatHistory.push({ role: "bot", content: finalFullText, sources: currentSources });
              }
         }
     }
@@ -970,7 +976,7 @@ async function onSubmit(e){
              if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
                  chatHistory[chatHistory.length-1].content += finalFullText;
              } else {
-                 chatHistory.push({ role: "bot", content: finalFullText });
+                 chatHistory.push({ role: "bot", content: finalFullText, sources: currentSources });
              }
         }
         lastGenerationState = 'stopped';
@@ -1025,7 +1031,7 @@ function showEmptyState(show = true){
   } else { messagesEl.classList.remove("empty"); }
 }
 
-function formatText(text) {
+function formatText(text, sources) {
     // 1. Temporary storage for tables to avoid messing up inline formatting
     const tables = [];
     
@@ -1089,6 +1095,22 @@ function formatText(text) {
         .replace(/\*(.*?)\*/g, '<i>$1</i>')
         .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
         .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+        
+        // --- UPDATED CITATION LOGIC ---
+        .replace(/\[(\d+)\]/g, (match, id) => {
+             // If we have sources, try to look up the domain
+             if (sources && sources.length > 0) {
+                 const idx = parseInt(id) - 1;
+                 const source = sources[idx];
+                 if (source) {
+                     let domain = source.title || source.url;
+                     try { domain = new URL(source.url).hostname.replace(/^www\./, ''); } catch(e){}
+                     return `<a href="${source.url}" target="_blank" class="citation-ref" title="${source.url}">${domain}</a>`;
+                 }
+             }
+             // Fallback if no source metadata
+             return `<span class="citation-ref">${id}</span>`;
+        })
         .replace(/\n/g, '<br>');
 
     formatted = formatted.replace(/<\/li><br>/g, '</li>');
@@ -1099,13 +1121,13 @@ function formatText(text) {
     return formatted;
 }
 
-function renderMessageContent(text) {
+function renderMessageContent(text, sources) {
   const frag = document.createDocumentFragment();
   const completeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
   let lastIndex = 0; let match;
   while ((match = completeBlockRegex.exec(text)) !== null) {
     const before = text.slice(lastIndex, match.index);
-    if (before) { const div = document.createElement("div"); div.innerHTML = formatText(before); frag.appendChild(div); }
+    if (before) { const div = document.createElement("div"); div.innerHTML = formatText(before, sources); frag.appendChild(div); }
     const infoString = match[1] ? match[1].trim() : 'Code Snippet';
     const placeholder = document.createElement("div");
     placeholder.className = "code-placeholder-in-chat";
@@ -1117,12 +1139,12 @@ function renderMessageContent(text) {
   const remainder = text.slice(lastIndex);
   if (remainder) {
       const openBlockMatch = remainder.match(/```([^\n]*)\n?([\s\S]*)/);
-      if (openBlockMatch) { const beforeOpen = remainder.slice(0, openBlockMatch.index); if (beforeOpen) { const div = document.createElement("div"); div.innerHTML = formatText(beforeOpen); frag.appendChild(div); } } 
-      else { const div = document.createElement("div"); div.innerHTML = formatText(remainder); frag.appendChild(div); }
+      if (openBlockMatch) { const beforeOpen = remainder.slice(0, openBlockMatch.index); if (beforeOpen) { const div = document.createElement("div"); div.innerHTML = formatText(beforeOpen, sources); frag.appendChild(div); } } 
+      else { const div = document.createElement("div"); div.innerHTML = formatText(remainder, sources); frag.appendChild(div); }
   }
   return frag;
 }
-function appendMessage(text, role = "bot", autoScroll = true){
+function appendMessage(text, role = "bot", autoScroll = true, sources = null){
   const targetEl = messagesEl;
   if (!targetEl) return null;
   if(targetEl.classList.contains("empty")){ targetEl.innerHTML = ""; targetEl.classList.remove("empty"); }
@@ -1132,7 +1154,7 @@ function appendMessage(text, role = "bot", autoScroll = true){
   if (role === 'bot') {
       const msgContent = document.createElement('div');
       msgContent.className = 'message-content';
-      msgContent.appendChild(renderMessageContent(text));
+      msgContent.appendChild(renderMessageContent(text, sources));
       div.appendChild(msgContent);
   } else { div.innerHTML = text; }
   targetEl.appendChild(div);

@@ -114,24 +114,55 @@ class ArchimedesEngine:
     def _should_search(self, query):
         """
         Broad keyword check to determine if search MIGHT be needed.
+        Refined to be EFFICIENT: Only triggers on high-confidence keywords implying recency or data.
         """
         if not self.search_tool:
             return False
-            
-        # Expanded Triggers for "Latest Information"
-        triggers = [
-            "who is", "who won", "what is", "where is", "when is", "how to", "how do", 
-            "why is", "which", "define", "meaning", "explain",
-            "price", "weather", "news", "latest", "current", "today", "now",
-            "recently", "2024", "2025", "live", "schedule", "result", "update",
-            "release date", "roadmap", "upcoming", "forecast", "trend",
-            "score", "match", "stock", "stats", "vs", "top", "leader", "rank",
-            "prediction", "odds", "ucl", "champions league", "cup", "game",
-            "best", "models", "state of the art", "sota", "benchmark", "review",
-            "specs", "features", "documentation", "docs", "library", "install",
-            "error", "fix", "issue", "release note"
+        
+        query_lc = query.lower()
+
+        # 1. TIME/RECENCY INDICATORS (Strong Signal)
+        time_triggers = [
+            "latest", "current", "today", "now", "recently", "recent",
+            "2024", "2025", "2026", "live", "update", "new", "brand new",
+            "upcoming", "roadmap", "forecast", "trend", "future", "yesterday", "tomorrow"
         ]
-        return any(t in query.lower() for t in triggers)
+        
+        # 2. DATA/FACT RETRIEVAL (Strong Signal)
+        data_triggers = [
+            "price", "stock", "weather", "news", "score", "match", "stats", 
+            "schedule", "release date", "prediction", "odds", "rank", "leaderboard",
+            "review", "specs", "features", "benchmark", "sota", "state of the art",
+            "population", "net worth", "salary"
+        ]
+
+        # 3. MEDIA/ENTERTAINMENT (Specific)
+        media_triggers = [
+            "trailer", "teaser", "premiere", "streaming", "watch", "season", 
+            "episode", "leak", "rumor", "confirmed", "announced", "launch", 
+            "cast", "plot", "box office", "metacritic", "rotten tomatoes", "gameplay"
+        ]
+
+        # 4. TECH/DOCS (Specific)
+        tech_triggers = [
+            "documentation", "docs", "library", "install", "error", "fix", 
+            "issue", "release note", "changelog", "version", "patch"
+        ]
+
+        # Combine
+        all_triggers = time_triggers + data_triggers + media_triggers + tech_triggers
+        
+        # Check triggers
+        if any(t in query_lc for t in all_triggers):
+            return True
+
+        # Fallback: Check for specific interrogatives ONLY if they imply current status
+        # e.g. "Who won", "Where is" (often current), vs "Who is" (often generic)
+        specific_questions = ["who won", "who is winning", "where is", "when is", "why is everyone"]
+        if any(q in query_lc for q in specific_questions):
+            return True
+
+        return False
 
     def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None):
         """
@@ -335,6 +366,8 @@ class ArchimedesEngine:
                 else:
                     # Standard Momentum/Precision Mode
                     target_model = self.models["default"]
+                    
+                    # Quick Check for obvious keywords
                     perform_search = self._should_search(user_prompt)
 
                     # --- ROUTING LOGIC (Precision Mode OR Complex Queries) ---
@@ -344,20 +377,35 @@ class ArchimedesEngine:
                     is_implicit_code = any(k in user_prompt.lower() for k in code_keywords)
                     is_implicit_math = any(k in user_prompt.lower() for k in math_keywords)
 
+                    # Determine if we should invoke the Router LLM
+                    # We invoke it if:
+                    # 1. Mode is Precision (User wants smarts)
+                    # 2. It's implicit code/math (Needs specialist models)
+                    # 3. We are unsure about search (keyword check passed but maybe we want validation) - optional, here we trust keywords for speed in Momentum
+                    
                     if mode == "precision" or is_implicit_code or is_implicit_math and not images:
                         if mode == "precision":
                             yield json.dumps({"status": "Analyzing Intent..."}) + "\n"
                         
-                        # Enhanced Router Prompt
+                        # --- ENHANCED ROUTER SYSTEM PROMPT ---
                         router_system = (
-                            "You are the Master Router for Archimedes. Analyze the request.\n"
-                            "Select the BEST model based on the following rules:\n"
-                            "1. 'coder': writing code, debugging, explaining programming concepts, HTML/CSS.\n"
-                            "2. 'reasoner': math problems, logic puzzles, physics, complex step-by-step reasoning.\n"
-                            "3. 'creative': poems, stories, roleplay, creative writing.\n"
-                            "4. 'default': general chat, summaries, simple questions, search-based queries.\n\n"
-                            "Also determine if SEARCH is needed (true/false) for real-time info.\n"
-                            "Output a JSON object ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
+                            "You are the Master Router for Archimedes. Your job is to analyze the user's request and decide the optimal strategy.\n\n"
+                            "DECISION 1: SELECT MODEL\n"
+                            "- 'coder': For programming, debugging, HTML/CSS, scripts.\n"
+                            "- 'reasoner': For complex logic, math, physics, or deep step-by-step thinking.\n"
+                            "- 'creative': For storytelling, poetry, roleplay, or open-ended writing.\n"
+                            "- 'default': For general conversation, summaries, and factual queries.\n\n"
+                            "DECISION 2: SEARCH NECESSITY (Critical)\n"
+                            "Set 'search': true ONLY if:\n"
+                            "1. The query requires REAL-TIME information (news, weather, stock prices, sports scores).\n"
+                            "2. The query asks about RECENT events (post-2023) or UPCOMING releases (movies, tech, games).\n"
+                            "3. The query requires verifying specific facts that might be obscure or rapidly changing.\n"
+                            "Set 'search': false for:\n"
+                            "1. General knowledge (e.g., 'Who is Isaac Newton?', 'Explain quantum physics').\n"
+                            "2. Coding questions (unless asking for the absolute latest library version).\n"
+                            "3. Creative writing prompts.\n"
+                            "4. Math or logic problems.\n\n"
+                            "Output JSON ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
                         )
                         
                         try:
@@ -378,12 +426,11 @@ class ArchimedesEngine:
                                 selected_type = route_data.get("model", "default")
                                 final_prompt_text = route_data.get("refined_prompt", user_prompt)
                                 
-                                if route_data.get("search") is True:
-                                    perform_search = True
+                                # The Router Overrides the Keyword Check
+                                perform_search = route_data.get("search", perform_search)
                                 
                                 if selected_type in self.models:
                                     target_model = self.models[selected_type]
-                                    # --- UPDATED: Cool Statuses instead of Model Names ---
                                     cool_statuses = {
                                         "coder": "Initializing Dev Environment...",
                                         "reasoner": "Engaging Deep Thought Protocols...",
