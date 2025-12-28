@@ -8,6 +8,7 @@ import time
 import threading
 import tempfile
 import zlib
+import requests  # <--- NEW IMPORT
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
@@ -323,6 +324,29 @@ oauth.register(
     userinfo_endpoint='https://api.github.com/user/emails'
 )
 
+# --- HELPER: GET LOCATION FROM IP ---
+def get_ip_location(ip_address):
+    """
+    Fetches location data from IP-API (Free tier).
+    Returns dict: {'city': '...', 'region': '...', 'country': '...'}
+    """
+    if ip_address in ["127.0.0.1", "localhost", "::1"]:
+        return None
+        
+    try:
+        # 45 requests/min limit on free tier
+        response = requests.get(f"http://ip-api.com/json/{ip_address}?fields=city,regionName,country", timeout=2)
+        if response.status_code == 200:
+            data = response.json()
+            return {
+                "city": data.get("city"),
+                "region": data.get("regionName"),
+                "country": data.get("country")
+            }
+    except Exception as e:
+        print(f">> Location lookup failed: {e}")
+    return None
+
 # --- ROUTES ---
 
 def get_user_identifier():
@@ -546,18 +570,31 @@ def ask():
 
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
     
+    # --- GET USER IP & LOCATION ---
+    # Handle X-Forwarded-For if behind a proxy (like Render)
+    if request.headers.get('X-Forwarded-For'):
+        user_ip = request.headers.get('X-Forwarded-For').split(',')[0].strip()
+    else:
+        user_ip = request.remote_addr
+    
+    location_data = get_ip_location(user_ip)
+
     # --- UPDATE: Passing the RAW history list to the engine ---
-    # This allows the engine to accurately parse previous messages for Restart/Continue
-    # instead of relying on a string concatenation.
     history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
 
     def generate():
         start_time = time.time()
         # FIXED: Increased timeout to 600 seconds (10 minutes) for Deep Research
         try:
-            # We now pass 'history' (list) as a kwargs or directly if updated
-            # For backward compatibility with existing method signature in Archimedes.py
-            for chunk in arch_engine.process_request(user_prompt, history_str, mode, images, raw_history=history):
+            # We now pass 'location_data'
+            for chunk in arch_engine.process_request(
+                user_prompt, 
+                history_str, 
+                mode, 
+                images, 
+                raw_history=history,
+                location_data=location_data  # <--- NEW
+            ):
                 if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"
                     break

@@ -164,7 +164,7 @@ class ArchimedesEngine:
 
         return False
 
-    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None):
+    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None):
         """
         Main generator function that streams the AI response with FAILOVER support.
         """
@@ -177,6 +177,11 @@ class ArchimedesEngine:
             final_prompt_text = user_prompt
             perform_search = False
             
+            # --- FORMAT LOCATION CONTEXT ---
+            user_loc_str = "Unknown"
+            if location_data:
+                user_loc_str = f"{location_data.get('city')}, {location_data.get('region')}, {location_data.get('country')}"
+
             # --- HANDLE SYSTEM COMMANDS (RESTART / CONTINUE) ---
             if "[[RESTART]]" in user_prompt:
                 yield json.dumps({"status": "Re-calibrating..."}) + "\n"
@@ -309,10 +314,14 @@ class ArchimedesEngine:
                     yield json.dumps({"status": "Strategizing Information Vector..."}) + "\n"
                     planner_llm = self._get_llm(self.models["reasoner"], temperature=0.5)
                     
+                    # --- UPDATED PLANNER PROMPT WITH LOCATION ---
                     plan_prompt = (
                         f"You are a Senior Research Architect. The user wants a deep dive on: '{user_prompt}'.\n"
-                        "Generate 3 distinct, specific, and high-value search queries that would cover different aspects of this topic comprehensively.\n"
-                        "Output strictly a JSON list of strings. Example: [\"query1\", \"query2\", \"query3\"]"
+                        f"CONTEXT: User is located in {user_loc_str}.\n"
+                        "Generate 3 distinct search queries. \n"
+                        "IMPORTANT: If the topic is local (e.g. 'schools', 'stores', 'events'), include the City/Region in the queries.\n"
+                        "If the topic is national (e.g. 'laws', 'economy'), include the Country.\n"
+                        "Output strictly a JSON list of strings."
                     )
                     
                     try:
@@ -383,28 +392,22 @@ class ArchimedesEngine:
                     # 2. It's implicit code/math (Needs specialist models)
                     # 3. We are unsure about search (keyword check passed but maybe we want validation) - optional, here we trust keywords for speed in Momentum
                     
-                    if mode == "precision" or is_implicit_code or is_implicit_math and not images:
-                        if mode == "precision":
-                            yield json.dumps({"status": "Analyzing Intent..."}) + "\n"
+                    if mode == "precision" or is_implicit_code or is_implicit_math or perform_search:
+                        if mode == "precision" or perform_search:
+                            yield json.dumps({"status": "Analyzing Context & Location..."}) + "\n"
                         
-                        # --- ENHANCED ROUTER SYSTEM PROMPT ---
+                        # --- ENHANCED ROUTER SYSTEM PROMPT WITH LOCATION ---
                         router_system = (
-                            "You are the Master Router for Archimedes. Your job is to analyze the user's request and decide the optimal strategy.\n\n"
-                            "DECISION 1: SELECT MODEL\n"
-                            "- 'coder': For programming, debugging, HTML/CSS, scripts.\n"
-                            "- 'reasoner': For complex logic, math, physics, or deep step-by-step thinking.\n"
-                            "- 'creative': For storytelling, poetry, roleplay, or open-ended writing.\n"
-                            "- 'default': For general conversation, summaries, and factual queries.\n\n"
-                            "DECISION 2: SEARCH NECESSITY (Critical)\n"
-                            "Set 'search': true ONLY if:\n"
-                            "1. The query requires REAL-TIME information (news, weather, stock prices, sports scores).\n"
-                            "2. The query asks about RECENT events (post-2023) or UPCOMING releases (movies, tech, games).\n"
-                            "3. The query requires verifying specific facts that might be obscure or rapidly changing.\n"
-                            "Set 'search': false for:\n"
-                            "1. General knowledge (e.g., 'Who is Isaac Newton?', 'Explain quantum physics').\n"
-                            "2. Coding questions (unless asking for the absolute latest library version).\n"
-                            "3. Creative writing prompts.\n"
-                            "4. Math or logic problems.\n\n"
+                            "You are the Master Router for Archimedes. Analyze the request.\n\n"
+                            f"USER LOCATION: {user_loc_str}\n\n"
+                            "DECISION 1: SELECT MODEL (coder, reasoner, creative, default)\n"
+                            "DECISION 2: SEARCH STRATEGY\n"
+                            "- Set 'search': true if real-time info is needed.\n"
+                            "- OPTIMIZE 'refined_prompt' based on location:\n"
+                            "   > If query is LOCAL (e.g. 'weather', 'pizza', 'gyms', 'near me'), append the CITY.\n"
+                            "   > If query is REGIONAL (e.g. 'state tax', 'governor'), append the REGION.\n"
+                            "   > If query is BROAD (e.g. 'news', 'inflation', 'holidays'), append the COUNTRY.\n"
+                            "   > If query is UNIVERSAL (e.g. 'python code', 'who is newton'), DO NOT add location.\n\n"
                             "Output JSON ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
                         )
                         
