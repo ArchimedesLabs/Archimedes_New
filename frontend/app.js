@@ -1096,7 +1096,7 @@ function formatText(text, sources) {
         .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
         .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
         
-        // --- UPDATED CITATION LOGIC ---
+        // --- UPDATED CITATION LOGIC: LOGO ONLY ---
         .replace(/\[(\d+)\]/g, (match, id) => {
              // If we have sources, try to look up the domain
              if (sources && sources.length > 0) {
@@ -1105,11 +1105,14 @@ function formatText(text, sources) {
                  if (source) {
                      let domain = source.title || source.url;
                      try { domain = new URL(source.url).hostname.replace(/^www\./, ''); } catch(e){}
-                     return `<a href="${source.url}" target="_blank" class="citation-ref" title="${source.url}">${domain}</a>`;
+                     const favUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+                     
+                     // Use Logo inside Anchor, no text.
+                     return `<a href="${source.url}" target="_blank" class="citation-ref" title="${domain}"><img src="${favUrl}" alt="${domain}" onerror="this.style.display='none'"/></a>`;
                  }
              }
              // Fallback if no source metadata
-             return `<span class="citation-ref">${id}</span>`;
+             return `<span class="citation-ref"><span>${id}</span></span>`;
         })
         .replace(/\n/g, '<br>');
 
@@ -1284,7 +1287,7 @@ function refreshCodeCanvas(streamingContent = null) {
         const codeEl = document.createElement('code');
         let langClass = 'plaintext';
         if (block.lang && block.lang !== 'txt') langClass = block.lang.toLowerCase();
-        else if (block.name && block.name.includes('.')) { const ext = block.name.split('.').pop().toLowerCase(); const langMap = { 'js': 'javascript', 'py': 'python', 'html': 'xml', 'css': 'css' }; langClass = langMap[ext] || ext; }
+        else if (block.name && block.name.includes('.')) { const ext = block.name.split('.').pop().toLowerCase(); const langMap = { 'js': 'javascript', 'py': 'python', 'html': 'xml', 'css': 'css', 'txt': 'plaintext' }; langClass = langMap[ext] || ext; }
         codeEl.className = `language-${langClass}`;
         const previewContent = block.code.split('\n').slice(0, 50).join('\n');
         codeEl.textContent = previewContent;

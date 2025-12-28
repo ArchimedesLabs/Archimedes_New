@@ -831,46 +831,61 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     padding-left: 10px;
 }
 /* --- CITATION BUTTON STYLES (Perplexity Style) --- */
+/* --- CITATION BUTTON STYLES (Logo Only) --- */
 .citation-ref {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    background: rgba(255, 255, 255, 0.06); /* Neutral Dark Grey */
-    color: #9ca3af; /* Muted Text */
-    border-radius: 99px; /* Pill Shape */
-    padding: 2px 10px;
-    font-size: 11px;
-    font-family: var(--font-ui);
-    text-decoration: none;
+    justify-content: center;
+    width: 22px; 
+    height: 22px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 50%; /* Circular button */
+    margin: 0 2px;
+    vertical-align: middle;
     cursor: pointer;
     transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
-    vertical-align: middle;
-    margin: 0 3px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    height: 22px;
-    transform: translateY(-1px);
-    white-space: nowrap;
-    max-width: 150px;
+    transform: translateY(-2px);
     overflow: hidden;
-    text-overflow: ellipsis;
+    padding: 0;
+    text-decoration: none;
+}
+
+.citation-ref img {
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+    border-radius: 2px;
+    opacity: 0.8;
+    transition: opacity 0.2s;
 }
 
 .citation-ref:hover {
-    background: rgba(255, 255, 255, 0.12);
-    color: #ececf1;
-    transform: translateY(-2px);
-    border-color: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.3);
+    transform: translateY(-3px) scale(1.1);
+    box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+}
+
+.citation-ref:hover img {
+    opacity: 1;
+}
+
+/* Fallback text if image fails loading (handled via alt text mostly) */
+.citation-ref span {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
 }
 
 /* Light Theme Override */
 .light-theme .citation-ref {
-    background: #f3f4f6;
-    color: #6b7280;
+    background: #ffffff;
     border-color: #e5e7eb;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
 }
 
 .light-theme .citation-ref:hover {
-    background: #e5e7eb;
-    color: #111827;
+    background: #f9fafb;
     border-color: #d1d5db;
 }
