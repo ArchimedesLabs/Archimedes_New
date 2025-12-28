@@ -830,7 +830,6 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     border-left: 2px solid var(--primary);
     padding-left: 10px;
 }
-/* --- CITATION BUTTON STYLES (Perplexity Style) --- */
 /* --- CITATION BUTTON STYLES (Logo Only) --- */
 .citation-ref {
     display: inline-flex;
