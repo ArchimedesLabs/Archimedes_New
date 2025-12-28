@@ -718,3 +718,115 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     background: #f9fafb;
     color: #111827;
 }
+/* --- HISTORY ITEM ACTIONS (3-Dots) --- */
+.history-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 4px;
+}
+
+.history-item-content {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    pointer-events: none;
+}
+
+.history-btn-more {
+    opacity: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+}
+
+.history-item:hover .history-btn-more,
+.history-btn-more.active {
+    opacity: 1;
+}
+
+.history-btn-more:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-main);
+}
+
+.light-theme .history-btn-more:hover {
+    background: rgba(0, 0, 0, 0.05);
+}
+
+/* --- CONTEXT MENU FOR CHAT ITEMS --- */
+.chat-context-menu {
+    position: fixed;
+    background: var(--menu-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px;
+    width: 140px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    z-index: 9999;
+    display: none;
+    animation: fadeIn 0.1s ease;
+}
+
+.chat-context-menu.show {
+    display: block;
+}
+
+.chat-context-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--text-main);
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background 0.2s;
+}
+
+.chat-context-item:hover {
+    background: var(--menu-hover);
+}
+
+.chat-context-item svg {
+    width: 14px;
+    height: 14px;
+    opacity: 0.7;
+}
+
+.chat-context-item.danger {
+    color: #ff5f5f;
+}
+
+.chat-context-item.danger:hover {
+    background: rgba(255, 95, 95, 0.1);
+}
+
+.pinned-separator {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 8px 12px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.history-item.pinned {
+    border-left: 2px solid var(--primary);
+    padding-left: 10px;
+}

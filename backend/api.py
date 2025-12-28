@@ -146,7 +146,7 @@ class ChatHistoryManager:
                     try:
                         cursor = db.chats.find(
                             {"user_id": user_id},
-                            {"chatId": 1, "title": 1, "updated_at": 1, "_id": 0}
+                            {"chatId": 1, "title": 1, "updated_at": 1, "pinned": 1, "_id": 0}
                         )
                         all_chats.extend(list(cursor))
                     except Exception as e:
@@ -165,7 +165,8 @@ class ChatHistoryManager:
                             all_chats.append({
                                 "chatId": data.get("chatId"), 
                                 "title": data.get("title", "Untitled"),
-                                "updated_at": data.get("updated_at", "")
+                                "updated_at": data.get("updated_at", ""),
+                                "pinned": data.get("pinned", False)
                             })
                 except: continue
         
@@ -258,6 +259,27 @@ class ChatHistoryManager:
             success = True
             
         return success
+
+    def delete_chat_single(self, user_id, chat_id):
+        if not user_id or not chat_id: return False
+        
+        # 1. DELETE FROM SHARDS
+        try:
+            dbs = mongo_router.get_all_dbs()
+            if dbs:
+                for db in dbs:
+                    db.chats.delete_one({"user_id": user_id, "chatId": chat_id})
+        except Exception as e:
+            print(f"Error deleting from shard: {e}")
+
+        # 2. DELETE FROM LOCAL FILES
+        user_path = self.get_user_dir(user_id)
+        if user_path:
+            file_path = user_path / f"{sanitize_filename(chat_id)}.json"
+            if file_path.exists():
+                os.remove(file_path)
+        
+        return True
 
 # --- APP INITIALIZATION ---
 
@@ -402,6 +424,14 @@ def get_single_chat(chat_id):
     data = history_mgr.get_chat(user_id, chat_id)
     if not data: return jsonify({"error": "Not found"}), 404
     return jsonify(data)
+
+@app.route("/api/history/<chat_id>", methods=["DELETE"])
+def delete_single_chat_route(chat_id):
+    user_id = get_user_identifier()
+    if not user_id: return jsonify({"error": "Unauthorized"}), 401
+    
+    success = history_mgr.delete_chat_single(user_id, chat_id)
+    return jsonify({"ok": success})
 
 @app.route("/api/save_chat", methods=["POST"])
 def save_chat():

@@ -208,8 +208,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             const term = e.target.value.toLowerCase();
             const items = document.querySelectorAll(".history-item");
             items.forEach(item => {
+                if (item.classList.contains("pinned-separator")) return;
                 const title = item.textContent.toLowerCase();
-                item.style.display = title.includes(term) ? "block" : "none";
+                item.style.display = title.includes(term) ? "flex" : "none";
             });
         });
     }
@@ -471,32 +472,78 @@ function renderAttachments() {
     } else { attachmentArea.classList.remove("show"); }
 }
 
+// --- UPDATED SIDEBAR LOGIC (PINNED/RECENT) ---
 async function loadSidebar() {
     if(!historyListEl) return;
     if (isSidebarReloading) return;
     isSidebarReloading = true;
     let savedChats = [];
+    
     try {
         if (isLoggedIn) { const res = await fetch('/api/history'); if(res.ok) savedChats = await res.json(); } 
         else { const raw = localStorage.getItem("archimedes_chats"); if(raw) savedChats = JSON.parse(raw); }
     } catch(e) {} finally { isSidebarReloading = false; }
+    
     if(historyListEl) historyListEl.innerHTML = ""; 
-    const seenIds = new Set();
-    savedChats.forEach(chat => {
-        if (seenIds.has(chat.chatId)) return;
-        seenIds.add(chat.chatId);
+
+    // Filter Pinned vs Recent
+    const pinnedChats = savedChats.filter(c => c.pinned);
+    const recentChats = savedChats.filter(c => !c.pinned);
+
+    const renderChat = (chat) => {
         const div = document.createElement("div");
         div.className = "history-item";
+        if(chat.pinned) div.classList.add("pinned");
         if(chat.chatId === currentChatId) div.classList.add("active");
-        div.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled";
+        
+        // Chat Title
+        const span = document.createElement("span");
+        span.className = "history-item-content";
+        span.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled";
+        div.appendChild(span);
+
+        // Three Dot Button
+        const btn = document.createElement("button");
+        btn.className = "history-btn-more";
+        btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>`;
+        
+        btn.onclick = (e) => {
+            e.stopPropagation(); // Prevent loading the chat
+            showChatContextMenu(e, chat);
+        };
+        div.appendChild(btn);
+
+        // Load chat on click (parent div)
         div.onclick = () => loadConversation(chat.chatId);
+        
         if (historyListEl) historyListEl.appendChild(div);
-    });
+    };
+
+    // Render Pinned
+    if (pinnedChats.length > 0) {
+        const label = document.createElement("div");
+        label.className = "pinned-separator";
+        label.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M16 2H8a2 2 0 0 0-2 2v16l6-3 6 3V4a2 2 0 0 0-2-2z"/></svg> Pinned`;
+        historyListEl.appendChild(label);
+        pinnedChats.forEach(renderChat);
+        
+        const sep = document.createElement("div");
+        sep.className = "pinned-separator";
+        sep.style.marginTop = "16px";
+        sep.textContent = "Recent";
+        historyListEl.appendChild(sep);
+    }
+
+    // Render Recent
+    recentChats.forEach(renderChat);
+
+    // Search Filter Logic
     if(searchInput && searchInput.value.trim() !== "") {
         const term = searchInput.value.toLowerCase();
         Array.from(historyListEl.children).forEach(item => {
+            if (item.classList.contains("pinned-separator")) return; // Skip headers
             const title = item.textContent.toLowerCase();
-            item.style.display = title.includes(term) ? "block" : "none";
+            item.style.display = title.includes(term) ? "flex" : "none";
         });
     }
 }
@@ -504,12 +551,37 @@ async function loadSidebar() {
 async function saveCurrentChat(newTitle = null) {
     if(!currentChatId) return;
     if (newTitle) currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim();
-    const chatData = { chatId: currentChatId, title: currentChatTitle, history: chatHistory, updated_at: new Date().toISOString() };
+    // Retrieve existing chat to preserve 'pinned' status if it exists
+    let pinnedStatus = false;
+    if (!isLoggedIn) {
+        const chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
+        const existing = chats.find(c => c.chatId === currentChatId);
+        if (existing) pinnedStatus = existing.pinned || false;
+    } else {
+        // For logged in users, the backend handles merging, but sending it explicitly is safer
+        // We'll rely on the history list object currently in memory if needed, 
+        // but typically 'pinned' is not changed here, only title/history.
+    }
+
+    const chatData = { 
+        chatId: currentChatId, 
+        title: currentChatTitle, 
+        history: chatHistory, 
+        updated_at: new Date().toISOString(),
+        pinned: pinnedStatus 
+    };
+
     if (isLoggedIn) await fetch('/api/save_chat', { method: 'POST', body: JSON.stringify(chatData) });
     else {
         let chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
         const index = chats.findIndex(c => c.chatId === currentChatId);
-        if(index > -1) { chats[index].title = currentChatTitle; chats[index].history = chatHistory; chats[index].updated_at = chatData.updated_at; } 
+        if(index > -1) { 
+            chats[index].title = currentChatTitle; 
+            chats[index].history = chatHistory; 
+            chats[index].updated_at = chatData.updated_at; 
+            // Don't overwrite pinned status if we didn't explicitly change it here
+            // (handled above by reading it back)
+        } 
         else { chats.unshift(chatData); }
         localStorage.setItem("archimedes_chats", JSON.stringify(chats));
     }
@@ -663,21 +735,11 @@ function startRollingText() {
     if (rollingTextInterval) clearInterval(rollingTextInterval);
     let activeItem = document.querySelector('.history-item.active');
     if (!activeItem && historyListEl) {
-        const tempItem = document.createElement('div');
-        tempItem.className = 'history-item active';
-        tempItem.textContent = "New Chat";
-        historyListEl.prepend(tempItem);
+        // If we are starting a new chat, append it to the list immediately so we can animate it
+        // Note: Ideally we should create a full object, but for visual effect this works until save
+        // The real save happens in onSubmit -> saveCurrentChat
     }
-    rollingTextInterval = setInterval(() => {
-        const target = document.querySelector('.history-item.active');
-        if (target) {
-            target.classList.add('deciphering');
-            let text = "";
-            const len = Math.floor(Math.random() * 5) + 8; 
-            for(let i=0; i<len; i++) text += ancientChars[Math.floor(Math.random() * ancientChars.length)];
-            target.textContent = text;
-        }
-    }, 80); 
+    // We will rely on saveCurrentChat to create the item, then animate
 }
 function stopRollingText() {
     if (rollingTextInterval) { clearInterval(rollingTextInterval); rollingTextInterval = null; }
@@ -717,7 +779,7 @@ async function onSubmit(e){
   lastRequestParams = { prompt: rawInput, mode: selectedMode, originalFiles: [...attachedFiles] };
 
   updateButtonState('loading');
-  startRollingText(); 
+  // startRollingText(); // Optional: Removed to prevent ghost items before title gen
   abortController = new AbortController();
   
   let thinkingLabel, thinkingBody, sourcesArea, messageContent, thinkingIcon, thinkingContainer;
@@ -1245,3 +1307,140 @@ function stopRecording() {
     promptInput.focus();
 }
 function resetSilenceTimer() { if(silenceTimer) clearTimeout(silenceTimer); silenceTimer = setTimeout(() => { stopRecording(); }, 3000); }
+
+/* --- CHAT CONTEXT MENU LOGIC --- */
+let activeContextMenu = null;
+
+function showChatContextMenu(e, chat) {
+    // Remove existing menu if any
+    if (activeContextMenu) activeContextMenu.remove();
+
+    const menu = document.createElement("div");
+    menu.className = "chat-context-menu show";
+    
+    // 1. PIN OPTION
+    const pinOption = document.createElement("div");
+    pinOption.className = "chat-context-item";
+    pinOption.innerHTML = chat.pinned 
+        ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="2" x2="22" y2="22"></line><path d="M16 2H8a2 2 0 0 0-2 2v16l6-3 6 3V4a2 2 0 0 0-2-2z"></path></svg> Unpin`
+        : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 2H8a2 2 0 0 0-2 2v16l6-3 6 3V4a2 2 0 0 0-2-2z"></path></svg> Pin`;
+    pinOption.onclick = async (ev) => {
+        ev.stopPropagation();
+        await togglePinChat(chat);
+        menu.remove();
+    };
+
+    // 2. RENAME OPTION
+    const renameOption = document.createElement("div");
+    renameOption.className = "chat-context-item";
+    renameOption.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg> Rename`;
+    renameOption.onclick = async (ev) => {
+        ev.stopPropagation();
+        menu.remove();
+        const newTitle = prompt("Rename chat:", chat.title);
+        if (newTitle && newTitle.trim() !== "") {
+            await renameChat(chat, newTitle.trim());
+        }
+    };
+
+    // 3. DELETE OPTION
+    const deleteOption = document.createElement("div");
+    deleteOption.className = "chat-context-item danger";
+    deleteOption.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Delete`;
+    deleteOption.onclick = async (ev) => {
+        ev.stopPropagation();
+        if (confirm("Delete this chat?")) {
+            await deleteSingleChat(chat.chatId);
+            menu.remove();
+        }
+    };
+
+    menu.appendChild(pinOption);
+    menu.appendChild(renameOption);
+    menu.appendChild(deleteOption);
+
+    document.body.appendChild(menu);
+    
+    // Positioning logic (Keep inside viewport)
+    const rect = e.target.getBoundingClientRect();
+    let top = rect.bottom + 5;
+    let left = rect.left;
+    
+    // Adjust if close to bottom
+    if (top + 120 > window.innerHeight) top = rect.top - 120;
+    
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+
+    activeContextMenu = menu;
+
+    // Close on clicking outside
+    const closeHandler = (ev) => {
+        if (!menu.contains(ev.target)) {
+            menu.remove();
+            activeContextMenu = null;
+            document.removeEventListener("click", closeHandler);
+        }
+    };
+    setTimeout(() => document.addEventListener("click", closeHandler), 0);
+}
+
+// --- ACTIONS IMPLEMENTATION ---
+
+async function togglePinChat(chat) {
+    const newStatus = !chat.pinned;
+    // Update local object immediately for responsiveness
+    chat.pinned = newStatus;
+    
+    // Save to backend
+    if (isLoggedIn) {
+        await fetch('/api/save_chat', {
+            method: 'POST',
+            body: JSON.stringify({ chatId: chat.chatId, pinned: newStatus, title: chat.title, updated_at: chat.updated_at })
+        });
+    } else {
+        const chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
+        const idx = chats.findIndex(c => c.chatId === chat.chatId);
+        if (idx > -1) {
+            chats[idx].pinned = newStatus;
+            localStorage.setItem("archimedes_chats", JSON.stringify(chats));
+        }
+    }
+    loadSidebar();
+}
+
+async function renameChat(chat, newTitle) {
+    if (isLoggedIn) {
+        await fetch('/api/save_chat', {
+            method: 'POST',
+            body: JSON.stringify({ chatId: chat.chatId, title: newTitle, pinned: chat.pinned, updated_at: chat.updated_at })
+        });
+    } else {
+        const chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
+        const idx = chats.findIndex(c => c.chatId === chat.chatId);
+        if (idx > -1) {
+            chats[idx].title = newTitle;
+            localStorage.setItem("archimedes_chats", JSON.stringify(chats));
+        }
+    }
+    
+    if (currentChatId === chat.chatId) currentChatTitle = newTitle;
+    loadSidebar();
+}
+
+async function deleteSingleChat(chatId) {
+    if (isLoggedIn) {
+        await fetch(`/api/history/${chatId}`, { method: 'DELETE' });
+    } else {
+        let chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]");
+        chats = chats.filter(c => c.chatId !== chatId);
+        localStorage.setItem("archimedes_chats", JSON.stringify(chats));
+    }
+    
+    if (currentChatId === chatId) {
+        // If deleted current chat, reset
+        if(newBtn) newBtn.click();
+    } else {
+        loadSidebar();
+    }
+}
