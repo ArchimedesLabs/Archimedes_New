@@ -164,10 +164,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     if (promptInput) {
-        promptInput.addEventListener("input", () => {
+        promptInput.addEventListener("input", function() {
+            // Auto-resize logic
+            this.style.height = 'auto'; 
+            this.style.height = (this.scrollHeight) + 'px';
+
             // SAFEGUARD: Only reset button state if we are NOT generating
             if (!isGenerating) {
                 updateButtonState('idle');
+            }
+        });
+
+        // Enter to Send Logic
+        promptInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault(); 
+                if (!isGenerating && promptInput.value.trim() !== "") {
+                    const event = new Event('submit', { cancelable: true });
+                    promptForm.dispatchEvent(event);
+                }
             }
         });
     }
@@ -871,6 +886,7 @@ async function onSubmit(e){
 
   const imagesPayload = imageFiles.map(f => f.content);
   promptInput.value = "";
+  promptInput.style.height = "auto"; 
   attachedFiles = [];
   renderAttachments();
   
