@@ -86,7 +86,7 @@ class ArchimedesEngine:
         # Dynamic Temperature Adjustment
         final_temp = temperature
         if "coder" in model_id or "qwen" in model_id:
-            final_temp = 0.2  # Code needs precision
+            final_temp = 0.1  # Code needs extreme precision to avoid hallucinating changes
         elif "deepseek" in model_id or "chimera" in model_id:
             final_temp = 0.6  # Reasoning needs slight flexibility but focus
         elif "mistral" in model_id:
@@ -499,9 +499,10 @@ class ArchimedesEngine:
                 system_msg += (
                     "You are in CODING mode. "
                     "1. Provide complete, functional code.\n"
-                    "2. Do not leave placeholders like '// ... rest of code'.\n"
-                    "3. If updating a file, output the FULL file content.\n"
-                    "4. Use best practices and modern syntax."
+                    "2. If the user provided an existing file, output the **FULLY UPDATED** file content with the requested changes applied.\n"
+                    "3. STRICTLY PRESERVE all existing code, logic, and structure that is not directly related to the user's request.\n"
+                    "4. Do not summarize or use placeholders (e.g., '// ... rest of code'). Output the whole file.\n"
+                    "5. Ensure the code is ready to run/compile immediately."
                 )
             
             if search_context and mode != "deep-research":

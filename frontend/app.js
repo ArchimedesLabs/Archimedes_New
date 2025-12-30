@@ -1026,7 +1026,8 @@ function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
     messagesEl.classList.add("empty");
-    messagesEl.innerHTML = `<div class="empty-state"><div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" draggable="false" /></div><h2 id="mainGreeting">&nbsp;</h2></div>`;
+    // Updated Template string for Empty State (Instructions #2)
+    messagesEl.innerHTML = `<div class="empty-state animate"><div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" draggable="false" /></div><h2 id="mainGreeting">&nbsp;</h2><p class="empty-subtext">Ask anything. Code, research, ideas.</p></div>`;
     setTimeout(loadMainGreeting, 100);
   } else { messagesEl.classList.remove("empty"); }
 }
@@ -1188,11 +1189,17 @@ async function loadMainGreeting() {
             if (greetingEl) {
                 greetingEl.textContent = data.greeting;
                 greetingEl.classList.add("visible");
-                let subText = document.querySelector("#mainGreeting + p");
-                if (!subText) { subText = document.createElement("p"); subText.style.color = "var(--text-muted)"; subText.style.marginTop = "10px"; greetingEl.after(subText); }
+                let subText = document.querySelector(".empty-subtext");
+                if (!subText) { 
+                    subText = document.createElement("p"); 
+                    subText.className = "empty-subtext"; 
+                    greetingEl.after(subText); 
+                }
                 
-                // Default subtext/placeholder from API
-                if (data.subtext) subText.textContent = data.subtext; else subText.textContent = "";
+                // Default subtext logic
+                if (data.subtext) subText.textContent = data.subtext; 
+                else subText.textContent = "Ask anything. Code, research, ideas.";
+
                 if (promptInput) {
                     promptInput.placeholder = data.placeholder || "Ask Archimedes";
                 }
@@ -1293,7 +1300,7 @@ if (fixBtn) {
         
         setTimeout(() => { 
             if(mainGreeting) mainGreeting.textContent = msg; 
-            let subText = document.querySelector("#mainGreeting + p"); 
+            let subText = document.querySelector(".empty-subtext"); 
             if(subText) {
                 subText.textContent = sub;
                 // Important: remove the 'text-normal' class used in Upside Down mode
@@ -1351,7 +1358,7 @@ function renderSources(sources, container) {
         let domain = source.url; try { const urlObj = new URL(source.url); domain = urlObj.hostname.replace('www.', ''); } catch(e) {}
         const chip = document.createElement("a"); chip.className = "source-chip"; chip.href = source.url; chip.target = "_blank"; chip.rel = "noopener noreferrer";
         const favUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
-        chip.innerHTML = `<span class="source-index">${index + 1}</span><img src="${favUrl}" class="source-favicon" onerror="this.style.display='none'"/><span class="source-title">${domain}</span>`;
+        chip.innerHTML = `<span class="source-index">${index + 1}</span><img src="${favUrl}" class="source-favicon" onerror="this.style.display='none'"/></a>`;
         container.appendChild(chip);
     });
 }
