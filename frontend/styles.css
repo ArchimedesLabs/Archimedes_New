@@ -22,7 +22,7 @@
 /* LIGHT THEME OVERRIDES */
 .light-theme {
   --bg-depth: #ffffff;
-  --bg-sidebar: #f9fafb;
+  --bg-sidebar: #c5cad3;
   --bg-panel: #f3f4f6;
   --text-main: #111827;
   --text-muted: #6b7280;
@@ -32,41 +32,25 @@
   --menu-hover: #f3f4f6;
 }
 
-/* LIGHT THEME STRIPES */
-.light-theme .bg-layer-1 {
-    display: block !important;
-    background-image: 
-    repeating-linear-gradient(20deg, transparent, transparent 499px, rgba(0, 191, 255, 0.6) 500px, rgba(0, 191, 255, 0.6) 503px, transparent 504px),
-    repeating-linear-gradient(-20deg, transparent, transparent 499px, rgba(0, 191, 255, 0.6) 500px, rgba(0, 191, 255, 0.6) 503px, transparent 504px);
+/* LIGHT THEME SIDEBAR FIXES (Visibility) */
+.light-theme .history-item { color: #374151; font-weight: 500; }
+.light-theme .history-item:hover { color: #111827; background: rgba(0,0,0,0.05); }
+.light-theme .pinned-separator { color: #4b5563; }
+.light-theme .history-btn-more { color: #6b7280; }
+.light-theme .history-btn-more:hover { color: #111827; background: rgba(0,0,0,0.1); }
+
+/* LIGHT THEME INPUT PLACEHOLDER FIX */
+.light-theme .prompt-input::placeholder {
+    color: #6b7280; /* Dark Gray for visibility */
+    opacity: 1;
 }
 
-.light-theme .bg-layer-2 {
-    display: block !important;
-    background-image: 
-    repeating-linear-gradient(70deg, transparent, transparent 449px, rgba(0, 191, 255, 0.5) 450px, rgba(0, 191, 255, 0.5) 453px, transparent 454px),
-    repeating-linear-gradient(-70deg, transparent, transparent 449px, rgba(0, 191, 255, 0.5) 450px, rgba(0, 191, 255, 0.5) 453px, transparent 454px);
-}
-
-.light-theme .bg-layer-3 {
-    display: block !important;
-    background-image: 
-    repeating-linear-gradient(45deg, transparent, transparent 599px, rgba(0, 191, 255, 0.45) 600px, rgba(0, 191, 255, 0.45) 603px, transparent 604px),
-    repeating-linear-gradient(-45deg, transparent, transparent 599px, rgba(0, 191, 255, 0.45) 600px, rgba(0, 191, 255, 0.45) 603px, transparent 604px);
-}
-
-.light-theme .bg-layer-4 {
-    display: block !important;
-    background-image: 
-    repeating-linear-gradient(90deg, transparent, transparent 699px, rgba(0, 191, 255, 0.5) 700px, rgba(0, 191, 255, 0.5) 703px, transparent 704px),
-    repeating-linear-gradient(20deg, transparent, transparent 499px, rgba(0, 191, 255, 0.4) 500px, rgba(0, 191, 255, 0.4) 503px, transparent 504px),
-    repeating-linear-gradient(-70deg, transparent, transparent 449px, rgba(0, 191, 255, 0.4) 450px, rgba(0, 191, 255, 0.4) 453px, transparent 454px);
-}
-
+/* --- THEME COMPONENT OVERRIDES --- */
 
 .light-theme .message.bot { color: #374151; }
 .light-theme .code-block { background: #f3f4f6; border-color: #e5e7eb; }
 .light-theme .code-block pre { color: #1f2937; }
-.light-theme .composer { background: #ffffff; box-shadow: 0 4px 20px rgba(0,0,0,0.05); border-color: #e5e7eb; }
+/* Composer override moved to bottom for specificity, but kept here for reference structure */
 .light-theme .prompt-input { color: #111827; }
 .light-theme .btn.subtle { background: transparent; color: #4b5563; border-color: transparent; }
 .light-theme .btn.subtle:hover { background: rgba(0,0,0,0.05); color: #111827; }
@@ -132,8 +116,11 @@ body {
     background-position: center top;
     background-attachment: fixed;
     transition: transform 1s ease, opacity 0.3s;
-    display: none; /* CHANGED: Hide textures for flat ChatGPT look */
+    display: none; 
 }
+
+/* Note: Stripes removed for Light Mode per request. 
+   These are only used for zero-gravity animation now. */
 
 .bg-layer-1 {
     background-image: 
@@ -157,10 +144,10 @@ body {
     repeating-linear-gradient(-70deg, transparent, transparent 449px, rgba(255, 215, 0, 0.15) 450px, rgba(255, 215, 0, 0.15) 453px, transparent 454px);
 }
 
-.zero-gravity-mode .bg-layer-1 { animation: float-bg-1 12s ease-in-out infinite; }
-.zero-gravity-mode .bg-layer-2 { animation: float-bg-2 15s ease-in-out infinite; }
-.zero-gravity-mode .bg-layer-3 { animation: float-bg-3 18s ease-in-out infinite; }
-.zero-gravity-mode .bg-layer-4 { animation: float-bg-4 20s ease-in-out infinite; }
+.zero-gravity-mode .bg-layer-1 { display: block !important; animation: float-bg-1 12s ease-in-out infinite; }
+.zero-gravity-mode .bg-layer-2 { display: block !important; animation: float-bg-2 15s ease-in-out infinite; }
+.zero-gravity-mode .bg-layer-3 { display: block !important; animation: float-bg-3 18s ease-in-out infinite; }
+.zero-gravity-mode .bg-layer-4 { display: block !important; animation: float-bg-4 20s ease-in-out infinite; }
 
 @keyframes float-bg-1 { 0%, 100% { transform: scale(1) translate(0,0) rotate(0); } 33% { transform: scale(1.05) translate(15px, -15px) rotate(1deg); } 66% { transform: scale(1.05) translate(-15px, 10px) rotate(-1deg); } }
 @keyframes float-bg-2 { 0%, 100% { transform: scale(1) translate(0,0) rotate(0); } 50% { transform: scale(1.08) translate(-20px, -10px) rotate(-2deg); } }
@@ -209,7 +196,7 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 /* --- REDESIGNED LEFT SIDEBAR --- */
 .sidebar { 
     width: 300px;
-    background: var(--bg-sidebar); /* CHANGED: Uses lighter sidebar color */
+    background: var(--bg-sidebar); 
     border-right: none; 
     padding: 20px 14px;
     display: flex; flex-direction: column; gap: 16px; flex-shrink: 0; height: 100vh; overflow: hidden; 
@@ -717,26 +704,155 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 .code-placeholder-in-chat:hover { background: rgba(77, 107, 254, 0.15); border-style: solid; }
 .code-placeholder-in-chat svg { opacity: 0.8; }
 
-.thinking-container { margin-bottom: 16px; border-radius: 12px; overflow: hidden; background: transparent; max-width: 100%; transition: all 0.3s ease; }
-.thinking-container.expanded { background: transparent; border: 1px solid rgba(255, 255, 255, 0.1); border-left: 2px solid var(--primary); }
-.thinking-header { display: flex; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); transition: color 0.2s; user-select: none; }
-.thinking-header:hover { color: var(--text-main); }
-.thinking-icon { display: flex; align-items: center; justify-content: center; color: var(--text-muted); width: 24px; height: 24px; transition: color 0.3s; }
-.thinking-container:not(.expanded) .thinking-icon { animation: gemini-sparkle 2s infinite ease-in-out; background: linear-gradient(135deg, #4D6BFE, #9d4dfe); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-@keyframes gemini-sparkle { 0% { opacity: 0.7; transform: scale(0.95); } 50% { opacity: 1; transform: scale(1.1); filter: drop-shadow(0 0 4px rgba(77, 107, 254, 0.4)); } 100% { opacity: 0.7; transform: scale(0.95); } }
-.thinking-label { flex: 1; font-family: var(--font-ui); letter-spacing: 0.2px; }
-.thinking-chevron { transition: transform 0.3s ease; opacity: 0.5; margin-right: 8px; }
-.thinking-container.expanded .thinking-chevron { transform: rotate(180deg); }
-.thinking-body { display: none; padding: 12px 14px 16px 34px; font-family: var(--font-ui); font-size: 13px; color: #a1a1aa; line-height: 1.6; max-height: 300px; overflow-y: auto; white-space: pre-wrap; border-top: 1px solid transparent; }
-.thinking-container.expanded .thinking-body { display: block; border-top-color: rgba(255, 255, 255, 0.05); animation: slideDown 0.2s cubic-bezier(0.25, 0.8, 0.25, 1); }
-.thinking-step { margin-bottom: 6px; display: flex; gap: 8px; align-items: flex-start; }
-.thinking-step span:first-child { color: var(--primary); font-weight: bold; font-size: 14px; line-height: 1.4; }
-@keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
-.light-theme .thinking-container.expanded { background: transparent; border-color: #e5e7eb; }
-.light-theme .thinking-header { color: #6b7280; }
-.light-theme .thinking-header:hover { color: #111827; }
-.light-theme .thinking-body { color: #4b5563; border-top-color: #e5e7eb; }
-.light-theme .thinking-container:not(.expanded) .thinking-icon { background: linear-gradient(135deg, #282c85, #7c3aed); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+/* --- GEMINI THINKING STYLES (Replacement) --- */
+.thinking-container {
+    margin-bottom: 16px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: transparent;
+    border: 1px solid transparent; /* Hidden by default */
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.thinking-container.expanded {
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.thinking-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-muted);
+    transition: color 0.2s;
+    user-select: none;
+    border-radius: 8px;
+}
+
+.thinking-header:hover {
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text-main);
+}
+
+/* The Gemini Icon Container */
+.thinking-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+}
+
+/* The Sparkle Animation - ONLY when NOT completed */
+.thinking-container:not(.expanded):not(.completed) .thinking-icon svg {
+    animation: gemini-spin 4s linear infinite;
+}
+
+/* Gradient fill for the SVG icon */
+.thinking-icon svg path {
+    fill: url(#gemini-gradient); /* We will inject this def in HTML or fallback to CSS color */
+    fill: #8e8ea0; /* Fallback */
+    transition: fill 0.3s;
+}
+
+/* When thinking is active/collapsed, show the gradient colors */
+.thinking-container:not(.expanded) .thinking-icon svg path {
+    filter: drop-shadow(0 0 2px rgba(77, 107, 254, 0.5));
+    color: #4D6BFE; /* Fallback color */
+}
+
+/* Specific Gradient Animation Keyframes */
+@keyframes gemini-spin {
+    0% { transform: rotate(0deg) scale(1); filter: hue-rotate(0deg); }
+    50% { transform: rotate(180deg) scale(1.1); filter: hue-rotate(30deg); }
+    100% { transform: rotate(360deg) scale(1); filter: hue-rotate(0deg); }
+}
+
+.thinking-label {
+    flex: 1;
+    font-family: var(--font-ui);
+    letter-spacing: 0.2px;
+    background: linear-gradient(90deg, #9d4dfe, #4D6BFE);
+    -webkit-background-clip: text;
+    background-clip: text;
+    /* Only show gradient text when loading/collapsed */
+    color: var(--text-muted); 
+}
+
+.thinking-container:not(.expanded) .thinking-label {
+    color: transparent; /* Reveal gradient */
+    -webkit-text-fill-color: transparent;
+    font-weight: 600;
+    animation: pulse-text 2s ease-in-out infinite;
+}
+
+@keyframes pulse-text {
+    0% { opacity: 0.7; }
+    50% { opacity: 1; }
+    100% { opacity: 0.7; }
+}
+
+.thinking-chevron {
+    transition: transform 0.3s ease;
+    opacity: 0.5;
+    margin-right: 4px;
+}
+
+.thinking-container.expanded .thinking-chevron {
+    transform: rotate(180deg);
+}
+
+.thinking-body {
+    display: none;
+    padding: 0 16px 16px 44px; /* Indented to align with text */
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: #b0b0b5;
+    line-height: 1.6;
+    max-height: 400px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    opacity: 0;
+}
+
+.thinking-container.expanded .thinking-body {
+    display: block;
+    animation: slideFadeDown 0.3s forwards;
+}
+
+.thinking-step {
+    margin-bottom: 8px;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding-left: 10px;
+    border-left: 2px solid rgba(77, 107, 254, 0.3);
+}
+
+.thinking-step span:first-child {
+    color: var(--accent);
+    font-weight: bold;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+@keyframes slideFadeDown {
+    from { opacity: 0; transform: translateY(-5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Light Theme Overrides */
+.light-theme .thinking-container.expanded {
+    background: #f3f4f6;
+    border-color: #e5e7eb;
+}
+.light-theme .thinking-body {
+    color: #4b5563;
+}
 
 #mainGreeting { opacity: 0; transition: opacity 0.4s ease-in-out; }
 #mainGreeting.visible { opacity: 1; }
@@ -1144,8 +1260,11 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     inset 0 0 0 1px rgba(255,255,255,0.06);
 }
 
+/* COMPOSER OVERRIDE FOR LIGHT THEME */
 .light-theme .composer {
-  background: rgba(255,255,255,0.85);
+  background: #ffffff; /* Solid white background */
+  border: 1px solid #d1d5db; /* Distinct border */
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12); /* Stronger shadow */
 }
 
 .prompt-input {

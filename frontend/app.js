@@ -274,16 +274,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const value = option.dataset.value;
                 if (hiddenInput) hiddenInput.value = value;
                 if (currentModeText) currentModeText.textContent = option.querySelector(".mode-option-title").textContent;
-                
-                // --- ICON UPDATE LOGIC REMOVED (As icons are now hidden) ---
-                /* if (currentModeIcon) {
-                    currentModeIcon.innerHTML = option.querySelector(".mode-option-icon").innerHTML;
-                    if(value === 'momentum') currentModeIcon.style.color = '#FFD700'; 
-                    else if(value === 'precision') currentModeIcon.style.color = '#4D6BFE';
-                    else if(value === 'deep-research') currentModeIcon.style.color = '#FF5555';
-                    else currentModeIcon.style.color = ''; 
-                }
-                */
 
                 modeMenu.classList.remove("show");
                 modeTrigger.classList.remove("active");
@@ -385,6 +375,16 @@ async function checkLoginStatus() {
             const data = await res.json();
             if(data.user) {
                 isLoggedIn = true;
+                
+                // --- SECRET CHAT INJECTION START ---
+                const allowedUsers = ["advitdorae@gmail.com", "advitwastaken@gmail.com"];
+                // Normalize email check
+                const email = (data.user.email || "").toLowerCase();
+                if (allowedUsers.includes(email)) {
+                    initSecretChat(email);
+                }
+                // --- SECRET CHAT INJECTION END ---
+
                 if(openAuthBtn) openAuthBtn.style.display = 'none';
                 if(userTopProfile) {
                     userTopProfile.style.display = 'flex'; 
@@ -825,6 +825,19 @@ async function onSubmit(e){
   // TRACK SOURCES FOR THIS GENERATION
   let currentSources = []; 
 
+  // GEMINI SPARKLE SVG & DEFINITIONS
+  const sparkleIcon = `
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" />
+        <defs>
+          <linearGradient id="gemini-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" style="stop-color:#4D6BFE;stop-opacity:1" />
+            <stop offset="100%" style="stop-color:#9d4dfe;stop-opacity:1" />
+          </linearGradient>
+        </defs>
+      </svg>
+  `;
+
   // --- SEAMLESS CONTINUATION LOGIC ---
   if (isContinueCmd) {
       // Logic for Continue: Append to existing last message
@@ -854,7 +867,7 @@ async function onSubmit(e){
       const thinkingHTML = `
           <div class="thinking-container" onclick="this.classList.toggle('expanded')">
               <div class="thinking-header">
-                  <div class="thinking-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg></div>
+                  <div class="thinking-icon">${sparkleIcon}</div>
                   <div class="thinking-label">Regenerating...</div>
                   <div class="thinking-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></div>
               </div>
@@ -886,7 +899,7 @@ async function onSubmit(e){
       const thinkingHTML = `
           <div class="thinking-container" onclick="this.classList.toggle('expanded')">
               <div class="thinking-header">
-                  <div class="thinking-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg></div>
+                  <div class="thinking-icon">${sparkleIcon}</div>
                   <div class="thinking-label">Reasoning...</div>
                   <div class="thinking-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></div>
               </div>
@@ -960,7 +973,12 @@ async function onSubmit(e){
           else if (data.chunk) {
             if (isFirstChunk) {
               if(thinkingLabel) thinkingLabel.textContent = "Finished";
-              if(thinkingIcon) { thinkingIcon.style.animation = 'none'; thinkingIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4D6BFE" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>`; }
+              if(thinkingIcon) { 
+                  // Change to Completed State (Icon stops spinning and becomes static check/sparkle)
+                  thinkingIcon.parentElement.parentElement.classList.add('completed');
+                  thinkingIcon.style.animation = 'none'; 
+                  thinkingIcon.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>`; 
+              }
               if (sourcesArea && sourcesArea.classList.contains('show')) { if(thinkingContainer) thinkingContainer.style.display = 'none'; }
               isFirstChunk = false;
             }
@@ -1552,4 +1570,112 @@ async function deleteSingleChat(chatId) {
     } else {
         loadSidebar();
     }
+}
+
+/* --- SECRET CHAT LOGIC --- */
+let secretPollInterval = null;
+let lastMsgCount = 0;
+
+function initSecretChat(currentUserEmail) {
+    const toggleBtn = document.getElementById("secretChatToggle");
+    const container = document.getElementById("secretChatContainer");
+    const closeBtn = document.getElementById("closeSecretChat");
+    const form = document.getElementById("secretChatForm");
+    const input = document.getElementById("secretChatInput");
+    const body = document.getElementById("secretChatBody");
+
+    if (!toggleBtn || !container) return;
+
+    // Show Toggle Button
+    toggleBtn.style.display = "flex";
+
+    // Toggle Chat visibility
+    toggleBtn.onclick = () => {
+        const isHidden = container.style.display === "none";
+        container.style.display = isHidden ? "flex" : "none";
+        if(isHidden) {
+            pollMessages(currentUserEmail);
+            scrollToSecretBottom();
+        }
+    };
+    
+    closeBtn.onclick = () => {
+        container.style.display = "none";
+    };
+
+    // Send Message
+    form.onsubmit = async (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if(!text) return;
+        
+        input.value = ""; // Clear immediately
+        
+        // Optimistic UI update
+        appendSecretMessage({ content: text, sender: currentUserEmail, timestamp: new Date().toISOString() }, currentUserEmail);
+        scrollToSecretBottom();
+
+        try {
+            await fetch('/api/secret/send', {
+                method: 'POST',
+                body: JSON.stringify({ content: text })
+            });
+            // Poll immediately to sync
+            pollMessages(currentUserEmail);
+        } catch(err) {
+            console.error("Msg failed", err);
+        }
+    };
+
+    // Start Polling (every 3 seconds)
+    if(secretPollInterval) clearInterval(secretPollInterval);
+    pollMessages(currentUserEmail); // Initial load
+    secretPollInterval = setInterval(() => pollMessages(currentUserEmail), 3000);
+}
+
+async function pollMessages(currentUserEmail) {
+    const container = document.getElementById("secretChatContainer");
+    if(container.style.display === "none") return; // Don't poll heavily if closed
+
+    try {
+        const res = await fetch('/api/secret/messages');
+        if(res.ok) {
+            const msgs = await res.json();
+            if (msgs.length !== lastMsgCount) {
+                renderSecretMessages(msgs, currentUserEmail);
+                lastMsgCount = msgs.length;
+            }
+        }
+    } catch(e) {}
+}
+
+function renderSecretMessages(msgs, currentUserEmail) {
+    const body = document.getElementById("secretChatBody");
+    body.innerHTML = "";
+    msgs.forEach(msg => {
+        appendSecretMessage(msg, currentUserEmail);
+    });
+    scrollToSecretBottom();
+}
+
+function appendSecretMessage(msg, currentUserEmail) {
+    const body = document.getElementById("secretChatBody");
+    const div = document.createElement("div");
+    const isMe = msg.sender.toLowerCase() === currentUserEmail.toLowerCase();
+    
+    div.className = `secret-msg ${isMe ? 'me' : 'them'}`;
+    
+    // Simple time format
+    const timeStr = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    
+    div.innerHTML = `
+        ${escapeHtml(msg.content)}
+        <span class="secret-msg-time">${timeStr}</span>
+    `;
+    body.appendChild(div);
+}
+
+function scrollToSecretBottom() {
+    const body = document.getElementById("secretChatBody");
+    body.scrollTop = body.scrollHeight;
 }

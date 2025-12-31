@@ -282,6 +282,51 @@ class ChatHistoryManager:
         
         return True
 
+# --- SECRET CHAT MANAGER (ADDED) ---
+class PrivateChatManager:
+    def __init__(self):
+        self.file_lock = threading.Lock()
+        self.local_file = os.path.join(current_dir, 'secret_chat.json')
+        # Only these two specific users can access the secret chat
+        self.allowed_users = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
+
+    def _load_messages(self):
+        if not os.path.exists(self.local_file): return []
+        try:
+            with self.file_lock:
+                with open(self.local_file, 'r', encoding='utf-8') as f: 
+                    return json.load(f)
+        except: return []
+
+    def _save_messages(self, messages):
+        try:
+            with self.file_lock:
+                with open(self.local_file, 'w', encoding='utf-8') as f:
+                    json.dump(messages, f, indent=2)
+        except Exception as e:
+            print(f"Error saving secret chat: {e}")
+
+    def add_message(self, sender, content):
+        if sender not in self.allowed_users: return False
+        msgs = self._load_messages()
+        msg_obj = {
+            "id": int(time.time() * 1000),
+            "sender": sender,
+            "content": content,
+            "timestamp": datetime.utcnow().isoformat()
+        }
+        msgs.append(msg_obj)
+        # Keep only last 200 messages to prevent infinite growth
+        if len(msgs) > 200: msgs = msgs[-200:]
+        self._save_messages(msgs)
+        return True
+
+    def get_messages(self, user_email):
+        if user_email not in self.allowed_users: return []
+        return self._load_messages()
+
+secret_chat_mgr = PrivateChatManager()
+
 # --- APP INITIALIZATION ---
 
 app = Flask(__name__, static_folder=frontend_dir, static_url_path='')
@@ -609,6 +654,28 @@ def ask():
             yield json.dumps({"error": f"{str(e)}" }) + "\n"
 
     return Response(stream_with_context(generate()), mimetype="application/json")
+
+# --- SECRET CHAT ROUTES ---
+
+@app.route("/api/secret/messages", methods=["GET"])
+def get_secret_messages():
+    user_id = get_user_identifier()
+    if not user_id or user_id not in secret_chat_mgr.allowed_users:
+        return jsonify({"error": "Unauthorized"}), 403
+    return jsonify(secret_chat_mgr.get_messages(user_id))
+
+@app.route("/api/secret/send", methods=["POST"])
+def send_secret_message():
+    user_id = get_user_identifier()
+    if not user_id or user_id not in secret_chat_mgr.allowed_users:
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    data = request.get_json(force=True)
+    content = data.get("content", "").strip()
+    if not content: return jsonify({"error": "Empty"}), 400
+    
+    secret_chat_mgr.add_message(user_id, content)
+    return jsonify({"ok": True})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)
