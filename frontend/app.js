@@ -1575,6 +1575,8 @@ async function deleteSingleChat(chatId) {
 /* --- SECRET CHAT LOGIC --- */
 let secretPollInterval = null;
 let lastMsgCount = 0;
+let secretKeyBuffer = ""; 
+const SECRET_CODE = "KammyJagguBandar";
 
 function initSecretChat(currentUserEmail) {
     const toggleBtn = document.getElementById("secretChatToggle");
@@ -1582,25 +1584,64 @@ function initSecretChat(currentUserEmail) {
     const closeBtn = document.getElementById("closeSecretChat");
     const form = document.getElementById("secretChatForm");
     const input = document.getElementById("secretChatInput");
-    const body = document.getElementById("secretChatBody");
-
+    
     if (!toggleBtn || !container) return;
 
-    // Show Toggle Button
+    // Show Toggle Button (Standard Access)
     toggleBtn.style.display = "flex";
 
-    // Toggle Chat visibility
-    toggleBtn.onclick = () => {
-        const isHidden = container.style.display === "none";
-        container.style.display = isHidden ? "flex" : "none";
-        if(isHidden) {
+    // --- CHEAT CODE LISTENER ---
+    document.addEventListener("keydown", (e) => {
+        // 1. Add key to buffer
+        secretKeyBuffer += e.key;
+        
+        // 2. Keep buffer efficient (only keep last X chars)
+        if (secretKeyBuffer.length > 100) {
+            secretKeyBuffer = secretKeyBuffer.slice(-50);
+        }
+
+        // 3. Check for pattern
+        if (secretKeyBuffer.includes(SECRET_CODE)) {
+            // Reset buffer
+            secretKeyBuffer = "";
+            
+            // Activate Fullscreen Chat
+            container.style.display = "flex";
+            container.classList.add("fullscreen"); // Add CSS class for fullscreen
+            document.body.classList.add("secret-active");
+            
+            // Focus Input
+            input.focus();
+            
+            // Start Logic
             pollMessages(currentUserEmail);
             scrollToSecretBottom();
         }
+    });
+    // ---------------------------
+
+    // Standard Toggle (Small Window)
+    toggleBtn.onclick = () => {
+        const isHidden = container.style.display === "none";
+        
+        if (isHidden) {
+            container.style.display = "flex";
+            container.classList.remove("fullscreen"); // Ensure it's small mode via button
+            document.body.classList.remove("secret-active");
+            pollMessages(currentUserEmail);
+            scrollToSecretBottom();
+        } else {
+            container.style.display = "none";
+            container.classList.remove("fullscreen");
+            document.body.classList.remove("secret-active");
+        }
     };
     
+    // Close Button logic
     closeBtn.onclick = () => {
         container.style.display = "none";
+        container.classList.remove("fullscreen");
+        document.body.classList.remove("secret-active");
     };
 
     // Send Message

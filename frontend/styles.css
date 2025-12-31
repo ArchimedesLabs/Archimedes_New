@@ -1397,3 +1397,53 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     background: #4a00e0; border: none; border-radius: 6px; width: 32px;
     color: white; cursor: pointer; display: flex; align-items: center; justify-content: center;
 }
+/* --- SECRET CHAT FULLSCREEN OVERRIDES --- */
+
+/* When the class 'fullscreen' is added via the cheat code */
+.secret-chat-wrapper.fullscreen {
+    width: 100vw !important;
+    height: 100vh !important;
+    bottom: 0 !important;
+    right: 0 !important;
+    border-radius: 0 !important;
+    background: rgba(22, 22, 24, 0.98) !important; /* Almost opaque dark background */
+    backdrop-filter: blur(15px);
+    border: none;
+    box-shadow: none;
+    z-index: 10000; /* Top of everything */
+}
+
+/* Adjust header for fullscreen */
+.secret-chat-wrapper.fullscreen .secret-chat-header {
+    padding: 20px 30px;
+    font-size: 16px;
+    background: transparent;
+}
+
+/* Make messages larger in fullscreen */
+.secret-chat-wrapper.fullscreen .secret-chat-body {
+    padding: 20px 20%; /* Centered view */
+    background: transparent;
+}
+
+.secret-chat-wrapper.fullscreen .secret-msg {
+    font-size: 16px;
+    padding: 12px 18px;
+    max-width: 70%;
+}
+
+.secret-chat-wrapper.fullscreen .secret-chat-footer {
+    padding: 20px 20%;
+    background: transparent;
+}
+
+.secret-chat-wrapper.fullscreen #secretChatInput {
+    padding: 15px;
+    font-size: 16px;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+/* Hide the small floating toggle button when fullscreen is active */
+body.secret-active .secret-toggle-btn {
+    display: none !important;
+}
