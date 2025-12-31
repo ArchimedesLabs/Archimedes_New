@@ -114,13 +114,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     
     if (promptInput) promptInput.focus();
 
+    // --- REMOVE ICONS (User Request) ---
+    // 1. Remove Mode Menu Icons (from dropdown options)
+    const modeOptionIcons = document.querySelectorAll('.mode-option-icon');
+    modeOptionIcons.forEach(el => el.style.display = 'none');
+    
+    // 2. Remove Mode Trigger Icon (to match the text-only style)
+    const currentModeIconEl = document.getElementById("currentModeIcon");
+    if (currentModeIconEl) currentModeIconEl.style.display = 'none';
+
+    // 3. Remove Fulcrum Icon
+    const fulcrumBtnEl = document.getElementById("fulcrumBtn");
+    if (fulcrumBtnEl) {
+        const icon = fulcrumBtnEl.querySelector('.tools-icon');
+        if(icon) icon.style.display = 'none';
+    }
+    // ------------------------------------
+
     // --- INJECT MIC BUTTON BETWEEN MODE AND SEND ---
     const actionsRight = document.querySelector('.actions-right');
     if (actionsRight) {
         const micBtn = document.createElement('button');
         micBtn.id = 'micBtn';
         micBtn.className = 'btn-upload'; 
-        micBtn.type = 'button'; // FIXED: Prevent it from acting as a submit button
+        micBtn.type = 'button'; 
         micBtn.style.marginRight = '8px'; 
         micBtn.title = 'Voice Input';
         micBtn.innerHTML = ICON_MIC;
@@ -164,8 +181,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     if (promptInput) {
+        // 1. Auto-resize logic
         promptInput.addEventListener("input", function() {
-            // Auto-resize logic
             this.style.height = 'auto'; 
             this.style.height = (this.scrollHeight) + 'px';
 
@@ -175,8 +192,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
 
-        // Enter to Send Logic
+        // 2. Enter to Send Logic
         promptInput.addEventListener("keydown", (e) => {
+            // If Enter is pressed WITHOUT Shift, send the message
             if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault(); 
                 if (!isGenerating && promptInput.value.trim() !== "") {
@@ -256,13 +274,17 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const value = option.dataset.value;
                 if (hiddenInput) hiddenInput.value = value;
                 if (currentModeText) currentModeText.textContent = option.querySelector(".mode-option-title").textContent;
-                if (currentModeIcon) {
+                
+                // --- ICON UPDATE LOGIC REMOVED (As icons are now hidden) ---
+                /* if (currentModeIcon) {
                     currentModeIcon.innerHTML = option.querySelector(".mode-option-icon").innerHTML;
                     if(value === 'momentum') currentModeIcon.style.color = '#FFD700'; 
                     else if(value === 'precision') currentModeIcon.style.color = '#4D6BFE';
                     else if(value === 'deep-research') currentModeIcon.style.color = '#FF5555';
                     else currentModeIcon.style.color = ''; 
                 }
+                */
+
                 modeMenu.classList.remove("show");
                 modeTrigger.classList.remove("active");
             });

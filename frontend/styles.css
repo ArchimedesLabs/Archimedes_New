@@ -1,7 +1,9 @@
+
 :root {
-  /* DARK THEME (Default) */
-  --bg-depth: #161618; 
-  --bg-panel: #121214; 
+  /* DARK THEME (Default) - ChatGPT Style */
+  --bg-depth: #131314; /* Main Background (Dark Gray) */
+  --bg-sidebar: #1e1f20; /* Lighter Sidebar for contrast */
+  --bg-panel: #2f2f2f; /* Cards/Modals */
   --primary: #4D6BFE;
   --primary-dark: #282c85;
   --accent: #6e85ff;
@@ -14,13 +16,14 @@
   --radius-lg: 18px;
   --font-ui: 'Inter', -apple-system, sans-serif;
   --font-code: 'JetBrains Mono', monospace;
-  --menu-bg: #1e1e1e;
+  --menu-bg: #2f2f2f;
   --menu-hover: rgba(255,255,255,0.1);
 }
 
 /* LIGHT THEME OVERRIDES */
 .light-theme {
   --bg-depth: #ffffff;
+  --bg-sidebar: #f9fafb;
   --bg-panel: #f3f4f6;
   --text-main: #111827;
   --text-muted: #6b7280;
@@ -68,7 +71,7 @@
 .light-theme .prompt-input { color: #111827; }
 .light-theme .btn.subtle { background: transparent; color: #4b5563; border-color: transparent; }
 .light-theme .btn.subtle:hover { background: rgba(0,0,0,0.05); color: #111827; }
-.light-theme .sidebar { background: #f9fafb; border-right-color: #e5e7eb; }
+.light-theme .sidebar { background: var(--bg-sidebar); border-right-color: #e5e7eb; }
 .light-theme .brand-name { color: #111827; }
 .light-theme .settings-menu { border-color: #e5e7eb; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
 .light-theme .user-dropdown { background: #ffffff; border-color: #e5e7eb; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
@@ -122,7 +125,7 @@ body {
   transition: background-color 0.3s, color 0.3s;
 }
 
-/* --- BACKGROUND LAYERS --- */
+/* --- BACKGROUND LAYERS (HIDDEN FOR FLAT LOOK) --- */
 .bg-layer {
     position: fixed;
     top: 0; left: 0; width: 100%; height: 100%;
@@ -130,6 +133,7 @@ body {
     background-position: center top;
     background-attachment: fixed;
     transition: transform 1s ease, opacity 0.3s;
+    display: none; /* CHANGED: Hide textures for flat ChatGPT look */
 }
 
 .bg-layer-1 {
@@ -205,10 +209,10 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 
 /* --- REDESIGNED LEFT SIDEBAR --- */
 .sidebar { 
-    width: 300px; /* Increased from 260px */
-    background: #0c0c0e; /* Deeper, high-contrast background */
-    border-right: 1px solid var(--border); 
-    padding: 20px 14px; /* Optimized padding */
+    width: 300px;
+    background: var(--bg-sidebar); /* CHANGED: Uses lighter sidebar color */
+    border-right: none; 
+    padding: 20px 14px;
     display: flex; flex-direction: column; gap: 16px; flex-shrink: 0; height: 100vh; overflow: hidden; 
     transition: width 0.3s ease, padding 0.3s ease, background 0.3s, border 0.3s; 
     z-index: 10;
@@ -510,7 +514,7 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 .right-sidebar {
     width: 50vw; /* Wider, takes up half screen like a workspace */
     min-width: 500px;
-    background: #101012; /* Deep, solid background */
+    background: var(--bg-depth); /* CHANGED: Matches Main Background */
     border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
