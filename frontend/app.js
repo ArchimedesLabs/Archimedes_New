@@ -64,7 +64,6 @@ let currentChatId = null;
 let currentChatTitle = "New Chat"; 
 let chatHistory = [];
 let isLoggedIn = false;
-let currentUserEmail = null; // Stored globally for permission checks
 let isGenerating = false;
 let abortController = null;
 let currentMode = 'momentum'; 
@@ -374,52 +373,21 @@ async function checkLoginStatus() {
         const res = await fetch('/api/health?t=' + Date.now());
         if(res.ok) {
             const data = await res.json();
-            
-            // --- PROFILE LOGIC ---
             if(data.user) {
                 isLoggedIn = true;
-                currentUserEmail = (data.user.email || "").toLowerCase();
-
-                // 1. Hide the "Sign In" button
                 if(openAuthBtn) openAuthBtn.style.display = 'none';
-                
-                // 2. Show the Profile Container
                 if(userTopProfile) {
                     userTopProfile.style.display = 'flex'; 
-                    
-                    // Get Data
                     const name = data.user.name || data.user.email || "User";
-                    // Use Google/GitHub picture OR generate a colorful avatar
-                    const picUrl = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=0D8ABC&color=fff&rounded=true&bold=true";
-
-                    // 3. Update Name (Hidden in Dropdown, like Instagram web)
                     if(topDisplayName) topDisplayName.textContent = name;
-                    
-                    // 4. Update Avatar (Visible Circular Icon)
-                    if(userAvatar) {
-                        userAvatar.src = picUrl;
-                        // Ensure styling is correct just in case CSS missed it
-                        userAvatar.style.borderRadius = "50%"; 
-                        userAvatar.style.objectFit = "cover";
-                    }
+                    if(userAvatar) userAvatar.src = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=random";
                 }
-
-                // Initialize Secret Chat if allowed
-                const allowedUsers = ["advitdorae@gmail.com", "advitwastaken@gmail.com"];
-                if (allowedUsers.includes(currentUserEmail)) {
-                    initSecretChat(currentUserEmail);
-                }
-
             } else {
-                // Not Logged In
                 if(openAuthBtn) openAuthBtn.style.display = 'flex';
                 if(userTopProfile) userTopProfile.style.display = 'none';
-                currentUserEmail = null;
             }
         }
-    } catch(e) {
-        console.error("Auth check failed", e);
-    }
+    } catch(e) {}
 }
 
 async function handleFiles(files) {
@@ -813,30 +781,6 @@ async function onSubmit(e){
   if (isGenerating) return;
 
   let rawInput = promptInput.value.trim();
-
-  // --- SECRET CHAT INTERCEPTION START ---
-  // If user types the secret phrase and is authorized, intercept and open chat
-  const SECRET_TRIGGER = "KammyJagguBandar";
-  const ALLOWED_SECRET_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"];
-  
-  if (rawInput === SECRET_TRIGGER && currentUserEmail && ALLOWED_SECRET_USERS.includes(currentUserEmail)) {
-      promptInput.value = "";
-      const container = document.getElementById("secretChatContainer");
-      const secretInput = document.getElementById("secretChatInput");
-      if (container) {
-          container.style.display = "flex";
-          container.classList.add("fullscreen");
-          document.body.classList.add("secret-active");
-          if (secretInput) secretInput.focus();
-          
-          // Poll immediately to update status
-          pollMessages(currentUserEmail);
-          scrollToSecretBottom();
-      }
-      return; // Do not process as a normal message
-  }
-  // --- SECRET CHAT INTERCEPTION END ---
-
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
 
@@ -1616,202 +1560,4 @@ async function deleteSingleChat(chatId) {
     } else {
         loadSidebar();
     }
-}
-
-/* --- SECRET CHAT LOGIC --- */
-let secretPollInterval = null;
-let lastMsgCount = 0;
-let typingTimer = null; // For debounce
-
-function initSecretChat(currentUserEmail) {
-    const toggleBtn = document.getElementById("secretChatToggle");
-    const container = document.getElementById("secretChatContainer");
-    const closeBtn = document.getElementById("closeSecretChat");
-    const form = document.getElementById("secretChatForm");
-    const input = document.getElementById("secretChatInput");
-    const header = document.getElementById("secretChatHeader");
-    
-    if (!toggleBtn || !container) return;
-
-    // --- ADD STATUS SUBTITLE ---
-    let statusDiv = document.getElementById("secretChatStatus");
-    if (!statusDiv) {
-        statusDiv = document.createElement("div");
-        statusDiv.id = "secretChatStatus";
-        statusDiv.style.fontSize = "10px";
-        statusDiv.style.opacity = "0.7";
-        statusDiv.style.fontWeight = "400";
-        statusDiv.style.marginTop = "2px";
-        // Insert it after the name but before close button
-        const titleSpan = header.children[1]; // "Private Link"
-        titleSpan.innerHTML = `<div>Private Link</div>`;
-        titleSpan.appendChild(statusDiv);
-        titleSpan.style.display = "flex";
-        titleSpan.style.flexDirection = "column";
-        titleSpan.style.alignItems = "flex-start";
-    }
-
-    // --- TYPING LISTENER ---
-    if (input) {
-        input.addEventListener('input', () => {
-            if (!typingTimer) {
-                 fetch('/api/secret/typing', { method: 'POST' }).catch(() => {});
-                 typingTimer = setTimeout(() => { typingTimer = null; }, 2000); // Send at most every 2s
-            }
-        });
-    }
-
-    // HIDE TOGGLE BUTTON (User requested removal)
-    toggleBtn.style.display = "none";
-    
-    // Close Button logic
-    closeBtn.onclick = () => {
-        container.style.display = "none";
-        container.classList.remove("fullscreen");
-        document.body.classList.remove("secret-active");
-    };
-
-    // Send Message
-    form.onsubmit = async (e) => {
-        e.preventDefault();
-        const text = input.value.trim();
-        if(!text) return;
-        
-        input.value = ""; // Clear immediately
-        
-        // Optimistic UI update
-        appendSecretMessage({ content: text, sender: currentUserEmail, timestamp: new Date().toISOString() }, currentUserEmail);
-        scrollToSecretBottom();
-
-        try {
-            await fetch('/api/secret/send', {
-                method: 'POST',
-                body: JSON.stringify({ content: text })
-            });
-            // Poll immediately to sync
-            pollMessages(currentUserEmail);
-        } catch(err) {
-            console.error("Msg failed", err);
-        }
-    };
-
-    // Start Polling (every 3 seconds)
-    if(secretPollInterval) clearInterval(secretPollInterval);
-    pollMessages(currentUserEmail); // Initial load
-    secretPollInterval = setInterval(() => pollMessages(currentUserEmail), 3000);
-}
-
-async function pollMessages(currentUserEmail) {
-    const container = document.getElementById("secretChatContainer");
-    if(container.style.display === "none") return; // Don't poll heavily if closed
-
-    // 1. Fetch Messages
-    try {
-        const res = await fetch('/api/secret/messages');
-        if(res.ok) {
-            const msgs = await res.json();
-            if (msgs.length !== lastMsgCount) {
-                renderSecretMessages(msgs, currentUserEmail);
-                lastMsgCount = msgs.length;
-            }
-        }
-    } catch(e) {}
-
-    // 2. Fetch Status
-    try {
-        const resStatus = await fetch('/api/secret/partner_status');
-        if (resStatus.ok) {
-            const status = await resStatus.json();
-            updateSecretHeader(status);
-        }
-    } catch(e) {}
-}
-
-function updateSecretHeader(status) {
-    const statusDiv = document.getElementById("secretChatStatus");
-    if (!statusDiv) return;
-
-    if (!status || Object.keys(status).length === 0) {
-        statusDiv.textContent = "";
-        return;
-    }
-
-    const now = new Date();
-    
-    // --- UPDATED LOGIC FOR TYPING & ACTIVE NOW ---
-    
-    // 1. Check Typing First (Priority)
-    if (status.typing_at) {
-        const typingTime = new Date(status.typing_at);
-        const diff = (now - typingTime) / 1000; // seconds
-        
-        // If typing within last 4 seconds
-        if (diff < 4) {
-            statusDiv.textContent = "Typing...";
-            statusDiv.style.color = "#4D6BFE"; // Theme blue
-            statusDiv.style.fontWeight = "600";
-            return;
-        }
-    }
-
-    // 2. Check Last Seen / Active Now
-    if (status.last_seen) {
-        const lastSeenTime = new Date(status.last_seen);
-        const diffSeen = (now - lastSeenTime) / 1000; // seconds
-
-        // If seen within last 60 seconds -> ACTIVE NOW
-        if (diffSeen < 60) {
-            statusDiv.textContent = "Active Now";
-            statusDiv.style.color = "#00e676"; // Bright Green
-            statusDiv.style.fontWeight = "500";
-        } 
-        else {
-            // Otherwise show timestamp
-            const timeStr = lastSeenTime.toLocaleTimeString('en-US', {
-                timeZone: 'Asia/Kolkata', // Force IST
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true
-            });
-            statusDiv.textContent = `Last seen: ${timeStr}`;
-            statusDiv.style.color = "rgba(255,255,255,0.6)";
-            statusDiv.style.fontWeight = "400";
-        }
-    }
-}
-
-function renderSecretMessages(msgs, currentUserEmail) {
-    const body = document.getElementById("secretChatBody");
-    body.innerHTML = "";
-    msgs.forEach(msg => {
-        appendSecretMessage(msg, currentUserEmail);
-    });
-    scrollToSecretBottom();
-}
-
-function appendSecretMessage(msg, currentUserEmail) {
-    const body = document.getElementById("secretChatBody");
-    const div = document.createElement("div");
-    const isMe = msg.sender.toLowerCase() === currentUserEmail.toLowerCase();
-    
-    div.className = `secret-msg ${isMe ? 'me' : 'them'}`;
-    
-    // FORCE IST TIME ZONE
-    const timeStr = new Date(msg.timestamp).toLocaleTimeString('en-US', {
-        timeZone: 'Asia/Kolkata',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-    });
-    
-    div.innerHTML = `
-        ${escapeHtml(msg.content)}
-        <span class="secret-msg-time">${timeStr}</span>
-    `;
-    body.appendChild(div);
-}
-
-function scrollToSecretBottom() {
-    const body = document.getElementById("secretChatBody");
-    body.scrollTop = body.scrollHeight;
 }
