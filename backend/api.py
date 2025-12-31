@@ -334,7 +334,11 @@ class PrivateChatManager:
     def update_activity(self, email, is_typing=False):
         """Updates the last seen or typing timestamp for a user."""
         if email not in self.allowed_users: return
-        now = datetime.utcnow().isoformat()
+        
+        # --- FIX: APPEND 'Z' TO FORCE UTC ---
+        # Python's isoformat() does not add 'Z' by default for utcnow()
+        # Adding it manually ensures JS parses it as UTC, not Local time.
+        now = datetime.utcnow().isoformat() + "Z"
         
         if email not in self.user_status:
             self.user_status[email] = {}

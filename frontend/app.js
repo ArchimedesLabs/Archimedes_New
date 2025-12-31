@@ -1717,28 +1717,45 @@ function updateSecretHeader(status) {
 
     const now = new Date();
     
-    // Check typing first
+    // --- UPDATED LOGIC FOR TYPING & ACTIVE NOW ---
+    
+    // 1. Check Typing First (Priority)
     if (status.typing_at) {
         const typingTime = new Date(status.typing_at);
         const diff = (now - typingTime) / 1000; // seconds
-        if (diff < 3) {
+        
+        // If typing within last 4 seconds
+        if (diff < 4) {
             statusDiv.textContent = "Typing...";
             statusDiv.style.color = "#4D6BFE"; // Theme blue
+            statusDiv.style.fontWeight = "600";
             return;
         }
     }
 
-    // Check last seen
+    // 2. Check Last Seen / Active Now
     if (status.last_seen) {
         const lastSeenTime = new Date(status.last_seen);
-        const timeStr = lastSeenTime.toLocaleTimeString('en-US', {
-            timeZone: 'Asia/Kolkata',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true
-        });
-        statusDiv.textContent = `Last seen: ${timeStr}`;
-        statusDiv.style.color = "rgba(255,255,255,0.6)";
+        const diffSeen = (now - lastSeenTime) / 1000; // seconds
+
+        // If seen within last 60 seconds -> ACTIVE NOW
+        if (diffSeen < 60) {
+            statusDiv.textContent = "Active Now";
+            statusDiv.style.color = "#00e676"; // Bright Green
+            statusDiv.style.fontWeight = "500";
+        } 
+        else {
+            // Otherwise show timestamp
+            const timeStr = lastSeenTime.toLocaleTimeString('en-US', {
+                timeZone: 'Asia/Kolkata', // Force IST
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true
+            });
+            statusDiv.textContent = `Last seen: ${timeStr}`;
+            statusDiv.style.color = "rgba(255,255,255,0.6)";
+            statusDiv.style.fontWeight = "400";
+        }
     }
 }
 
