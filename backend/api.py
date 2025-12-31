@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from datetime import datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
 from pymongo import MongoClient
+import certifi # Required for SSL
 
 # Load environment variables
 load_dotenv()
@@ -30,46 +31,35 @@ def sanitize_filename(name: str):
     name = re.sub(r'[^A-Za-z0-9\-_ ]+', '', str(name)).strip()
     return name[:120].replace(' ', '_')
 
-# --- DB SHARDING MANAGER ---
+# --- DB MANAGER ---
 
 class MongoRouter:
     """
-    Manages connections to multiple MongoDB URIs.
+    Manages connection to the specific MONGO_CHATS cluster.
     """
     def __init__(self):
-        self.clients = []
-        env_keys = ["MONGO_URI", "MONGO_URI_1", "MONGO_URI_2"]
+        self.client = None
+        self.db = None
+        # UPDATED: Looking for MONGO_CHATS specifically
+        uri = os.getenv("MONGO_CHATS")
         
-        print("--- [Archimedes] Initializing Database Shards ---")
-        for key in env_keys:
-            uri = os.getenv(key)
-            if uri:
-                try:
-                    client = MongoClient(uri, serverSelectionTimeoutMS=2000)
-                    client.server_info() # Trigger connection check
-                    self.clients.append(client)
-                    print(f">> Connected to Shard: {key}")
-                except Exception as e:
-                    print(f">> Failed to connect to Shard {key}: {e}")
-        
-        if not self.clients:
-            print(">> WARNING: No MongoDB connections available. Falling back to local file storage.")
+        print("--- [Archimedes] Initializing Database ---")
+        if uri:
+            try:
+                # Use certifi for secure SSL connection to Atlas
+                self.client = MongoClient(uri, tlsCAFile=certifi.where(), serverSelectionTimeoutMS=5000)
+                # Trigger a command to verify connection
+                self.client.admin.command('ping')
+                self.db = self.client.get_database("archimedes_db")
+                print(">> Connected to MONGO_CHATS successfully.")
+            except Exception as e:
+                print(f">> CRITICAL: Failed to connect to MongoDB: {e}")
+                self.client = None
+        else:
+            print(">> WARNING: MONGO_CHATS not found in .env. Using local file storage only.")
 
-    def get_write_db(self, user_identifier):
-        """Returns the SPECIFIC database for WRITING new data (Consistent Hashing)."""
-        if not self.clients or not user_identifier:
-            return None
-        try:
-            uid_str = str(user_identifier)
-            shard_index = zlib.crc32(uid_str.encode('utf-8')) % len(self.clients)
-            return self.clients[shard_index].get_database("archimedes_db")
-        except Exception as e:
-            print(f">> Error calculating shard: {e}")
-            return None
-
-    def get_all_dbs(self):
-        """Returns ALL databases for READING (Search everywhere)."""
-        return [c.get_database("archimedes_db") for c in self.clients]
+    def get_db(self):
+        return self.db
 
 mongo_router = MongoRouter()
 
@@ -103,10 +93,10 @@ class MembershipManager:
             "note": note, "updated_at": datetime.utcnow().isoformat()
         }
         
-        # Write to the assigned shard
-        try:
-            db = mongo_router.get_write_db(email)
-            if db is not None:
+        # 1. Try MongoDB
+        db = mongo_router.get_db()
+        if db is not None:
+            try:
                 collection = db.members
                 collection.update_one(
                     {"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}},
@@ -114,9 +104,10 @@ class MembershipManager:
                     upsert=True
                 )
                 return new_member
-        except Exception as e:
-            print(f"Membership Mongo Error: {e}, falling back to local.")
+            except Exception as e:
+                print(f"MongoDB Member Save Error: {e}")
         
+        # 2. Local Fallback
         members = self._load_local()
         members = [m for m in members if m.get('email', '').lower() != email.lower()]
         members.append(new_member)
@@ -139,21 +130,17 @@ class ChatHistoryManager:
         
         all_chats = []
         
-        # 1. READ FROM ALL SHARDS
-        try:
-            dbs = mongo_router.get_all_dbs()
-            if dbs:
-                for db in dbs:
-                    try:
-                        cursor = db.chats.find(
-                            {"user_id": user_id},
-                            {"chatId": 1, "title": 1, "updated_at": 1, "pinned": 1, "_id": 0}
-                        )
-                        all_chats.extend(list(cursor))
-                    except Exception as e:
-                        print(f"Error fetching list from a shard: {e}")
-        except Exception as e:
-            print(f">> Global Mongo Read Error: {e}")
+        # 1. READ FROM MONGODB
+        db = mongo_router.get_db()
+        if db is not None:
+            try:
+                cursor = db.chats.find(
+                    {"user_id": user_id},
+                    {"chatId": 1, "title": 1, "updated_at": 1, "pinned": 1, "_id": 0}
+                ).sort("updated_at", -1)
+                all_chats.extend(list(cursor))
+            except Exception as e:
+                print(f"MongoDB Read Error: {e}")
 
         # 2. READ FROM LOCAL FILES
         user_path = self.get_user_dir(user_id)
@@ -172,25 +159,24 @@ class ChatHistoryManager:
                 except: continue
         
         unique_chats = {c['chatId']: c for c in all_chats}.values()
-        sorted_chats = sorted(unique_chats, key=lambda x: x.get("updated_at", ""), reverse=True)
+        sorted_chats = sorted(unique_chats, key=lambda x: x.get("updated_at", "") or "", reverse=True)
         
         return sorted_chats
 
     def get_chat(self, user_id, chat_id):
         if not user_id: return None
 
-        # 1. SEARCH ALL SHARDS
-        dbs = mongo_router.get_all_dbs()
-        if dbs:
-            for db in dbs:
-                try:
-                    chat = db.chats.find_one(
-                        {"user_id": user_id, "chatId": chat_id},
-                        {"_id": 0}
-                    )
-                    if chat: return chat
-                except Exception:
-                    continue
+        # 1. SEARCH MONGODB
+        db = mongo_router.get_db()
+        if db is not None:
+            try:
+                chat = db.chats.find_one(
+                    {"user_id": user_id, "chatId": chat_id},
+                    {"_id": 0}
+                )
+                if chat: return chat
+            except Exception:
+                pass
 
         # 2. Fallback to Files
         user_path = self.get_user_dir(user_id)
@@ -208,10 +194,10 @@ class ChatHistoryManager:
 
         save_success = False
 
-        # 1. WRITE TO ASSIGNED SHARD
-        try:
-            db = mongo_router.get_write_db(user_id)
-            if db is not None:
+        # 1. WRITE TO MONGODB
+        db = mongo_router.get_db()
+        if db is not None:
+            try:
                 db.chats.update_one(
                     {"user_id": user_id, "chatId": data.get("chatId")},
                     {"$set": data},
@@ -219,59 +205,50 @@ class ChatHistoryManager:
                 )
                 save_success = True
                 print(f">> DEBUG: Saved chat {data.get('chatId')} to MongoDB")
-        except Exception as e:
-            print(f">> WARNING: MongoDB Save Failed ({e}). Attempting local backup...")
-            save_success = False
+            except Exception as e:
+                print(f">> WARNING: MongoDB Save Failed ({e}). Attempting local backup...")
 
         # 2. Fallback to Files
-        if not save_success:
-            try:
-                user_path = self.get_user_dir(user_id)
-                if user_path:
-                    filepath = user_path / f"{sanitize_filename(data.get('chatId'))}.json"
-                    tmp_path = filepath.with_suffix('.tmp')
-                    
-                    with open(tmp_path, 'w', encoding='utf-8') as f:
-                        json.dump(data, f, indent=2)
-                    tmp_path.replace(filepath)
-                    print(f">> DEBUG: Saved chat {data.get('chatId')} to Local File")
-                    save_success = True
-            except Exception as e:
-                print(f">> CRITICAL: Local File Save Failed: {e}")
-                save_success = False
+        try:
+            user_path = self.get_user_dir(user_id)
+            if user_path:
+                filepath = user_path / f"{sanitize_filename(data.get('chatId'))}.json"
+                tmp_path = filepath.with_suffix('.tmp')
+                
+                with open(tmp_path, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, indent=2)
+                tmp_path.replace(filepath)
+                # If Mongo failed, at least we saved locally
+                if not save_success: save_success = True
+        except Exception as e:
+            print(f">> CRITICAL: Local File Save Failed: {e}")
 
         return save_success
 
     def delete_all(self, user_id):
         if not user_id: return False
-        success = False
-
-        dbs = mongo_router.get_all_dbs()
-        if dbs:
-            for db in dbs:
-                try:
-                    res = db.chats.delete_many({"user_id": user_id})
-                    if res.deleted_count > 0: success = True
-                except: pass
+        
+        db = mongo_router.get_db()
+        if db is not None:
+            try:
+                db.chats.delete_many({"user_id": user_id})
+            except: pass
 
         user_path = self.get_user_dir(user_id)
         if user_path and user_path.exists():
             shutil.rmtree(user_path)
-            success = True
             
-        return success
+        return True
 
     def delete_chat_single(self, user_id, chat_id):
         if not user_id or not chat_id: return False
         
-        # 1. DELETE FROM SHARDS
-        try:
-            dbs = mongo_router.get_all_dbs()
-            if dbs:
-                for db in dbs:
-                    db.chats.delete_one({"user_id": user_id, "chatId": chat_id})
-        except Exception as e:
-            print(f"Error deleting from shard: {e}")
+        # 1. DELETE FROM MONGODB
+        db = mongo_router.get_db()
+        if db is not None:
+            try:
+                db.chats.delete_one({"user_id": user_id, "chatId": chat_id})
+            except: pass
 
         # 2. DELETE FROM LOCAL FILES
         user_path = self.get_user_dir(user_id)
@@ -289,9 +266,6 @@ class PrivateChatManager:
         self.local_file = os.path.join(current_dir, 'secret_chat.json')
         # Only these two specific users can access the secret chat
         self.allowed_users = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
-        
-        # In-memory status tracking (reset on server restart is fine)
-        # Structure: { email: { 'last_seen': iso_str, 'typing_at': iso_str } }
         self.user_status = {}
 
     def _load_messages(self):
@@ -320,42 +294,26 @@ class PrivateChatManager:
             "timestamp": datetime.utcnow().isoformat()
         }
         msgs.append(msg_obj)
-        # Keep only last 200 messages to prevent infinite growth
         if len(msgs) > 200: msgs = msgs[-200:]
         self._save_messages(msgs)
         return True
 
     def get_messages(self, user_email):
         if user_email not in self.allowed_users: return []
-        # Update last seen whenever messages are fetched
         self.update_activity(user_email)
         return self._load_messages()
 
     def update_activity(self, email, is_typing=False):
-        """Updates the last seen or typing timestamp for a user."""
         if email not in self.allowed_users: return
-        
-        # --- FIX: APPEND 'Z' TO FORCE UTC ---
-        # Python's isoformat() does not add 'Z' by default for utcnow()
-        # Adding it manually ensures JS parses it as UTC, not Local time.
         now = datetime.utcnow().isoformat() + "Z"
-        
-        if email not in self.user_status:
-            self.user_status[email] = {}
-        
+        if email not in self.user_status: self.user_status[email] = {}
         self.user_status[email]['last_seen'] = now
-        if is_typing:
-            self.user_status[email]['typing_at'] = now
+        if is_typing: self.user_status[email]['typing_at'] = now
 
     def get_partner_status(self, my_email):
-        """Returns the status of the OTHER user."""
         if my_email not in self.allowed_users: return {}
-        
-        # Find the other allowed user
         partner_email = next((u for u in self.allowed_users if u != my_email), None)
-        if not partner_email: return {}
-
-        return self.user_status.get(partner_email, {})
+        return self.user_status.get(partner_email, {}) if partner_email else {}
 
 secret_chat_mgr = PrivateChatManager()
 
@@ -403,15 +361,9 @@ oauth.register(
 
 # --- HELPER: GET LOCATION FROM IP ---
 def get_ip_location(ip_address):
-    """
-    Fetches location data from IP-API (Free tier).
-    Returns dict: {'city': '...', 'region': '...', 'country': '...'}
-    """
     if ip_address in ["127.0.0.1", "localhost", "::1"]:
         return None
-        
     try:
-        # 45 requests/min limit on free tier
         response = requests.get(f"http://ip-api.com/json/{ip_address}?fields=city,regionName,country", timeout=2)
         if response.status_code == 200:
             data = response.json()
@@ -575,7 +527,6 @@ def get_greeting():
     
     # --- CEO's WIFE OVERRIDE ---
     elif current_email == "kamnapatel693@gmail.com":
-        # Randomly choose between the two specified roasts
         options = [
             {
                 "greeting": "Welcome, Your Highness",
@@ -625,7 +576,6 @@ def get_greeting():
         selected_line = random.choice(options)
         parts = selected_line.split("--")
         
-        # Parse all 3 parts: Greeting, Subtext, Placeholder
         greeting = parts[0].strip()
         subtext = parts[1].strip() if len(parts) > 1 else ""
         placeholder = parts[2].strip() if len(parts) > 2 else "Ask Archimedes"
@@ -653,7 +603,6 @@ def ask():
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
     
     # --- GET USER IP & LOCATION ---
-    # Handle X-Forwarded-For if behind a proxy (like Render)
     if request.headers.get('X-Forwarded-For'):
         user_ip = request.headers.get('X-Forwarded-For').split(',')[0].strip()
     else:
@@ -661,21 +610,18 @@ def ask():
     
     location_data = get_ip_location(user_ip)
 
-    # --- UPDATE: Passing the RAW history list to the engine ---
     history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
 
     def generate():
         start_time = time.time()
-        # FIXED: Increased timeout to 600 seconds (10 minutes) for Deep Research
         try:
-            # We now pass 'location_data'
             for chunk in arch_engine.process_request(
                 user_prompt, 
                 history_str, 
                 mode, 
                 images, 
                 raw_history=history,
-                location_data=location_data  # <--- NEW
+                location_data=location_data
             ):
                 if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"
@@ -707,7 +653,6 @@ def send_secret_message():
     if not content: return jsonify({"error": "Empty"}), 400
     
     secret_chat_mgr.add_message(user_id, content)
-    # Implicitly update activity when sending
     secret_chat_mgr.update_activity(user_id, is_typing=False)
     
     return jsonify({"ok": True})

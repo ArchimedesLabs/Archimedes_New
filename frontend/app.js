@@ -374,31 +374,52 @@ async function checkLoginStatus() {
         const res = await fetch('/api/health?t=' + Date.now());
         if(res.ok) {
             const data = await res.json();
+            
+            // --- PROFILE LOGIC ---
             if(data.user) {
                 isLoggedIn = true;
-                currentUserEmail = (data.user.email || "").toLowerCase(); // Store globally
+                currentUserEmail = (data.user.email || "").toLowerCase();
+
+                // 1. Hide the "Sign In" button
+                if(openAuthBtn) openAuthBtn.style.display = 'none';
                 
-                // --- SECRET CHAT INJECTION START ---
+                // 2. Show the Profile Container
+                if(userTopProfile) {
+                    userTopProfile.style.display = 'flex'; 
+                    
+                    // Get Data
+                    const name = data.user.name || data.user.email || "User";
+                    // Use Google/GitHub picture OR generate a colorful avatar
+                    const picUrl = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=0D8ABC&color=fff&rounded=true&bold=true";
+
+                    // 3. Update Name (Hidden in Dropdown, like Instagram web)
+                    if(topDisplayName) topDisplayName.textContent = name;
+                    
+                    // 4. Update Avatar (Visible Circular Icon)
+                    if(userAvatar) {
+                        userAvatar.src = picUrl;
+                        // Ensure styling is correct just in case CSS missed it
+                        userAvatar.style.borderRadius = "50%"; 
+                        userAvatar.style.objectFit = "cover";
+                    }
+                }
+
+                // Initialize Secret Chat if allowed
                 const allowedUsers = ["advitdorae@gmail.com", "advitwastaken@gmail.com"];
                 if (allowedUsers.includes(currentUserEmail)) {
                     initSecretChat(currentUserEmail);
                 }
-                // --- SECRET CHAT INJECTION END ---
 
-                if(openAuthBtn) openAuthBtn.style.display = 'none';
-                if(userTopProfile) {
-                    userTopProfile.style.display = 'flex'; 
-                    const name = data.user.name || data.user.email || "User";
-                    if(topDisplayName) topDisplayName.textContent = name;
-                    if(userAvatar) userAvatar.src = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=random";
-                }
             } else {
+                // Not Logged In
                 if(openAuthBtn) openAuthBtn.style.display = 'flex';
                 if(userTopProfile) userTopProfile.style.display = 'none';
                 currentUserEmail = null;
             }
         }
-    } catch(e) {}
+    } catch(e) {
+        console.error("Auth check failed", e);
+    }
 }
 
 async function handleFiles(files) {
