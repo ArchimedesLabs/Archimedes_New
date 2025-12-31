@@ -64,6 +64,7 @@ let currentChatId = null;
 let currentChatTitle = "New Chat"; 
 let chatHistory = [];
 let isLoggedIn = false;
+let currentUserEmail = null; // Stored globally for permission checks
 let isGenerating = false;
 let abortController = null;
 let currentMode = 'momentum'; 
@@ -375,13 +376,12 @@ async function checkLoginStatus() {
             const data = await res.json();
             if(data.user) {
                 isLoggedIn = true;
+                currentUserEmail = (data.user.email || "").toLowerCase(); // Store globally
                 
                 // --- SECRET CHAT INJECTION START ---
                 const allowedUsers = ["advitdorae@gmail.com", "advitwastaken@gmail.com"];
-                // Normalize email check
-                const email = (data.user.email || "").toLowerCase();
-                if (allowedUsers.includes(email)) {
-                    initSecretChat(email);
+                if (allowedUsers.includes(currentUserEmail)) {
+                    initSecretChat(currentUserEmail);
                 }
                 // --- SECRET CHAT INJECTION END ---
 
@@ -395,6 +395,7 @@ async function checkLoginStatus() {
             } else {
                 if(openAuthBtn) openAuthBtn.style.display = 'flex';
                 if(userTopProfile) userTopProfile.style.display = 'none';
+                currentUserEmail = null;
             }
         }
     } catch(e) {}
@@ -791,6 +792,27 @@ async function onSubmit(e){
   if (isGenerating) return;
 
   let rawInput = promptInput.value.trim();
+
+  // --- SECRET CHAT INTERCEPTION START ---
+  // If user types the secret phrase and is authorized, intercept and open chat
+  const SECRET_TRIGGER = "KammyJagguBandar";
+  const ALLOWED_SECRET_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"];
+  
+  if (rawInput === SECRET_TRIGGER && currentUserEmail && ALLOWED_SECRET_USERS.includes(currentUserEmail)) {
+      promptInput.value = "";
+      const container = document.getElementById("secretChatContainer");
+      const secretInput = document.getElementById("secretChatInput");
+      if (container) {
+          container.style.display = "flex";
+          container.classList.add("fullscreen");
+          document.body.classList.add("secret-active");
+          if (secretInput) secretInput.focus();
+          scrollToSecretBottom();
+      }
+      return; // Do not process as a normal message
+  }
+  // --- SECRET CHAT INTERCEPTION END ---
+
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
 
@@ -1575,8 +1597,6 @@ async function deleteSingleChat(chatId) {
 /* --- SECRET CHAT LOGIC --- */
 let secretPollInterval = null;
 let lastMsgCount = 0;
-let secretKeyBuffer = ""; 
-const SECRET_CODE = "KammyJagguBandar";
 
 function initSecretChat(currentUserEmail) {
     const toggleBtn = document.getElementById("secretChatToggle");
@@ -1589,36 +1609,6 @@ function initSecretChat(currentUserEmail) {
 
     // Show Toggle Button (Standard Access)
     toggleBtn.style.display = "flex";
-
-    // --- CHEAT CODE LISTENER ---
-    document.addEventListener("keydown", (e) => {
-        // 1. Add key to buffer
-        secretKeyBuffer += e.key;
-        
-        // 2. Keep buffer efficient (only keep last X chars)
-        if (secretKeyBuffer.length > 100) {
-            secretKeyBuffer = secretKeyBuffer.slice(-50);
-        }
-
-        // 3. Check for pattern
-        if (secretKeyBuffer.includes(SECRET_CODE)) {
-            // Reset buffer
-            secretKeyBuffer = "";
-            
-            // Activate Fullscreen Chat
-            container.style.display = "flex";
-            container.classList.add("fullscreen"); // Add CSS class for fullscreen
-            document.body.classList.add("secret-active");
-            
-            // Focus Input
-            input.focus();
-            
-            // Start Logic
-            pollMessages(currentUserEmail);
-            scrollToSecretBottom();
-        }
-    });
-    // ---------------------------
 
     // Standard Toggle (Small Window)
     toggleBtn.onclick = () => {
