@@ -13,7 +13,7 @@ from flask import Flask, request, jsonify, redirect, url_for, session, Response,
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
-from datetime import datetime
+from datetime import datetime, timedelta
 from werkzeug.middleware.proxy_fix import ProxyFix
 from pymongo import MongoClient
 
@@ -282,13 +282,17 @@ class ChatHistoryManager:
         
         return True
 
-# --- SECRET CHAT MANAGER (ADDED) ---
+# --- SECRET CHAT MANAGER (UPDATED) ---
 class PrivateChatManager:
     def __init__(self):
         self.file_lock = threading.Lock()
         self.local_file = os.path.join(current_dir, 'secret_chat.json')
         # Only these two specific users can access the secret chat
         self.allowed_users = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
+        
+        # In-memory status tracking (reset on server restart is fine)
+        # Structure: { email: { 'last_seen': iso_str, 'typing_at': iso_str } }
+        self.user_status = {}
 
     def _load_messages(self):
         if not os.path.exists(self.local_file): return []
@@ -323,7 +327,31 @@ class PrivateChatManager:
 
     def get_messages(self, user_email):
         if user_email not in self.allowed_users: return []
+        # Update last seen whenever messages are fetched
+        self.update_activity(user_email)
         return self._load_messages()
+
+    def update_activity(self, email, is_typing=False):
+        """Updates the last seen or typing timestamp for a user."""
+        if email not in self.allowed_users: return
+        now = datetime.utcnow().isoformat()
+        
+        if email not in self.user_status:
+            self.user_status[email] = {}
+        
+        self.user_status[email]['last_seen'] = now
+        if is_typing:
+            self.user_status[email]['typing_at'] = now
+
+    def get_partner_status(self, my_email):
+        """Returns the status of the OTHER user."""
+        if my_email not in self.allowed_users: return {}
+        
+        # Find the other allowed user
+        partner_email = next((u for u in self.allowed_users if u != my_email), None)
+        if not partner_email: return {}
+
+        return self.user_status.get(partner_email, {})
 
 secret_chat_mgr = PrivateChatManager()
 
@@ -675,7 +703,28 @@ def send_secret_message():
     if not content: return jsonify({"error": "Empty"}), 400
     
     secret_chat_mgr.add_message(user_id, content)
+    # Implicitly update activity when sending
+    secret_chat_mgr.update_activity(user_id, is_typing=False)
+    
     return jsonify({"ok": True})
+
+@app.route("/api/secret/typing", methods=["POST"])
+def secret_typing():
+    user_id = get_user_identifier()
+    if not user_id or user_id not in secret_chat_mgr.allowed_users:
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    secret_chat_mgr.update_activity(user_id, is_typing=True)
+    return jsonify({"ok": True})
+
+@app.route("/api/secret/partner_status", methods=["GET"])
+def secret_partner_status():
+    user_id = get_user_identifier()
+    if not user_id or user_id not in secret_chat_mgr.allowed_users:
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    status = secret_chat_mgr.get_partner_status(user_id)
+    return jsonify(status)
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)

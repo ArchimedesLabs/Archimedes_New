@@ -1597,6 +1597,7 @@ async function deleteSingleChat(chatId) {
 /* --- SECRET CHAT LOGIC --- */
 let secretPollInterval = null;
 let lastMsgCount = 0;
+let typingTimer = null; // For debounce
 
 function initSecretChat(currentUserEmail) {
     const toggleBtn = document.getElementById("secretChatToggle");
@@ -1604,8 +1605,39 @@ function initSecretChat(currentUserEmail) {
     const closeBtn = document.getElementById("closeSecretChat");
     const form = document.getElementById("secretChatForm");
     const input = document.getElementById("secretChatInput");
+    const header = document.getElementById("secretChatHeader");
     
     if (!toggleBtn || !container) return;
+
+    // --- ADD STATUS SUBTITLE ---
+    let statusDiv = document.getElementById("secretChatStatus");
+    if (!statusDiv) {
+        statusDiv = document.createElement("div");
+        statusDiv.id = "secretChatStatus";
+        statusDiv.style.fontSize = "10px";
+        statusDiv.style.opacity = "0.7";
+        statusDiv.style.fontWeight = "400";
+        statusDiv.style.marginTop = "2px";
+        // Insert it after the name but before close button
+        // Current header structure: dot | Text | Close
+        // Let's restructure slightly or just append to the middle span
+        const titleSpan = header.children[1]; // "Private Link"
+        titleSpan.innerHTML = `<div>Private Link</div>`;
+        titleSpan.appendChild(statusDiv);
+        titleSpan.style.display = "flex";
+        titleSpan.style.flexDirection = "column";
+        titleSpan.style.alignItems = "flex-start";
+    }
+
+    // --- TYPING LISTENER ---
+    if (input) {
+        input.addEventListener('input', () => {
+            if (!typingTimer) {
+                 fetch('/api/secret/typing', { method: 'POST' }).catch(() => {});
+                 typingTimer = setTimeout(() => { typingTimer = null; }, 2000); // Send at most every 2s
+            }
+        });
+    }
 
     // Show Toggle Button (Standard Access)
     toggleBtn.style.display = "flex";
@@ -1668,6 +1700,7 @@ async function pollMessages(currentUserEmail) {
     const container = document.getElementById("secretChatContainer");
     if(container.style.display === "none") return; // Don't poll heavily if closed
 
+    // 1. Fetch Messages
     try {
         const res = await fetch('/api/secret/messages');
         if(res.ok) {
@@ -1678,6 +1711,51 @@ async function pollMessages(currentUserEmail) {
             }
         }
     } catch(e) {}
+
+    // 2. Fetch Status
+    try {
+        const resStatus = await fetch('/api/secret/partner_status');
+        if (resStatus.ok) {
+            const status = await resStatus.json();
+            updateSecretHeader(status);
+        }
+    } catch(e) {}
+}
+
+function updateSecretHeader(status) {
+    const statusDiv = document.getElementById("secretChatStatus");
+    if (!statusDiv) return;
+
+    if (!status || Object.keys(status).length === 0) {
+        statusDiv.textContent = "";
+        return;
+    }
+
+    const now = new Date();
+    
+    // Check typing first
+    if (status.typing_at) {
+        const typingTime = new Date(status.typing_at);
+        const diff = (now - typingTime) / 1000; // seconds
+        if (diff < 3) {
+            statusDiv.textContent = "Typing...";
+            statusDiv.style.color = "#4D6BFE"; // Theme blue
+            return;
+        }
+    }
+
+    // Check last seen
+    if (status.last_seen) {
+        const lastSeenTime = new Date(status.last_seen);
+        const timeStr = lastSeenTime.toLocaleTimeString('en-US', {
+            timeZone: 'Asia/Kolkata',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true
+        });
+        statusDiv.textContent = `Last seen: ${timeStr}`;
+        statusDiv.style.color = "rgba(255,255,255,0.6)";
+    }
 }
 
 function renderSecretMessages(msgs, currentUserEmail) {
@@ -1696,8 +1774,13 @@ function appendSecretMessage(msg, currentUserEmail) {
     
     div.className = `secret-msg ${isMe ? 'me' : 'them'}`;
     
-    // Simple time format
-    const timeStr = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    // FORCE IST TIME ZONE
+    const timeStr = new Date(msg.timestamp).toLocaleTimeString('en-US', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+    });
     
     div.innerHTML = `
         ${escapeHtml(msg.content)}
