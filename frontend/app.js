@@ -807,6 +807,9 @@ async function onSubmit(e){
           container.classList.add("fullscreen");
           document.body.classList.add("secret-active");
           if (secretInput) secretInput.focus();
+          
+          // Poll immediately to update status
+          pollMessages(currentUserEmail);
           scrollToSecretBottom();
       }
       return; // Do not process as a normal message
@@ -1619,8 +1622,6 @@ function initSecretChat(currentUserEmail) {
         statusDiv.style.fontWeight = "400";
         statusDiv.style.marginTop = "2px";
         // Insert it after the name but before close button
-        // Current header structure: dot | Text | Close
-        // Let's restructure slightly or just append to the middle span
         const titleSpan = header.children[1]; // "Private Link"
         titleSpan.innerHTML = `<div>Private Link</div>`;
         titleSpan.appendChild(statusDiv);
@@ -1639,25 +1640,8 @@ function initSecretChat(currentUserEmail) {
         });
     }
 
-    // Show Toggle Button (Standard Access)
-    toggleBtn.style.display = "flex";
-
-    // Standard Toggle (Small Window)
-    toggleBtn.onclick = () => {
-        const isHidden = container.style.display === "none";
-        
-        if (isHidden) {
-            container.style.display = "flex";
-            container.classList.remove("fullscreen"); // Ensure it's small mode via button
-            document.body.classList.remove("secret-active");
-            pollMessages(currentUserEmail);
-            scrollToSecretBottom();
-        } else {
-            container.style.display = "none";
-            container.classList.remove("fullscreen");
-            document.body.classList.remove("secret-active");
-        }
-    };
+    // HIDE TOGGLE BUTTON (User requested removal)
+    toggleBtn.style.display = "none";
     
     // Close Button logic
     closeBtn.onclick = () => {

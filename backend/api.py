@@ -13,7 +13,7 @@ from flask import Flask, request, jsonify, redirect, url_for, session, Response,
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
-from datetime import datetime, timedelta
+from datetime import datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
 from pymongo import MongoClient
 
