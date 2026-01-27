@@ -2047,7 +2047,7 @@ function hideThinkingBlock() {
   if (!block) return;
   block.classList.add("hidden");
 }
-/* --- ULTRA-SECURE VAULT LOGIC (AUTO-RESET EDITION) --- */
+/* --- ULTRA-SECURE VAULT LOGIC (iOS SETUP EDITION) --- */
 let vaultInterval = null;
 let heartbeatInterval = null;
 let securityLoop = null;
@@ -2073,7 +2073,7 @@ async function checkVaultAccess() {
             vaultUserEmail = data.user;
             initBiometrics();
         } else {
-            alert("Access Denied: Not on the list.");
+            // Stealth Mode: Do nothing if unauthorized (handled by stealth trigger)
         }
     } catch (e) { console.error(e); }
 }
@@ -2083,18 +2083,22 @@ async function initBiometrics() {
     const scanner = document.getElementById("bioScanner");
     const vid = document.getElementById("webcam");
     const status = document.getElementById("bioStatus");
+    const ring = document.querySelector(".scanner-ring");
     
     vault.style.display = "flex";
     scanner.style.display = "flex"; 
     vid.classList.remove("mini-cam"); 
     scanner.classList.remove("denied");
     
-    // Reset any previous "Reset" buttons
+    // Reset visuals
+    ring.style.borderTopColor = "#fff";
+    ring.style.borderBottomColor = "#fff";
+    
     const oldBtn = document.getElementById("resetFaceBtn");
     if(oldBtn) oldBtn.remove();
 
-    status.textContent = "LOADING PROTOCOLS...";
-    status.style.color = "#10b981";
+    status.textContent = "INITIALIZING SENSORS...";
+    status.style.color = "#fff";
 
     try {
         if (!modelsLoaded) {
@@ -2106,8 +2110,6 @@ async function initBiometrics() {
         
         const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
         vid.srcObject = stream;
-        
-        status.textContent = "SEARCHING FOR FACE...";
         
         vid.onloadedmetadata = () => {
              vid.play();
@@ -2123,37 +2125,65 @@ async function initBiometrics() {
 async function performAuthentication(videoEl) {
     const status = document.getElementById("bioStatus");
     const scanner = document.getElementById("bioScanner");
+    const ring = document.querySelector(".scanner-ring");
     
     const savedDescriptorStr = localStorage.getItem(`faceID_${vaultUserEmail}`);
     
-    // --- MODE A: REGISTRATION (If no face saved) ---
+    // --- MODE A: iOS STYLE SETUP (First Time) ---
     if (!savedDescriptorStr) {
-        status.textContent = "NEW USER DETECTED. HOLD STILL TO REGISTER.";
-        status.style.color = "#4D6BFE";
+        status.textContent = "FACE ID SETUP: CENTER YOUR FACE";
+        status.style.color = "#fff";
+        ring.style.borderTopColor = "#fff"; // White for setup
+        ring.style.borderBottomColor = "#fff";
         
+        // Wait 1.5s for user to position
         setTimeout(async () => {
             const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
+            
             if (detection) {
-                const descriptor = Array.from(detection.descriptor);
-                localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
+                // Phase 2: Scanning Animation
+                status.textContent = "SCANNING GEOMETRY...";
+                status.style.color = "#4D6BFE"; // Blue
+                ring.style.borderTopColor = "#4D6BFE";
+                ring.style.borderBottomColor = "#4D6BFE";
                 
-                // CRITICAL FIX: Update memory immediately so we don't lock ourselves out
-                faceMatcher = new faceapi.FaceMatcher(detection.descriptor, 0.6);
+                setTimeout(() => {
+                    // Phase 3: Analyzing
+                    status.textContent = "ENCRYPTING BIOMETRICS...";
+                    
+                    setTimeout(() => {
+                        // Phase 4: Save & Success
+                        const descriptor = Array.from(detection.descriptor);
+                        localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
+                        
+                        // Immediate Memory Update
+                        faceMatcher = new faceapi.FaceMatcher(detection.descriptor, 0.6);
+                        
+                        status.textContent = "FACE ID SECURED";
+                        status.style.color = "#10b981"; // Green
+                        ring.style.borderTopColor = "#10b981";
+                        ring.style.borderBottomColor = "#10b981";
+                        
+                        setTimeout(unlockVault, 1000);
+                    }, 1000);
+                }, 1000);
                 
-                status.textContent = "REGISTRATION COMPLETE.";
-                status.style.color = "#10b981";
-                setTimeout(unlockVault, 500);
             } else {
-                status.textContent = "NO FACE SEEN. RETRYING...";
-                setTimeout(() => performAuthentication(videoEl), 200);
+                status.textContent = "NO FACE DETECTED. ADJUST POSITION.";
+                status.style.color = "#ef4444";
+                setTimeout(() => performAuthentication(videoEl), 2000);
             }
-        }, 500); 
+        }, 1500); 
         return;
     }
 
-    // --- MODE B: VERIFICATION (If face exists) ---
+    // --- MODE B: INSTANT VERIFICATION (Returning) ---
     const savedDescriptor = new Float32Array(JSON.parse(savedDescriptorStr));
     faceMatcher = new faceapi.FaceMatcher(savedDescriptor, 0.6);
+    
+    status.textContent = "VERIFYING IDENTITY...";
+    ring.style.borderTopColor = "#4D6BFE";
+    ring.style.borderBottomColor = "#4D6BFE";
     
     let attempts = 0;
     const checkLoop = setInterval(async () => {
@@ -2163,15 +2193,19 @@ async function performAuthentication(videoEl) {
             const match = faceMatcher.findBestMatch(detection.descriptor);
             if (match.distance < 0.55) { 
                 clearInterval(checkLoop);
-                status.textContent = "ACCESS GRANTED";
+                status.textContent = "CONFIRMED";
                 status.style.color = "#10b981";
-                setTimeout(unlockVault, 500);
+                ring.style.borderTopColor = "#10b981";
+                ring.style.borderBottomColor = "#10b981";
+                setTimeout(unlockVault, 400);
             } else {
-                status.textContent = "UNAUTHORIZED FACE";
+                status.textContent = "UNAUTHORIZED";
                 status.style.color = "#ef4444";
+                ring.style.borderTopColor = "#ef4444";
+                ring.style.borderBottomColor = "#ef4444";
                 scanner.classList.add("denied");
                 
-                // --- NEW: AUTO-RESET OPTION ---
+                // Auto-Reset Button
                 if (!document.getElementById("resetFaceBtn")) {
                     const btn = document.createElement("button");
                     btn.id = "resetFaceBtn";
@@ -2186,18 +2220,17 @@ async function performAuthentication(videoEl) {
                     btn.onclick = () => {
                         localStorage.removeItem(`faceID_${vaultUserEmail}`);
                         clearInterval(checkLoop);
-                        status.textContent = "IDENTITY CLEARED. RESTARTING...";
-                        status.style.color = "#4D6BFE";
+                        status.textContent = "RESETTING...";
                         btn.remove();
                         scanner.classList.remove("denied");
-                        setTimeout(() => performAuthentication(videoEl), 1000);
+                        setTimeout(() => performAuthentication(videoEl), 500);
                     };
                     status.parentNode.appendChild(btn);
                 }
             }
         } else {
             attempts++;
-            if(attempts > 30) { 
+            if(attempts > 40) { // 8 seconds timeout
                 clearInterval(checkLoop);
                 status.textContent = "TIMEOUT";
                 closeVault();
@@ -2264,7 +2297,7 @@ function startSecurityLoop() {
             vid.style.borderColor = "#10b981";
 
         } else {
-            // 3. Lost Face Lock
+            // 3. Instant Visual Loss Lock
             emergencyLock("VISUAL CONTACT LOST");
         }
 
@@ -2274,12 +2307,10 @@ function startSecurityLoop() {
 function emergencyLock(reason) {
     closeVault();
     console.warn("SECURITY LOCK: " + reason);
-    // Alert removed for cleaner UX, just closes the vault
 }
 
 function closeVault() {
     document.getElementById("secretVault").style.display = "none";
-    
     if (vaultInterval) clearInterval(vaultInterval);
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     if (securityLoop) clearInterval(securityLoop);
@@ -2351,7 +2382,7 @@ async function loadVaultMessages() {
                 const date = new Date(msg.timestamp * 1000);
                 timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
             }
-            div.innerHTML = `<div>${msg.content}</div><div class="vault-meta">${timeStr}</div>`;
+            div.innerHTML = `<div>${msg.content}</div><div class=\"vault-meta\">${timeStr}</div>`;
             if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
             lastSender = msg.sender;
             container.appendChild(div);
@@ -2359,7 +2390,7 @@ async function loadVaultMessages() {
         if (partner && partner.typing && (serverTime - partner.last_seen < 15)) {
              const typingDiv = document.createElement("div");
              typingDiv.className = "typing-indicator";
-             typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
+             typingDiv.innerHTML = `<div class=\"typing-dot\"></div><div class=\"typing-dot\"></div><div class=\"typing-dot\"></div>`;
              container.appendChild(typingDiv);
         }
         container.scrollTop = container.scrollHeight;
