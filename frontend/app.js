@@ -2047,7 +2047,7 @@ function hideThinkingBlock() {
   if (!block) return;
   block.classList.add("hidden");
 }
-/* --- ULTRA-SECURE VAULT LOGIC (ANTI-SNATCH EDITION) --- */
+/* --- ULTRA-SECURE VAULT LOGIC (INSTANT LOCK EDITION) --- */
 let vaultInterval = null;
 let heartbeatInterval = null;
 let securityLoop = null;
@@ -2061,8 +2061,7 @@ let modelsLoaded = false;
 const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
 
 // Security Config
-const SNATCH_THRESHOLD_PX = 150; // Max allowed movement per second (pixels)
-const LOSS_TIMEOUT_MS = 1500;    // Max time allowed without a face (1.5s)
+const SNATCH_THRESHOLD_PX = 150; 
 
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
@@ -2120,28 +2119,28 @@ async function performAuthentication(videoEl) {
     const status = document.getElementById("bioStatus");
     const scanner = document.getElementById("bioScanner");
     
-    // Check local storage for existing Face ID
     const savedDescriptorStr = localStorage.getItem(`faceID_${vaultUserEmail}`);
     
-    // --- MODE A: FIRST TIME REGISTRATION ---
+    // --- MODE A: FIRST TIME REGISTRATION (FASTER) ---
     if (!savedDescriptorStr) {
-        status.textContent = "FIRST USAGE: REGISTERING FACE...";
-        status.style.color = "#4D6BFE"; // Blue for setup
+        status.textContent = "REGISTERING FACE...";
+        status.style.color = "#4D6BFE";
         
+        // CHANGED: Reduced wait time from 2000ms to 100ms
         setTimeout(async () => {
             const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
             if (detection) {
                 const descriptor = Array.from(detection.descriptor);
                 localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
                 
-                status.textContent = "REGISTRATION COMPLETE.";
+                status.textContent = "REGISTERED.";
                 status.style.color = "#10b981";
-                setTimeout(unlockVault, 1000);
+                setTimeout(unlockVault, 500); // Unlock faster
             } else {
-                status.textContent = "NO FACE SEEN. RETRYING...";
-                setTimeout(() => performAuthentication(videoEl), 1000);
+                status.textContent = "NO FACE. RETRYING...";
+                setTimeout(() => performAuthentication(videoEl), 200); // Retry faster
             }
-        }, 2000);
+        }, 100); 
         return;
     }
 
@@ -2159,7 +2158,7 @@ async function performAuthentication(videoEl) {
                 clearInterval(checkLoop);
                 status.textContent = "IDENTITY CONFIRMED";
                 status.style.color = "#10b981";
-                setTimeout(unlockVault, 800);
+                setTimeout(unlockVault, 500);
             } else {
                 status.textContent = "IDENTITY MISMATCH";
                 scanner.classList.add("denied");
@@ -2172,7 +2171,7 @@ async function performAuthentication(videoEl) {
                 closeVault();
             }
         }
-    }, 500);
+    }, 200); // Check faster (200ms)
 }
 
 function unlockVault() {
@@ -2197,20 +2196,19 @@ function startSecurityLoop() {
     const vid = document.getElementById("webcam");
     if(securityLoop) clearInterval(securityLoop);
     
-    let lastFaceTime = Date.now();
     let lastFaceCenter = null;
     
+    // CHANGED: Loop runs every 100ms for INSTANT reaction
     securityLoop = setInterval(async () => {
         if(vid.paused || vid.ended) return;
         
         const detection = await faceapi.detectSingleFace(vid).withFaceLandmarks().withFaceDescriptor();
         
         if (detection) {
-            // 1. Calculate Face Center for Movement Tracking
+            // 1. Anti-Snatch (Movement)
             const box = detection.detection.box;
             const currentCenter = { x: box.x + (box.width/2), y: box.y + (box.height/2) };
             
-            // 2. Anti-Snatch: Sudden Movement Check
             if (lastFaceCenter) {
                 const deltaX = Math.abs(currentCenter.x - lastFaceCenter.x);
                 const deltaY = Math.abs(currentCenter.y - lastFaceCenter.y);
@@ -2223,7 +2221,7 @@ function startSecurityLoop() {
             }
             lastFaceCenter = currentCenter;
 
-            // 3. Intruder Check
+            // 2. Intruder Check
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
                 if (match.distance > 0.6) { 
@@ -2232,31 +2230,22 @@ function startSecurityLoop() {
                 }
             }
             
-            // Reset timer since face is present and valid
-            lastFaceTime = Date.now();
-            
-            // Pulse green border to show active monitoring
-            if (Date.now() % 5000 < 500) {
-                vid.style.borderColor = "#10b981";
-                setTimeout(() => vid.style.borderColor = "rgba(255,255,255,0.2)", 500);
-            }
+            // Pulse green to show "Secure"
+            vid.style.borderColor = "#10b981";
 
         } else {
-            // 4. Anti-Snatch: Visual Loss Check
-            // If face is gone for > 1.5 seconds, assume phone was snatched/hidden
-            if (Date.now() - lastFaceTime > LOSS_TIMEOUT_MS) {
-                emergencyLock("VISUAL CONTACT LOST");
-            }
+            // 3. INSTANT LOCK if face is gone
+            // No delay, no grace period.
+            emergencyLock("VISUAL CONTACT LOST");
         }
 
-    }, 800); // Check every 800ms
+    }, 100); 
 }
 
 function emergencyLock(reason) {
     closeVault();
-    // Optional: Alert the user why it closed
-    // Using a subtle toast or just closing is safer during a snatch
-    console.log("Vault Locked: " + reason);
+    // Be careful with alerts in instant loops, console is safer to prevent spam
+    console.warn("SECURITY LOCK: " + reason);
     alert("SECURITY LOCK: " + reason);
 }
 
@@ -2275,7 +2264,7 @@ function closeVault() {
 
 document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
 
-// --- TYPING & SEND LOGIC (Standard) ---
+// --- TYPING & SEND LOGIC ---
 const vInput = document.getElementById("vaultInput");
 vInput.addEventListener("input", () => {
     if (!isTyping) { isTyping = true; sendHeartbeat(); }
