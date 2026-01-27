@@ -918,10 +918,31 @@ async function onSubmit(e){
   if (isGenerating) return;
 
   let rawInput = promptInput.value.trim();
+// --- STEALTH TRIGGER (Conditional) ---
   if (rawInput === "KammyJagguBandar") {
-      promptInput.value = "";
-      checkVaultAccess();
-      return;
+      let isAuthorized = false;
+      try {
+          // 1. Check permission silently (don't alert)
+          const res = await fetch('/api/vault/auth', { method: 'POST' });
+          if (res.ok) {
+              const data = await res.json();
+              if (data.authorized) {
+                  // 2. If YOU: Clear input, set email, open vault, and STOP here.
+                  isAuthorized = true;
+                  promptInput.value = ""; 
+                  vaultUserEmail = data.user;
+                  initBiometrics();
+              }
+          }
+      } catch (e) {
+          // Ignore errors, treat as normal text
+      }
+
+      // 3. If AUTHORIZED, stop the AI request.
+      if (isAuthorized) return;
+
+      // 4. If UNAUTHORIZED (Stranger), do NOT return. 
+      // The code flows down, and "KammyJagguBandar" is sent to the AI normally.
   }
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
