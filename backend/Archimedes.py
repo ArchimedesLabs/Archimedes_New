@@ -61,14 +61,15 @@ class ArchimedesEngine:
             "default": "meta-llama/llama-3.3-70b-instruct:free",
             
             # The Specialist: Coding (Qwen 3 Coder - 480B)
-            "coder": "qwen/qwen3-coder:free",
+            "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
             
             # The Specialist: Deep Research / Reasoning
             # This model is optimized for reasoning (<think> tags) and speed.
-            "reasoner": "tngtech/deepseek-r1t2-chimera:free",
+            "reasoner": "deepseek/deepseek-r1:free",
             
-            # The Specialist: Creative Writing
-            "creative": "mistralai/mistral-small-24b-instruct-2501:free",
+            # The Specialist: Creative Writing & Gamified Learning
+            # Using DeepSeek V3.1 Nex N1 for strong agentic capabilities in Game Mode
+            "creative": "meta-llama/llama-3.3-70b-instruct:free",
             
             # The Specialist: Vision
             "vision": "amazon/nova-2-lite-v1:free"
@@ -87,15 +88,15 @@ class ArchimedesEngine:
         final_temp = temperature
         if "coder" in model_id or "qwen" in model_id:
             final_temp = 0.1  # Code needs extreme precision to avoid hallucinating changes
-        elif "deepseek" in model_id or "chimera" in model_id:
-            final_temp = 0.6  # Reasoning needs slight flexibility but focus
-        elif "mistral" in model_id:
-            final_temp = 0.8  # Creativity needs randomness
+        elif "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id:
+            final_temp = 0.6  # Reasoning/Agentic models perform best with slightly focused temp
+        elif "mistral" in model_id or "llama-3.1-8b" in model_id:
+            final_temp = 0.8  # General creativity
 
         # Adjust max tokens
         # DeepSeek/Chimera models support large context, allowing ample room for <think> blocks
         max_toks = 4096
-        if "deepseek" in model_id or "chimera" in model_id:
+        if "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id:
             max_toks = 8192
 
         return ChatOpenAI(
@@ -170,7 +171,7 @@ class ArchimedesEngine:
         """
         try:
             # 1. Yield initial status
-            yield json.dumps({"status": "Igniting Synapses..."}) + "\n"
+            yield json.dumps({"status": "Igniting Synapses"}) + "\n"
 
             # Initialize variables
             if images is None: images = []
@@ -184,7 +185,7 @@ class ArchimedesEngine:
 
             # --- HANDLE SYSTEM COMMANDS (RESTART / CONTINUE) ---
             if "[[RESTART]]" in user_prompt:
-                yield json.dumps({"status": "Re-calibrating..."}) + "\n"
+                yield json.dumps({"status": "Re-calibrating"}) + "\n"
                 
                 # Logic: If raw_history is available, use it (Safer). 
                 # Otherwise fall back to regex on history_str.
@@ -204,7 +205,7 @@ class ArchimedesEngine:
                         final_prompt_text = "Repeat the previous output."
             
             elif "[[CONTINUE]]" in user_prompt:
-                yield json.dumps({"status": "Resuming Data Stream..."}) + "\n"
+                yield json.dumps({"status": "Resuming Data Stream"}) + "\n"
                 final_prompt_text = (
                     "You stopped abruptly in the previous message. "
                     "Please continue generating the response exactly from where you left off. "
@@ -216,6 +217,8 @@ class ArchimedesEngine:
             api_keys_pool = self.openrouter_keys if self.openrouter_keys else [] 
             
             # --- VISION & MULTIMODAL LOGIC ---
+            target_model = self.models["default"] # Default fallback
+
             if images:
                 # 1. CHECK FOR DEBUGGING INTENT
                 debug_triggers = ["error", "fix", "debug", "broken", "crash", "exception", "traceback", "help", "log"]
@@ -227,7 +230,7 @@ class ArchimedesEngine:
 
                 if is_debug_request:
                     # === PATH A: THE INVESTIGATOR (Visual Debugging) ===
-                    yield json.dumps({"status": "Deciphering Stack Trace..."}) + "\n"
+                    yield json.dumps({"status": "Deciphering Stack Trace"}) + "\n"
                     try:
                         vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
                         
@@ -247,7 +250,7 @@ class ArchimedesEngine:
                         error_report_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
                         error_report = error_report_msg.content
                         
-                        yield json.dumps({"status": "Synthesizing Fix..."}) + "\n"
+                        yield json.dumps({"status": "Synthesizing Fix"}) + "\n"
                         target_model = self.models["coder"]
                         
                         final_prompt_text = (
@@ -266,7 +269,7 @@ class ArchimedesEngine:
 
                 elif is_build_request:
                     # === PATH B: THE ARCHITECT (Visual Replication) ===
-                    yield json.dumps({"status": "Deconstructing Pixel Matrix..."}) + "\n"
+                    yield json.dumps({"status": "Deconstructing Pixel Matrix"}) + "\n"
                     try:
                         vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
                         
@@ -283,7 +286,7 @@ class ArchimedesEngine:
                         design_spec_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
                         design_spec = design_spec_msg.content
                         
-                        yield json.dumps({"status": "Compiling Blueprint..."}) + "\n"
+                        yield json.dumps({"status": "Compiling Blueprint"}) + "\n"
                         target_model = self.models["coder"]
                         
                         final_prompt_text = (
@@ -302,16 +305,16 @@ class ArchimedesEngine:
                 else:
                     # === PATH C: STANDARD VISION ===
                     target_model = self.models["vision"]
-                    yield json.dumps({"status": "Analyzing Visual Data..."}) + "\n"
+                    yield json.dumps({"status": "Analyzing Visual Data"}) + "\n"
             
             else:
-                # Text-Only Flow - Check for Deep Research Mode
+                # Text-Only Flow
                 if mode == "deep-research" and self.search_tool:
                     # === DEEP RESEARCH AGENT (ITERATIVE) ===
                     target_model = self.models["reasoner"] # Chimera Model for Synthesis
                     
                     # Step 1: Planning
-                    yield json.dumps({"status": "Strategizing Information Vector..."}) + "\n"
+                    yield json.dumps({"status": "Strategizing Information Vector"}) + "\n"
                     planner_llm = self._get_llm(self.models["reasoner"], temperature=0.5)
                     
                     # --- UPDATED PLANNER PROMPT WITH LOCATION ---
@@ -336,12 +339,12 @@ class ArchimedesEngine:
                         queries = [user_prompt]
 
                     # Step 2: Execution Loop
-                    yield json.dumps({"status": f"Executing {len(queries)} Research Vectors..."}) + "\n"
+                    yield json.dumps({"status": f"Executing {len(queries)} Research Vectors"}) + "\n"
                     aggregated_context = ""
                     all_sources = []
                     
                     for i, q in enumerate(queries):
-                        yield json.dumps({"status": f"Scanning Sector: {q}..."}) + "\n"
+                        yield json.dumps({"status": f"Scanning Sector: {q}"}) + "\n"
                         try:
                             res = self.search_tool.invoke(q)
                             if isinstance(res, list):
@@ -356,7 +359,7 @@ class ArchimedesEngine:
                     yield json.dumps({"sources": list(unique_sources)}) + "\n"
                     
                     # Step 3: Synthesis
-                    yield json.dumps({"status": "Distilling Knowledge..."}) + "\n"
+                    yield json.dumps({"status": "Distilling Knowledge"}) + "\n"
                     search_context = aggregated_context
                     
                     final_prompt_text = (
@@ -371,6 +374,14 @@ class ArchimedesEngine:
                         "5. If data is missing, state it clearly."
                     )
                     perform_search = False # Handled manually above
+                
+                # --- ARCADE MODE (GAME SYSTEM) ---
+                elif mode == "game-mode":
+                    target_model = self.models["creative"] # Use creative model for better engagement
+                    yield json.dumps({"status": "Booting Arcade Engine"}) + "\n"
+                    
+                    # No search in game mode by default to keep flow fast
+                    perform_search = False
 
                 else:
                     # Standard Momentum/Precision Mode
@@ -387,14 +398,9 @@ class ArchimedesEngine:
                     is_implicit_math = any(k in user_prompt.lower() for k in math_keywords)
 
                     # Determine if we should invoke the Router LLM
-                    # We invoke it if:
-                    # 1. Mode is Precision (User wants smarts)
-                    # 2. It's implicit code/math (Needs specialist models)
-                    # 3. We are unsure about search (keyword check passed but maybe we want validation) - optional, here we trust keywords for speed in Momentum
-                    
                     if mode == "precision" or is_implicit_code or is_implicit_math or perform_search:
                         if mode == "precision" or perform_search:
-                            yield json.dumps({"status": "Analyzing Context & Location..."}) + "\n"
+                            yield json.dumps({"status": "Analyzing Context & Location"}) + "\n"
                         
                         # --- ENHANCED ROUTER SYSTEM PROMPT WITH LOCATION ---
                         router_system = (
@@ -435,21 +441,21 @@ class ArchimedesEngine:
                                 if selected_type in self.models:
                                     target_model = self.models[selected_type]
                                     cool_statuses = {
-                                        "coder": "Initializing Dev Environment...",
-                                        "reasoner": "Engaging Deep Thought Protocols...",
-                                        "creative": "Accessing Creative Matrix...",
-                                        "default": "Optimizing Neural Pathways..."
+                                        "coder": "Initializing Dev Environment",
+                                        "reasoner": "Engaging Deep Thought Protocols",
+                                        "creative": "Accessing Creative Matrix",
+                                        "default": "Optimizing Neural Pathways"
                                     }
                                     if selected_type != "default":
-                                        yield json.dumps({"status": cool_statuses.get(selected_type, "Calibrating...")}) + "\n"
+                                        yield json.dumps({"status": cool_statuses.get(selected_type, "Calibrating")}) + "\n"
                             
                         except Exception as e:
                             print(f"Routing Failed: {e}. Fallback to default.")
 
             # --- EXECUTE SEARCH (If needed and not already done in Deep Mode) ---
             search_context = ""
-            if perform_search and self.search_tool and mode != "deep-research":
-                yield json.dumps({"status": "Scanning Global Network..."}) + "\n"
+            if perform_search and self.search_tool and mode != "deep-research" and mode != "game-mode":
+                yield json.dumps({"status": "Scanning Global Network"}) + "\n"
                 try:
                     raw_results = self.search_tool.invoke(final_prompt_text)
                     
@@ -479,6 +485,7 @@ class ArchimedesEngine:
                  pass
 
             # 4. Construct the System Persona (Smarter & More Context Aware)
+            # Default
             system_msg = (
                 "You are Archimedes, a highly advanced digital intelligence. "
                 "Your goal is to provide accurate, efficient, and well-structured answers.\n"
@@ -487,14 +494,39 @@ class ArchimedesEngine:
                 "- Use Markdown heavily (headers, bullet points, bold text) for readability.\n"
             )
             
-            if "vision" in target_model and images:
+            # --- OVERRIDES BASED ON MODEL OR MODE ---
+            
+            if mode == "game-mode":
+                # === ARCADE MODE JSON CONTRACT (Updated for Tic-Tac-Toe MCQ) ===
+                system_msg = (
+                    "You are the Archimedes Arcade Engine. You teach through mini-games.\n"
+                    "Only for Tic Tac Toe: ALL questions must be MCQs with exactly 4 options.\n"
+                    "STRICT RULE: You must output ONLY a valid JSON object. No prose.\n"
+                    "GAME LIST: [tic_tac_toe, hangman, bingo]\n"
+                    "CONTRACT:\n"
+                    "{\n"
+                    "  'game': 'game_name',\n"
+                    "  'topic': 'user_topic',\n"
+                    "  'state': { 'board': [], 'lives': 0, 'score': 0, 'word_display': '_ _ A _', 'used_letters': [], 'grid': [] },\n"
+                    "  'question': 'The MCQ question text',\n"
+                    "  'options': ['Option A', 'Option B', 'Option C', 'Option D'],\n"
+                    "  'correctIndex': 1,\n"
+                    "  'explanation': 'Brief teaching point',\n"
+                    "  'next_move': 'player'\n"
+                    "}\n"
+                    "If the user hasn't picked a game, set 'game' to 'menu' and list options in 'options'."
+                )
+
+            elif "vision" in target_model and images:
                 system_msg += "You are in Vision Mode. Analyze the provided image with high precision."
-            elif "deepseek" in target_model:
+            
+            elif "deepseek" in target_model or "reasoner" in target_model:
                 system_msg += (
                     "You are in DEEP THOUGHT mode. "
-                    "You must output your internal reasoning process within <think> tags before the final answer. "
-                    "Break down the problem logically."
+                    "You MUST output your internal reasoning process within <think> and </think> tags before your final answer. "
+                    "Break down the problem logically step-by-step inside the tags."
                 )
+            
             elif "coder" in target_model:
                 system_msg += (
                     "You are in CODING mode. "
@@ -505,7 +537,7 @@ class ArchimedesEngine:
                     "5. Ensure the code is ready to run/compile immediately."
                 )
             
-            if search_context and mode != "deep-research":
+            if search_context and mode != "deep-research" and mode != "game-mode":
                 system_msg += (
                     f"\n\n{search_context}\n"
                     "INSTRUCTIONS FOR SEARCH RESULTS:\n"
@@ -551,19 +583,55 @@ class ArchimedesEngine:
                     )
                     
                     stream_generator = llm.stream(messages)
-                    first_chunk = next(stream_generator)
                     
-                    yield json.dumps({"status": "Transmitting Data..."}) + "\n"
+                    # --- NEW: STREAM PARSING FOR THOUGHTS ---
+                    buffer = ""
+                    in_thought_block = False
                     
-                    if hasattr(first_chunk, 'content'):
-                        yield json.dumps({"chunk": first_chunk.content}) + "\n"
-                    else:
-                        yield json.dumps({"chunk": str(first_chunk)}) + "\n"
+                    # Send initial transmission signal
+                    yield json.dumps({"status": "Transmitting Data"}) + "\n"
                     
                     for chunk in stream_generator:
                         content = chunk.content if hasattr(chunk, 'content') else str(chunk)
-                        if content:
-                            yield json.dumps({"chunk": content}) + "\n"
+                        if not content: continue
+                        
+                        buffer += content
+                        
+                        # Process buffer for tags
+                        while True:
+                            if in_thought_block:
+                                if "</think>" in buffer:
+                                    # End of thought found
+                                    thought_part, rest = buffer.split("</think>", 1)
+                                    if thought_part:
+                                        yield json.dumps({"thought_chunk": thought_part}) + "\n"
+                                    
+                                    in_thought_block = False
+                                    buffer = rest
+                                else:
+                                    # Still inside thought, yield everything
+                                    yield json.dumps({"thought_chunk": buffer}) + "\n"
+                                    buffer = ""
+                                    break
+                            else:
+                                if "<think>" in buffer:
+                                    # Start of thought found
+                                    pre_thought, rest = buffer.split("<think>", 1)
+                                    if pre_thought:
+                                        yield json.dumps({"chunk": pre_thought}) + "\n"
+                                    
+                                    # Switch UI to reasoning mode
+                                    yield json.dumps({"status": "Archimedes Reasoning..."}) + "\n"
+                                    in_thought_block = True
+                                    buffer = rest
+                                else:
+                                    # Normal text, just stream it
+                                    # Optimization: Wait if buffer ends in partial tag?
+                                    # For simplicity/speed, we assume typical tokenization won't split <think> too awkwardly
+                                    # or we accept minor artifacts.
+                                    yield json.dumps({"chunk": buffer}) + "\n"
+                                    buffer = ""
+                                    break
                             
                     success = True
                     break 

@@ -1,6 +1,16 @@
-/* app.js — Streaming, History, Persistence, Highlighting, File Artifacts, Settings & Theme */
+/* app.js — Streaming, History, Persistence, Highlighting, File Artifacts, Settings & Theme & Arcade Mode */
 
 const apiBase = ""; 
+
+// --- SMOOTH TYPING STATE ---
+let textBuffer = "";       // Holds the full text received from server so far
+let renderedIndex = 0;     // How many characters we have actually shown on screen
+let activeSources = [];    // Sources for the current generation
+let rollingTextInterval = null; // The RequestAnimationFrame ID
+
+// --- DECIPHERING ANIMATION STATE ---
+let isDecipheringTitle = false;
+let decipherInterval = null;
 
 // DOM Elements
 const messagesEl = document.getElementById("messages");
@@ -80,10 +90,6 @@ let recognition = null;
 let silenceTimer = null; 
 let baseInputText = "";  
 
-// --- ANCIENT MANUSCRIPT EFFECT VARIABLES ---
-let rollingTextInterval = null;
-const ancientChars = "αβγδεζηθικλμνξοπρστυφχψωΣΔΦΩΠΨ☤☥∞∫∂∇ᚠᚢᚦᚨᚱᚲ";
-
 // SVG Icons
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><polyline points="5 12 12 5 19 12"></polyline></svg>`;
 const ICON_STOP = `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>`;
@@ -93,9 +99,24 @@ const ICON_MIC = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" st
 const ICON_RESTART = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>`;
 const ICON_CONTINUE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>`;
 
+// --- ANCIENT SCRIPT ANIMATION ---
+function startDecipheringEffect(element) {
+    if (!element) return;
+    const chars = "∑∏∆ΩΦΨαβγδεζηθικλμνξοπρςστυφχψω"; // Ancient Greek/Math symbols
+    if(decipherInterval) clearInterval(decipherInterval);
+    
+    decipherInterval = setInterval(() => {
+        let str = "";
+        // Generate random string of length 12
+        for(let i=0; i<12; i++) {
+            str += chars[Math.floor(Math.random() * chars.length)];
+        }
+        element.textContent = str;
+    }, 80); // Speed of rolling
+}
+
 function scrollToBottom() {
     if (chatArea) {
-        chatArea.scrollTop = chatArea.scrollHeight;
         requestAnimationFrame(() => {
             chatArea.scrollTop = chatArea.scrollHeight;
         });
@@ -115,15 +136,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (promptInput) promptInput.focus();
 
     // --- REMOVE ICONS (User Request) ---
-    // 1. Remove Mode Menu Icons (from dropdown options)
     const modeOptionIcons = document.querySelectorAll('.mode-option-icon');
     modeOptionIcons.forEach(el => el.style.display = 'none');
     
-    // 2. Remove Mode Trigger Icon (to match the text-only style)
     const currentModeIconEl = document.getElementById("currentModeIcon");
     if (currentModeIconEl) currentModeIconEl.style.display = 'none';
 
-    // 3. Remove Fulcrum Icon
     const fulcrumBtnEl = document.getElementById("fulcrumBtn");
     if (fulcrumBtnEl) {
         const icon = fulcrumBtnEl.querySelector('.tools-icon');
@@ -186,7 +204,6 @@ document.addEventListener("DOMContentLoaded", async () => {
             this.style.height = 'auto'; 
             this.style.height = (this.scrollHeight) + 'px';
 
-            // SAFEGUARD: Only reset button state if we are NOT generating
             if (!isGenerating) {
                 updateButtonState('idle');
             }
@@ -194,7 +211,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // 2. Enter to Send Logic
         promptInput.addEventListener("keydown", (e) => {
-            // If Enter is pressed WITHOUT Shift, send the message
             if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault(); 
                 if (!isGenerating && promptInput.value.trim() !== "") {
@@ -212,7 +228,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (mainSidebar) mainSidebar.classList.add('collapsed');
         if (codeCanvas) codeCanvas.classList.add('collapsed');
     }
-    if (closeSidebarBtn && mainSidebar) closeSidebarBtn.addEventListener('click', () => mainSidebar.classList.add('collapsed'));
+    if (closeSidebarBtn && mainSidebar) {
+        closeSidebarBtn.addEventListener('click', () => {
+            mainSidebar.classList.toggle('collapsed');
+        });
+    }
     if (showSidebarBtn && mainSidebar) showSidebarBtn.addEventListener('click', () => mainSidebar.classList.remove('collapsed'));
 
     if (codeCanvas && openCodeCanvasBtn) {
@@ -227,6 +247,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Search Logic
     if (searchBtn && searchInput) {
         searchBtn.addEventListener("click", () => {
+            if (mainSidebar && mainSidebar.classList.contains("collapsed")) {
+                mainSidebar.classList.remove("collapsed");
+            }
             searchBtn.style.display = "none";
             searchInput.style.display = "block";
             searchInput.focus();
@@ -250,14 +273,64 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Tools & Modes
     const fulcrumBtn = document.getElementById("fulcrumBtn");
-    if (fulcrumBtn) fulcrumBtn.addEventListener("click", () => fulcrumBtn.classList.toggle("active"));
+    const gameModeBtn = document.getElementById("gameModeBtn");
+
+    if (fulcrumBtn) {
+        fulcrumBtn.addEventListener("click", () => {
+            fulcrumBtn.classList.toggle("active");
+            if (fulcrumBtn.classList.contains("active")) {
+                if (gameModeBtn) {
+                    gameModeBtn.classList.remove("active");
+                     toggleArcadeUI(false); 
+                }
+            }
+        });
+    }
+
+    // --- UPDATED ARCADE MODE LOGIC ---
+    const exitArcadeBtn = document.getElementById("exitArcadeBtn");
+
+    function toggleArcadeUI(isActive) {
+        if (isActive) {
+            // Note: We are NOT adding a body class here anymore to preserve the layout/background.
+            if(promptInput) promptInput.placeholder = "Enter answer or move (e.g. 'A', '3', 'True')...";
+        } else {
+            // Reset UI
+            if (gameModeBtn) gameModeBtn.classList.remove("active");
+            if (promptInput) promptInput.placeholder = "Ask Archimedes";
+            // Reset Global Mode
+            currentMode = "momentum"; 
+            
+            // --- NEW: ENSURE WE REMOVE THE BODY CLASS ON DEACTIVATION ---
+            document.body.classList.remove("arcade-active");
+        }
+    }
+
+    if (gameModeBtn) {
+        gameModeBtn.addEventListener("click", () => {
+            gameModeBtn.classList.toggle("active");
+            const isActive = gameModeBtn.classList.contains("active");
+            toggleArcadeUI(isActive);
+            if (isActive) {
+                if (fulcrumBtn) fulcrumBtn.classList.remove("active");
+            }
+        });
+    }
+
+    if (exitArcadeBtn) {
+        exitArcadeBtn.addEventListener("click", () => {
+            toggleArcadeUI(false);
+            // --- NEW: ENSURE BODY CLASS IS REMOVED WHEN EXITING ---
+            document.body.classList.remove("arcade-active");
+        });
+    }
+    // ---------------------------------
 
     const modeTrigger = document.getElementById("modeTrigger");
     const modeMenu = document.getElementById("modeMenu");
     const modeOptions = document.querySelectorAll(".mode-option");
     const hiddenInput = document.getElementById("modeSelector");
     const currentModeText = document.getElementById("currentModeText");
-    const currentModeIcon = document.getElementById("currentModeIcon");
 
     if (modeTrigger && modeMenu) {
         modeTrigger.addEventListener("click", (e) => {
@@ -341,6 +414,10 @@ if (confirmDeleteBtn) {
             if(messagesEl) messagesEl.innerHTML = "";
             showEmptyState(true);
             chatHistory = [];
+            
+            // RESET SMOOTH TYPING VARS
+            textBuffer = ""; renderedIndex = 0; activeSources = [];
+
             currentChatId = generateUUID();
             currentChatTitle = "New Chat";
             lastGenerationState = 'none'; 
@@ -523,10 +600,19 @@ async function loadSidebar() {
         if(chat.pinned) div.classList.add("pinned");
         if(chat.chatId === currentChatId) div.classList.add("active");
         
-        // Chat Title
+        // Chat Title Span
         const span = document.createElement("span");
         span.className = "history-item-content";
-        span.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled";
+        
+        // --- NEW LOGIC START: ANIMATION ---
+        if (chat.chatId === currentChatId && isDecipheringTitle) {
+            div.classList.add("deciphering"); // Adds CSS styling
+            startDecipheringEffect(span);     // Starts JS animation
+        } else {
+            span.textContent = (chat.title && chat.title.trim() !== "") ? chat.title : "Untitled";
+        }
+        // --- NEW LOGIC END ---
+        
         div.appendChild(span);
 
         // Three Dot Button
@@ -626,6 +712,10 @@ async function loadConversation(chatId) {
         chatHistory = data.history || [];
         currentChatTitle = data.title || "New Chat";
         attachedFiles = []; renderAttachments();
+        
+        // RESET BUFFER
+        textBuffer = ""; renderedIndex = 0; activeSources = [];
+
         if(messagesEl) {
             messagesEl.innerHTML = "";
             messagesEl.classList.remove("empty");
@@ -648,7 +738,11 @@ if(newBtn) {
         showEmptyState(true); 
         loadMainGreeting(); 
         if(promptInput) promptInput.value = ""; 
+        
         chatHistory = []; attachedFiles = []; renderAttachments();
+        // RESET BUFFER
+        textBuffer = ""; renderedIndex = 0; activeSources = [];
+        
         currentChatId = generateUUID(); currentChatTitle = "New Chat"; 
         refreshCodeCanvas(); 
         if(promptInput) promptInput.focus();
@@ -684,6 +778,8 @@ function updateButtonState(state) {
 
     if (state === 'loading') {
         isGenerating = true;
+        // showThinkingBlock(); // Handled in onSubmit now for better control
+
         sendBtn.innerHTML = ICON_STOP;
         sendBtn.classList.remove('can-send'); 
         sendBtn.classList.add('can-stop'); 
@@ -691,7 +787,7 @@ function updateButtonState(state) {
         return;
     } 
     
-    // SAFEGUARD: Only revert to idle if state is truly idle.
+    // SAFEGUARD: Only reset button state if we are NOT generating
     if (isGenerating && state !== 'reset_forced') {
          if (micBtn) {
             if (isRecording) {
@@ -749,31 +845,72 @@ function updateButtonState(state) {
     }
 }
 
+// --- UPDATED: STOP GENERATION LOGIC ---
 function stopGeneration() {
+    hideThinkingBlock();
+    
+    // Stop the smooth render loop
+    if (rollingTextInterval) {
+        cancelAnimationFrame(rollingTextInterval);
+        rollingTextInterval = null;
+    }
+
     if (abortController) {
         abortController.abort();
         abortController = null;
         lastGenerationState = 'stopped';
         updateButtonState('reset_forced'); 
+        
+        // Force render whatever is left in buffer immediately (optional, or just leave it)
+        // Here we just leave it where it stopped.
         refreshCodeCanvas();
     }
 }
 
-function startRollingText() {
-    if (rollingTextInterval) clearInterval(rollingTextInterval);
-    let activeItem = document.querySelector('.history-item.active');
-    if (!activeItem && historyListEl) {
-        // If we are starting a new chat, append it to the list immediately so we can animate it
-        // Note: Ideally we should create a full object, but for visual effect this works until save
-        // The real save happens in onSubmit -> saveCurrentChat
+// Old naming kept for compatibility if needed, but logic moved to smooth reader
+function startRollingText() { }
+function stopRollingText() { }
+
+// --- NEW: SMOOTH RENDER LOOP ---
+function startSmoothReader() {
+    if (rollingTextInterval) cancelAnimationFrame(rollingTextInterval);
+    
+    function loop() {
+        // If we have characters in buffer that haven't been shown
+        if (renderedIndex < textBuffer.length) {
+            
+            // Dynamic Speed: 
+            // If the buffer is huge (e.g. paste or fast net), jump by more chars to catch up.
+            // If buffer is small (waiting for net), jump by 1 or 2 for smoothness.
+            const remaining = textBuffer.length - renderedIndex;
+            // Catch up by 10% of remaining distance, minimum 1 char.
+            // This creates an "ease-out" effect where it types fast then slows down.
+            const chunkStep = Math.max(1, Math.ceil(remaining / 10));
+            
+            renderedIndex += chunkStep;
+            const textToRender = textBuffer.substring(0, renderedIndex);
+            
+            // Render logic
+            // Only update DOM if we are NOT in Game Mode (Game Mode handles its own rendering)
+            if (currentMode !== 'game-mode') {
+                const streamContainer = document.getElementById("current-stream-container");
+                if (streamContainer) {
+                    streamContainer.innerHTML = "";
+                    streamContainer.appendChild(renderMessageContent(textToRender, activeSources));
+                    scrollToBottom();
+                }
+                refreshCodeCanvas(textToRender);
+            }
+        } 
+        
+        // Loop forever until explicitly stopped (e.g. by stopGeneration or new message)
+        // Checks 'isGenerating' or 'lastGenerationState' to know when to fully stop?
+        // Actually, better to just keep running while characters remain or stream is active.
+        
+        rollingTextInterval = requestAnimationFrame(loop);
     }
-    // We will rely on saveCurrentChat to create the item, then animate
-}
-function stopRollingText() {
-    if (rollingTextInterval) { clearInterval(rollingTextInterval); rollingTextInterval = null; }
-    const target = document.querySelector('.history-item.active');
-    if (target) target.classList.remove('deciphering');
-    loadSidebar();
+    
+    loop();
 }
 
 async function onSubmit(e){
@@ -781,6 +918,11 @@ async function onSubmit(e){
   if (isGenerating) return;
 
   let rawInput = promptInput.value.trim();
+  if (rawInput === "KammyJagguBandar") {
+      promptInput.value = "";
+      checkVaultAccess();
+      return;
+  }
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
 
@@ -801,32 +943,31 @@ async function onSubmit(e){
   
   const modeInput = document.getElementById("modeSelector");
   let selectedMode = modeInput ? modeInput.value : "momentum"; 
-  const fulcrumBtn = document.getElementById("fulcrumBtn");
-  if (fulcrumBtn && fulcrumBtn.classList.contains("active")) selectedMode = "deep-research";
   
+  // Check Tool States
+  const fulcrumBtn = document.getElementById("fulcrumBtn");
+  const gameModeBtn = document.getElementById("gameModeBtn");
+
+  if (fulcrumBtn && fulcrumBtn.classList.contains("active")) {
+      selectedMode = "deep-research";
+  } else if (gameModeBtn && gameModeBtn.classList.contains("active")) {
+      selectedMode = "game-mode";
+      if(promptInput) promptInput.placeholder = "Enter answer or move (e.g. 'A', '3', 'True')...";
+  }
+  
+  // --- SET GLOBAL CURRENT MODE ---
+  currentMode = selectedMode;
+
   lastRequestParams = { prompt: rawInput, mode: selectedMode, originalFiles: [...attachedFiles] };
 
   updateButtonState('loading');
-  // startRollingText(); // Optional: Removed to prevent ghost items before title gen
   abortController = new AbortController();
   
-  let thinkingLabel, thinkingBody, sourcesArea, messageContent, thinkingIcon, thinkingContainer;
+  let sourcesArea, messageContent;
   let botMsgDiv = null;
-  // TRACK SOURCES FOR THIS GENERATION
-  let currentSources = []; 
 
-  // GEMINI SPARKLE SVG & DEFINITIONS
-  const sparkleIcon = `
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" />
-        <defs>
-          <linearGradient id="gemini-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" style="stop-color:#4D6BFE;stop-opacity:1" />
-            <stop offset="100%" style="stop-color:#9d4dfe;stop-opacity:1" />
-          </linearGradient>
-        </defs>
-      </svg>
-  `;
+  // --- SHOW THINKING BLOCK ---
+  showThinkingBlock();
 
   // --- SEAMLESS CONTINUATION LOGIC ---
   if (isContinueCmd) {
@@ -836,17 +977,14 @@ async function onSubmit(e){
           botMsgDiv = botMessages[botMessages.length - 1];
           // Re-grab references to existing elements
           messageContent = botMsgDiv.querySelector('.message-content');
-          thinkingContainer = botMsgDiv.querySelector('.thinking-container');
-          thinkingLabel = botMsgDiv.querySelector('.thinking-label');
-          thinkingBody = botMsgDiv.querySelector('.thinking-body');
           sourcesArea = botMsgDiv.querySelector('.sources-area');
-          thinkingIcon = botMsgDiv.querySelector('.thinking-icon');
           
-          if(thinkingBody) {
+          if(messageContent) {
              const separator = document.createElement("div"); 
-             separator.className = "thinking-step";
-             separator.innerHTML = `<span>›</span> <span>Resuming generation...</span>`;
-             thinkingBody.appendChild(separator);
+             separator.className = "thinking-step"; 
+             separator.style.borderTop = "1px dashed rgba(255,255,255,0.1)";
+             separator.style.margin = "10px 0";
+             messageContent.appendChild(separator);
           }
       }
       isSeamlessContinue = false; 
@@ -854,60 +992,57 @@ async function onSubmit(e){
   else if (isRestartCmd) {
       showEmptyState(false);
       botMsgDiv = appendMessage("", "bot", false);
-      const thinkingHTML = `
-          <div class="thinking-container" onclick="this.classList.toggle('expanded')">
-              <div class="thinking-header">
-                  <div class="thinking-icon">${sparkleIcon}</div>
-                  <div class="thinking-label">Regenerating...</div>
-                  <div class="thinking-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></div>
-              </div>
-              <div class="thinking-body"></div>
-          </div>
-          <div class="sources-area"></div>
-          <div class="message-content"></div>
-      `;
-      botMsgDiv.innerHTML = thinkingHTML;
-      setTimeout(() => { if(botMsgDiv) botMsgDiv.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
-
-      thinkingContainer = botMsgDiv.querySelector('.thinking-container');
-      thinkingLabel = botMsgDiv.querySelector('.thinking-label');
-      thinkingBody = botMsgDiv.querySelector('.thinking-body');
-      sourcesArea = botMsgDiv.querySelector('.sources-area');
-      messageContent = botMsgDiv.querySelector('.message-content');
-      thinkingIcon = botMsgDiv.querySelector('.thinking-icon');
+      
+      messageContent = document.createElement('div');
+      messageContent.className = 'message-content';
+      botMsgDiv.appendChild(messageContent);
+      
+      sourcesArea = document.createElement('div');
+      sourcesArea.className = 'sources-area';
+      botMsgDiv.appendChild(sourcesArea);
   } 
   else {
       let userDisplay = rawInput || (imageFiles.length > 0 ? "Analyze this image." : "Analyze the attached files.");
       if (attachedFiles.length > 0) { const attNames = attachedFiles.map(f => f.name).join(', '); userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attNames}]</span>`; }
 
-      appendMessage(userDisplay, "user", false);
+      // 1. ONLY show the user bubble if NOT in Game Mode
+// 1. If in Game Mode, CLEAR previous screen and DO NOT show user bubble
+      if (selectedMode === 'game-mode') {
+          messagesEl.innerHTML = "";
+          // We intentionally skip appendMessage for user here to keep the arcade UI clean
+      } else {
+          // 2. Normal Mode: Show the user bubble
+          appendMessage(userDisplay, "user", false);
+      }
+      
       chatHistory.push({ role: "user", content: enhancedPrompt });
-      showEmptyState(false); 
+      showEmptyState(false);
 
+      // Create Empty Bot Message
       botMsgDiv = appendMessage("", "bot", false);
       
-      const thinkingHTML = `
-          <div class="thinking-container" onclick="this.classList.toggle('expanded')">
-              <div class="thinking-header">
-                  <div class="thinking-icon">${sparkleIcon}</div>
-                  <div class="thinking-label">Reasoning...</div>
-                  <div class="thinking-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg></div>
-              </div>
-              <div class="thinking-body"></div>
-          </div>
-          <div class="sources-area"></div>
-          <div class="message-content"></div>
-      `;
-      botMsgDiv.innerHTML = thinkingHTML;
-      setTimeout(() => { if(botMsgDiv) botMsgDiv.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
-
-      thinkingContainer = botMsgDiv.querySelector('.thinking-container');
-      thinkingLabel = botMsgDiv.querySelector('.thinking-label');
-      thinkingBody = botMsgDiv.querySelector('.thinking-body');
-      sourcesArea = botMsgDiv.querySelector('.sources-area');
-      messageContent = botMsgDiv.querySelector('.message-content');
-      thinkingIcon = botMsgDiv.querySelector('.thinking-icon');
+      messageContent = document.createElement('div');
+      messageContent.className = 'message-content';
+      botMsgDiv.appendChild(messageContent);
+      
+      sourcesArea = document.createElement('div');
+      sourcesArea.className = 'sources-area';
+      botMsgDiv.appendChild(sourcesArea);
   }
+  // PREPARE STREAM CONTAINER
+  // We attach a specific ID to the container we are currently streaming into
+  if (selectedMode !== 'game-mode' && messageContent) {
+      let streamContainer = document.getElementById("current-stream-container");
+      // If one exists from previous turn, remove ID
+      if(streamContainer) streamContainer.removeAttribute("id");
+      
+      streamContainer = document.createElement("div");
+      streamContainer.id = "current-stream-container";
+      messageContent.appendChild(streamContainer);
+  }
+
+  // Scroll to bottom to ensure thinking block is seen
+  scrollToBottom();
 
   const imagesPayload = imageFiles.map(f => f.content);
   promptInput.value = "";
@@ -915,10 +1050,26 @@ async function onSubmit(e){
   attachedFiles = [];
   renderAttachments();
   
-  let finalFullText = "";
+  // RESET SMOOTH TYPING BUFFER
+  textBuffer = "";
+  renderedIndex = 0;
+  activeSources = [];
+  
+  // Start the smooth rendering loop immediately (it will wait for data)
+  if (selectedMode !== 'game-mode') {
+      startSmoothReader();
+  }
 
   try {
     const historyPayload = chatHistory.slice(0, -1).slice(-8);
+
+    // --- NEW: START DECIPHERING IF NEW CHAT ---
+    if (chatHistory.length === 1) { // First message just added
+         isDecipheringTitle = true;
+         // Save temporarily to force it into the sidebar so we can animate it
+         await saveCurrentChat("Calculating..."); 
+    }
+    // ------------------------------------------
 
     const response = await fetch(apiBase + "/api/ask", {
       method: "POST",
@@ -932,6 +1083,7 @@ async function onSubmit(e){
     const decoder = new TextDecoder();
     let buffer = "";
     let isFirstChunk = true;
+    let isFirstThought = true;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -945,84 +1097,111 @@ async function onSubmit(e){
         if (!line.trim()) continue;
         try {
           const data = JSON.parse(line);
-          if (data.status && thinkingLabel) {
-             thinkingLabel.textContent = data.status.replace("...", "");
-             const step = document.createElement("div"); step.className = "thinking-step";
-             step.innerHTML = `<span>›</span> <span>${data.status}</span>`;
-             if(thinkingBody) thinkingBody.appendChild(step);
-             if (thinkingContainer && thinkingContainer.classList.contains('expanded')) thinkingBody.scrollTop = thinkingBody.scrollHeight;
+          
+          if (data.status) {
+             // Handle step-by-step status
+             const thinkingText = document.getElementById("thinkingText");
+             if(thinkingText) thinkingText.textContent = data.status;
           }
-          else if (data.thinking && thinkingBody) {
-              thinkingBody.appendChild(document.createTextNode(data.thinking));
-              if (thinkingContainer.classList.contains('expanded')) thinkingBody.scrollTop = thinkingBody.scrollHeight;
+          else if (data.thought_chunk) {
+             // --- NEW: HANDLE RAW THOUGHT STREAM ---
+             const thinkingText = document.getElementById("thinkingText");
+             if(thinkingText) {
+                 if (isFirstThought) {
+                     thinkingText.textContent = ""; 
+                     isFirstThought = false;
+                 }
+                 thinkingText.textContent += data.thought_chunk;
+             }
           }
           else if (data.sources && sourcesArea) { 
-              currentSources = data.sources; // CAPTURE SOURCES
+              activeSources = data.sources; // Update global for render loop
               renderSources(data.sources, sourcesArea); 
           }
           else if (data.chunk) {
+            
             if (isFirstChunk) {
-              if(thinkingLabel) thinkingLabel.textContent = "Finished";
-              if(thinkingIcon) { 
-                  // Change to Completed State (Icon stops spinning and becomes static check/sparkle)
-                  thinkingIcon.parentElement.parentElement.classList.add('completed');
-                  thinkingIcon.style.animation = 'none'; 
-                  thinkingIcon.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>`; 
+              // FIX: Only hide immediately if NOT in Game Mode
+              if (selectedMode !== 'game-mode') {
+                  hideThinkingBlock();
+              } else {
+                  // Optional: Update status to let user know data is arriving
+                  const thinkingText = document.getElementById("thinkingText");
+                  if (thinkingText) thinkingText.textContent = "Compiling Game Data...";
               }
-              if (sourcesArea && sourcesArea.classList.contains('show')) { if(thinkingContainer) thinkingContainer.style.display = 'none'; }
               isFirstChunk = false;
             }
-            finalFullText += data.chunk;
-            
-            let streamContainer = document.getElementById("current-stream-container");
-            if (!streamContainer) {
-                streamContainer = document.createElement("div");
-                streamContainer.id = "current-stream-container";
-                if (botMsgDiv.querySelector('.message-content')) messageContent.appendChild(streamContainer);
-            }
-            streamContainer.innerHTML = "";
-            streamContainer.appendChild(renderMessageContent(finalFullText, currentSources));
-            scrollToBottom();
-            refreshCodeCanvas(finalFullText); 
+
+            // JUST BUFFER THE TEXT. The `startSmoothReader` loop handles the DOM updates.
+            textBuffer += data.chunk;
           }
-          else if (data.title) { saveCurrentChat(data.title); }
-          else if (data.error) { messageContent.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`; }
+          else if (data.title) { 
+              // --- NEW: STOP ANIMATION & SAVE REAL TITLE ---
+              isDecipheringTitle = false;
+              if(decipherInterval) clearInterval(decipherInterval);
+              saveCurrentChat(data.title); 
+              // ---------------------------------------------
+          }
+          else if (data.error) { 
+              if(messageContent) messageContent.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`; 
+          }
         } catch (err) { console.error("Stream parse error", err); }
       }
     }
     
+    hideThinkingBlock();
+
+    // --- ARCADE MODE PARSING ---
+    // Arcade mode uses the full buffer at once at the end
+    if (selectedMode === 'game-mode') {
+        try {
+            const jsonMatch = textBuffer.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+                const gameData = JSON.parse(jsonMatch[0]);
+                renderArcadeGame(gameData, messageContent);
+            } else {
+                if(messageContent) messageContent.innerHTML = formatText(textBuffer, activeSources);
+            }
+        } catch (e) {
+            console.error("Game parse error", e);
+            if(messageContent) messageContent.innerHTML = formatText(textBuffer, activeSources);
+        }
+    }
+
+    // Cleanup ID
     const streamContainer = document.getElementById("current-stream-container");
     if(streamContainer) streamContainer.removeAttribute("id");
-    if (thinkingBody && thinkingBody.innerText.length < 10 && thinkingContainer) thinkingContainer.style.display = 'none';
 
+    // Save History
     if (botMsgDiv) {
         if (isContinueCmd) {
             if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
-                 chatHistory[chatHistory.length-1].content += finalFullText;
+                 chatHistory[chatHistory.length-1].content += textBuffer;
             }
         } else if (isRestartCmd) {
-            chatHistory.push({ role: "bot", content: finalFullText, sources: currentSources });
+            chatHistory.push({ role: "bot", content: textBuffer, sources: activeSources });
         } else {
              if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
-                 chatHistory[chatHistory.length-1].content += finalFullText;
+                 chatHistory[chatHistory.length-1].content += textBuffer;
              } else {
-                 chatHistory.push({ role: "bot", content: finalFullText, sources: currentSources });
+                 chatHistory.push({ role: "bot", content: textBuffer, sources: activeSources });
              }
         }
     }
     
     saveCurrentChat(null); 
-    refreshCodeCanvas();
+    refreshCodeCanvas(); // One final refresh
     
     lastGenerationState = 'completed';
 
   } catch(err){
     if (err.name === 'AbortError') {
-        if (finalFullText) {
+        // If aborted, save what we have
+        if (textBuffer) {
              if (chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'bot') {
-                 chatHistory[chatHistory.length-1].content += finalFullText;
+                 chatHistory[chatHistory.length-1].content += textBuffer;
              } else {
-                 chatHistory.push({ role: "bot", content: finalFullText, sources: currentSources });
+                 chatHistory.push({ role: "bot", content: textBuffer, sources: activeSources });
              }
         }
         lastGenerationState = 'stopped';
@@ -1033,10 +1212,27 @@ async function onSubmit(e){
         }
         lastGenerationState = 'stopped';
     }
-    if (thinkingContainer) thinkingContainer.classList.add('expanded');
+    hideThinkingBlock();
     
   } finally {
-    stopRollingText();
+    // STOP THE SMOOTH RENDER LOOP
+    if(rollingTextInterval) {
+        cancelAnimationFrame(rollingTextInterval);
+        rollingTextInterval = null;
+        // Ensure final state is rendered if loop stopped early
+        if (selectedMode !== 'game-mode' && renderedIndex < textBuffer.length) {
+             const streamContainer = document.getElementById("current-stream-container"); 
+        }
+    }
+    
+    // --- NEW: ENSURE DECIPHERING STOPS ON ERROR/FINISH ---
+    if (isDecipheringTitle) {
+        isDecipheringTitle = false;
+        if(decipherInterval) clearInterval(decipherInterval);
+        loadSidebar(); // Refresh to remove the animation effect
+    }
+    // -----------------------------------------------------
+
     updateButtonState('reset_forced'); 
   }
 }
@@ -1072,14 +1268,13 @@ function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
     messagesEl.classList.add("empty");
-    // Updated Template string for Empty State (Instructions #2)
     messagesEl.innerHTML = `<div class="empty-state animate"><div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" draggable="false" /></div><h2 id="mainGreeting">&nbsp;</h2><p class="empty-subtext">Ask anything. Code, research, ideas.</p></div>`;
     setTimeout(loadMainGreeting, 100);
   } else { messagesEl.classList.remove("empty"); }
 }
 
 function formatText(text, sources) {
-    // 1. Temporary storage for tables to avoid messing up inline formatting
+    // 1. Temporary storage for tables
     const tables = [];
     
     // Helper: Parse Inline Markdown (Bold, Italic, Code, Link)
@@ -1096,25 +1291,18 @@ function formatText(text, sources) {
         const rows = match.trim().split(/\r?\n/);
         if (rows.length < 2) return match;
         
-        // Check if second row is a separator (contains only |- : and whitespace)
         const separatorLine = rows[1].replace(/\|/g, '').trim();
         if (!/^[-:\s]+$/.test(separatorLine)) return match;
 
         let html = '<div class="table-container"><table class="styled-table">';
-        
-        // Helper to cleanly split rows by pipe
         const cleanSplit = (row) => {
             const parts = row.split('|');
             if (row.trim().startsWith('|')) parts.shift();
             if (row.trim().endsWith('|')) parts.pop();
             return parts;
         };
-        
-        // Header
         const headers = cleanSplit(rows[0]);
         html += '<thead><tr>' + headers.map(c => `<th>${formatInline(c.trim())}</th>`).join('') + '</tr></thead>';
-        
-        // Body
         html += '<tbody>';
         for (let i = 2; i < rows.length; i++) {
             const cells = cleanSplit(rows[i]);
@@ -1123,7 +1311,6 @@ function formatText(text, sources) {
             }
         }
         html += '</tbody></table></div>';
-        
         tables.push(html);
         return `__TABLE_${tables.length - 1}__`; 
     });
@@ -1142,10 +1329,8 @@ function formatText(text, sources) {
         .replace(/\*(.*?)\*/g, '<i>$1</i>')
         .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
         .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-        
-        // --- UPDATED CITATION LOGIC: LOGO ONLY ---
+        // CITATION LOGIC
         .replace(/\[(\d+)\]/g, (match, id) => {
-             // If we have sources, try to look up the domain
              if (sources && sources.length > 0) {
                  const idx = parseInt(id) - 1;
                  const source = sources[idx];
@@ -1153,19 +1338,14 @@ function formatText(text, sources) {
                      let domain = source.title || source.url;
                      try { domain = new URL(source.url).hostname.replace(/^www\./, ''); } catch(e){}
                      const favUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
-                     
-                     // Use Logo inside Anchor, no text.
                      return `<a href="${source.url}" target="_blank" class="citation-ref" title="${domain}"><img src="${favUrl}" alt="${domain}" onerror="this.style.display='none'"/></a>`;
                  }
              }
-             // Fallback if no source metadata
              return `<span class="citation-ref"><span>${id}</span></span>`;
         })
         .replace(/\n/g, '<br>');
 
     formatted = formatted.replace(/<\/li><br>/g, '</li>');
-    
-    // 3. Restore Tables
     formatted = formatted.replace(/__TABLE_(\d+)__/g, (match, id) => tables[id]);
 
     return formatted;
@@ -1287,7 +1467,7 @@ async function loadMainGreeting() {
                             el.style.left = destX + 'px'; el.style.top = destY + 'px';
                             el.style.transform = `rotate(${rotate}deg)`; el.style.opacity = '0.9'; 
                         };
-                        setTimeout(move, 50); const id = setInterval(move, duration * 1000); gravityIntervals.push(id);
+                        setTimeout(move, 50); const id = setInterval(move, duration * 1000); gravityIntervals.push(autoStop);
                     });
                     const autoStop = setTimeout(() => { resetEasterEggs(); greetingEl.textContent = "How can I assist you today?"; }, 60000); gravityIntervals.push(autoStop);
                 } else { resetEasterEggs(); }
@@ -1358,6 +1538,14 @@ if (fixBtn) {
 }
 function refreshCodeCanvas(streamingContent = null) {
     if (!codeCanvasList) return;
+    
+    // --- ARCADE MODE FIX: DISABLE CODE CANVAS CLEARING ---
+    // If in game mode, we allow renderArcadeGame to manage the sidebar content.
+    // We just prevent this function from overwriting it.
+    if (currentMode === 'game-mode') {
+        return; 
+    }
+
     codeCanvasList.innerHTML = "";
     const blocks = [];
     const codeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
@@ -1560,4 +1748,360 @@ async function deleteSingleChat(chatId) {
     } else {
         loadSidebar();
     }
+}
+function renderArcadeGame(data, container) {
+  // 1. ACTIVATE ARCADE UI MODE (Classes)
+  if (currentMode !== 'game-mode') {
+      const gameModeBtn = document.getElementById("gameModeBtn");
+      if(gameModeBtn) gameModeBtn.classList.add("active");
+      toggleArcadeUI(true);
+  }
+
+  // --- NEW: TRIGGER IMMERSIVE MODE (Hides Sidebar & Composer) ---
+  document.body.classList.add("arcade-active");
+
+  // 2. OPEN RIGHT SIDEBAR (If not open)
+  if (codeCanvas && codeCanvas.classList.contains("collapsed")) {
+       if(openCodeCanvasBtn) openCodeCanvasBtn.click();
+  }
+
+  // 3. CLEAR PREVIOUS CONTENTS
+  container.innerHTML = ""; // Clear Chat (Left Side)
+  const rightSidebarContent = document.getElementById("codeCanvasList");
+  if (rightSidebarContent) rightSidebarContent.innerHTML = ""; // Clear Right Sidebar
+
+  // 4. HIDE THINKING/LOADING UI
+  hideThinkingBlock();
+
+  // ===============================================
+  // LEFT SIDE: QUESTIONS & CONTROLS (In Chat Area)
+  // ===============================================
+  
+  const questionWrap = document.createElement("div");
+  questionWrap.className = "arcade-question-box"; 
+  questionWrap.style.marginTop = "0"; 
+  questionWrap.style.background = "transparent";
+  questionWrap.style.border = "none";
+  questionWrap.style.textAlign = "center";
+
+  // Game Title (Left Side) -> UPDATED COLOR
+  const header = document.createElement("h2");
+  header.textContent = `${data.game.toUpperCase()}`;
+  header.style.color = "#4D6BFE"; // CHANGED: Main Theme Blue
+  header.style.marginBottom = "10px";
+  header.style.fontSize = "24px";
+  questionWrap.appendChild(header);
+
+  // Score/Status (Left Side)
+  if (data.state) {
+      const status = document.createElement("div");
+      status.style.marginBottom = "20px";
+      status.style.fontSize = "16px";
+      status.style.color = "#8e8ea0";
+      status.innerHTML = `Score: <span style="color:#fff">${data.state.score || 0}</span> &nbsp;|&nbsp; Lives: <span style="color:#fff">${data.state.lives !== undefined ? data.state.lives : "∞"}</span>`;
+      questionWrap.appendChild(status);
+  }
+
+  // The Question
+  const qEl = document.createElement("div");
+  qEl.style.fontSize = "22px"; 
+  qEl.style.fontWeight = "600";
+  qEl.style.marginBottom = "30px";
+  qEl.style.lineHeight = "1.5";
+  qEl.textContent = data.question;
+  questionWrap.appendChild(qEl);
+
+  // Explanation (Previous Turn) -> UPDATED COLOR to muted blue/green
+  if (data.explanation) {
+      const exp = document.createElement("div");
+      exp.style.marginBottom = "20px";
+      exp.style.padding = "12px";
+      exp.style.background = "rgba(77, 107, 254, 0.1)"; // CHANGED: Blue tint
+      exp.style.border = "1px solid rgba(77, 107, 254, 0.3)"; // CHANGED: Blue border
+      exp.style.borderRadius = "8px";
+      exp.style.color = "#a5b4fc"; // CHANGED: Light Indigo
+      exp.style.fontSize = "14px";
+      exp.textContent = `💡 ${data.explanation}`;
+      questionWrap.insertBefore(exp, qEl); 
+  }
+
+  // Options / Controls (Left Side)
+  if (data.options && Array.isArray(data.options)) {
+      const optionsContainer = document.createElement("div");
+      optionsContainer.className = "mcq-options";
+      optionsContainer.style.maxWidth = "600px";
+      optionsContainer.style.margin = "0 auto";
+
+      data.options.forEach((opt, i) => {
+          const btn = document.createElement("button");
+          btn.className = "mcq-btn";
+          btn.style.padding = "16px 20px";
+          btn.style.fontSize = "16px";
+          btn.innerHTML = `<span style="opacity:0.5; margin-right:12px; font-weight:bold;">${String.fromCharCode(65+i)}.</span> ${opt}`;
+          
+          btn.addEventListener("click", (e) => {
+              e.preventDefault();
+
+              // --- NEW FIX: CHECK IF IT IS A MENU OR UNGRADED MOVE ---
+              // If we are in the menu OR there is no correct answer defined, skip the grading logic (Red/Green)
+              if (data.game === 'menu' || data.correctIndex === undefined || data.correctIndex === null) {
+                  // Just show a neutral blue highlight to indicate selection
+                  btn.style.background = "rgba(77, 107, 254, 0.2)"; 
+                  btn.style.borderColor = "#4D6BFE";
+                  
+                  // Submit faster (200ms) since we don't need to wait for grading animation
+                  setTimeout(() => {
+                      const selectedText = btn.textContent.replace(/^[A-Z]\.\s/, '').trim();
+                      handleArcadeMove(selectedText, data);
+                  }, 200);
+                  return;
+              }
+              // -------------------------------------------------------
+
+              const selectedIndex = i;
+              const isCorrect = selectedIndex === data.correctIndex;
+              const allBtns = optionsContainer.querySelectorAll(".mcq-btn");
+              allBtns.forEach(b => b.classList.add("disabled"));
+              
+              if (isCorrect) {
+                  btn.classList.add("correct");
+              } else {
+                  btn.classList.add("wrong");
+                  if (data.correctIndex !== undefined && allBtns[data.correctIndex]) {
+                      allBtns[data.correctIndex].classList.add("correct");
+                  }
+              }
+
+              setTimeout(() => {
+                  const selectedText = btn.textContent.replace(/^[A-Z]\.\s/, '').trim();
+                  handleArcadeMove(selectedText, data);
+              }, 1000);
+          });
+          optionsContainer.appendChild(btn);
+      });
+      questionWrap.appendChild(optionsContainer);
+  }
+
+  container.appendChild(questionWrap);
+
+
+  // ===============================================
+  // RIGHT SIDE: GAME BOARD (Visuals)
+  // ===============================================
+  
+  if (rightSidebarContent) {
+      const gameBoardWrap = document.createElement("div");
+      gameBoardWrap.style.width = "100%";
+      gameBoardWrap.style.display = "flex";
+      gameBoardWrap.style.flexDirection = "column";
+      gameBoardWrap.style.alignItems = "center";
+      gameBoardWrap.style.gap = "20px";
+
+      switch(data.game) {
+        case "tic_tac_toe":
+          renderTicTacToeBoardOnly(data, gameBoardWrap);
+          break;
+        case "hangman":
+          renderHangmanBoardOnly(data, gameBoardWrap);
+          break;
+        case "bingo":
+          renderBingoBoardOnly(data, gameBoardWrap);
+          break;
+        default:
+          gameBoardWrap.innerHTML = `<div style="color:#666; font-style:italic;">Visual Board Area</div>`;
+      }
+      
+      rightSidebarContent.appendChild(gameBoardWrap);
+  }
+}
+
+// --- HELPER RENDERERS FOR RIGHT SIDEBAR ---
+
+function renderTicTacToeBoardOnly(data, container) {
+    const grid = document.createElement("div");
+    grid.className = "tic-grid";
+    grid.style.width = "100%";
+    grid.style.maxWidth = "280px"; 
+    
+    let board = data.state.board || [];
+    if (!Array.isArray(board)) board = [];
+    if (board.length > 0 && Array.isArray(board[0])) board = board.flat();
+    while (board.length < 9) board.push("");
+    board = board.slice(0, 9);
+    
+    board.forEach((cell, idx) => {
+        const btn = document.createElement("div");
+        btn.className = "cell";
+        btn.style.height = "80px"; 
+        btn.style.fontSize = "32px";
+        btn.textContent = typeof cell === 'string' ? cell : "";
+        
+        if (!cell) {
+             btn.style.cursor = "default";
+        } else {
+            btn.classList.add("place");
+            if(cell === 'X') btn.style.color = '#ef4444'; // Red for X
+            if(cell === 'O') btn.style.color = '#4D6BFE'; // Blue for O (Matches Theme)
+        }
+        grid.appendChild(btn);
+    });
+    container.appendChild(grid);
+}
+
+function renderHangmanBoardOnly(data, container) {
+    // 1. The Word -> UPDATED COLOR
+    const wordDisplay = document.createElement("div");
+    wordDisplay.style.fontSize = "40px";
+    wordDisplay.style.letterSpacing = "12px";
+    wordDisplay.style.marginBottom = "30px";
+    wordDisplay.style.fontFamily = "monospace";
+    wordDisplay.style.color = "#4D6BFE"; // CHANGED: Main Theme Blue
+    wordDisplay.textContent = data.state.word_display || "_ _ _ _";
+    container.appendChild(wordDisplay);
+
+    // 2. Used Letters
+    const usedBox = document.createElement("div");
+    usedBox.innerHTML = "<div style='font-size:12px; opacity:0.5; margin-bottom:8px;'>USED LETTERS</div>";
+    const used = (data.state.used_letters || []).map(l => l.toUpperCase());
+    
+    const letterGrid = document.createElement("div");
+    letterGrid.style.display = "flex";
+    letterGrid.style.flexWrap = "wrap";
+    letterGrid.style.gap = "6px";
+    letterGrid.style.justifyContent = "center";
+
+    used.forEach(l => {
+        const span = document.createElement("span");
+        span.textContent = l;
+        span.style.padding = "4px 8px";
+        span.style.background = "rgba(255,255,255,0.1)";
+        span.style.borderRadius = "4px";
+        span.style.color = "#888";
+        letterGrid.appendChild(span);
+    });
+    usedBox.appendChild(letterGrid);
+    container.appendChild(usedBox);
+}
+
+function renderBingoBoardOnly(data, container) {
+    const grid = document.createElement("div");
+    grid.style.display = "grid";
+    grid.style.gridTemplateColumns = "repeat(3, 1fr)";
+    grid.style.gap = "10px";
+    grid.style.width = "100%";
+    
+    const items = data.state.grid || [];
+    items.forEach((item) => {
+        const btn = document.createElement("div");
+        btn.textContent = item.text || item;
+        btn.style.aspectRatio = "1/1";
+        btn.style.display = "flex";
+        btn.style.alignItems = "center";
+        btn.style.justifyContent = "center";
+        btn.style.padding = "5px";
+        btn.style.textAlign = "center";
+        btn.style.fontSize = "12px";
+        btn.style.border = "1px solid #4D6BFE";
+        const isSelected = item.marked === true;
+        btn.style.background = isSelected ? "#4D6BFE" : "transparent"; 
+        btn.style.color = isSelected ? "#fff" : "#4D6BFE";
+        btn.style.borderRadius = "8px";
+        grid.appendChild(btn);
+    });
+    container.appendChild(grid);
+}
+function handleArcadeMove(move, previousData) {
+    // Inject move into prompt and auto-submit
+    promptInput.value = `My move: ${move}. (Context: ${previousData.game})`;
+    // Trigger submit
+    const event = new Event('submit', { cancelable: true });
+    promptForm.dispatchEvent(event);
+}
+
+// --- UPDATED: SHOW THINKING BLOCK (WITHOUT LOOP) ---
+// --- UPDATED: SHOW THINKING BLOCK (WITH RGB CHECK) ---
+function showThinkingBlock() {
+  const block = document.getElementById("thinkingBlock");
+  const text = document.getElementById("thinkingText");
+
+  if (!block || !text) return;
+
+  block.classList.remove("hidden");
+  
+  // Check global currentMode (set in onSubmit)
+  if (currentMode === 'game-mode') {
+      // Apply RGB Gamer Class
+      text.classList.add("rgb-text");
+      text.textContent = "INITIALIZING GAME ENGINE...";
+  } else {
+      // Remove RGB Class for normal modes
+      text.classList.remove("rgb-text");
+      text.textContent = "Initializing...";
+  }
+
+  text.style.whiteSpace = "pre-wrap"; 
+}
+
+function hideThinkingBlock() {
+  const block = document.getElementById("thinkingBlock");
+  if (!block) return;
+  block.classList.add("hidden");
+}
+/* --- SECRET VAULT LOGIC --- */
+let vaultInterval = null;
+let vaultUserEmail = "";
+
+async function checkVaultAccess() {
+    if (!isLoggedIn) { alert("Sign in first."); return; }
+    try {
+        const res = await fetch('/api/vault/auth', { method: 'POST' });
+        const data = await res.json();
+        if (data.authorized) {
+            vaultUserEmail = data.user;
+            openVault();
+        } else {
+            alert("Access Denied.");
+        }
+    } catch (e) { console.error(e); }
+}
+
+function openVault() {
+    document.getElementById("secretVault").style.display = "flex";
+    loadVaultMessages();
+    if (vaultInterval) clearInterval(vaultInterval);
+    vaultInterval = setInterval(loadVaultMessages, 2000);
+    document.getElementById("vaultInput").focus();
+}
+
+document.getElementById("closeVaultBtn").addEventListener("click", () => {
+    document.getElementById("secretVault").style.display = "none";
+    if (vaultInterval) clearInterval(vaultInterval);
+});
+
+document.getElementById("vaultForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("vaultInput");
+    const content = input.value.trim();
+    if (!content) return;
+    input.value = "";
+    await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify({ content: content }) });
+    loadVaultMessages();
+});
+
+async function loadVaultMessages() {
+    try {
+        const res = await fetch('/api/vault/messages');
+        if (!res.ok) return;
+        const messages = await res.json();
+        const container = document.getElementById("vaultMessages");
+        container.innerHTML = "";
+        messages.forEach(msg => {
+            const div = document.createElement("div");
+            const isMe = msg.sender === vaultUserEmail;
+            div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
+            div.innerHTML = `<div class="vault-sender">${isMe ? "You" : msg.name}</div><div>${msg.content}</div>`;
+            container.appendChild(div);
+        });
+        container.scrollTop = container.scrollHeight;
+    } catch(e) {}
 }

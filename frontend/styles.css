@@ -2,7 +2,7 @@
   /* DARK THEME (Default) - ChatGPT Style */
   --bg-depth: #131314; /* Main Background (Dark Gray) */
   --bg-sidebar: #1e1f20; /* Lighter Sidebar for contrast */
-  --bg-panel: #2f2f2f; /* Cards/Modals */
+  --bg-panel: #2f2f2f; 
   --primary: #4D6BFE;
   --primary-dark: #282c85;
   --accent: #6e85ff;
@@ -942,6 +942,19 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 .tools-check { opacity: 0; color: #ececf1; transform: translateX(-5px); transition: all 0.2s ease; }
 .tools-option.active .tools-check { opacity: 1; transform: translateX(0); }
 
+/* NEW: GAME MODE ACTIVE STYLE (Neon Purple/Fuchsia) */
+#gameModeBtn.active {
+    color: #d946ef;
+    border-color: rgba(217, 70, 239, 0.3);
+    background: rgba(217, 70, 239, 0.1);
+}
+#gameModeBtn.active .tools-icon {
+    color: #d946ef;
+}
+#gameModeBtn.active .tools-check {
+    color: #d946ef;
+}
+
 /* --- LIGHT THEME MENU OVERRIDES --- */
 .light-theme .mode-menu, .light-theme .tools-menu { background: #ffffff; border-color: #e4e4e7; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
 .light-theme .mode-option:hover, .light-theme .tools-option:hover { background: #f4f4f5; }
@@ -1328,3 +1341,1034 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
   text-align: center;
   opacity: 0.85;
 }
+
+/* --- ARCADE MODE STYLES (ADDED) --- */
+/* ... [Keep all previous CSS content until the ARCADE MODE STYLES section] ... */
+
+/* --- ARCADE MODE STYLES (UPDATED TO MATCH MAIN THEME) --- */
+.arcade-game-container {
+    background: var(--bg-sidebar); /* Matches sidebar background */
+    border: 1px solid var(--border); /* Subtle border instead of neon */
+    border-radius: 12px;
+    padding: 20px;
+    margin: 15px 0;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2); /* Subtle shadow */
+    color: var(--text-main);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-family: 'Inter', sans-serif;
+    animation: fadeIn 0.3s ease;
+}
+
+.arcade-game-container h3 {
+    margin: 0 0 15px 0;
+    color: var(--primary); /* Uses Main Blue */
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.ttt-cell:hover {
+    background: rgba(77, 107, 254, 0.1) !important; /* Blue hover */
+}
+
+/* Light Theme overrides for Arcade (Blue/Gray instead of Pink) */
+.light-theme .arcade-game-container {
+    background: #ffffff;
+    border-color: #e5e7eb;
+    color: #111827;
+}
+
+.light-theme .arcade-game-container h3 {
+    color: var(--primary);
+}
+
+.light-theme .ttt-cell {
+    background: #ffffff !important;
+    border-color: #e5e7eb !important;
+    color: var(--primary);
+}
+
+.light-theme .ttt-cell:hover {
+    background: #eff6ff !important; /* Light blue hover */
+}
+
+/* ... [Keep existing CSS until GAME MODE ACTIVE STYLE] ... */
+
+/* UPDATED: GAME MODE ACTIVE STYLE (Blue/Primary) */
+#gameModeBtn.active {
+    color: var(--primary);
+    border-color: rgba(77, 107, 254, 0.3);
+    background: rgba(77, 107, 254, 0.1);
+}
+#gameModeBtn.active .tools-icon {
+    color: var(--primary);
+}
+#gameModeBtn.active .tools-check {
+    color: var(--primary);
+}
+
+/* ... [Keep existing CSS until EXIT BUTTON] ... */
+
+/* 1. The Exit Button (Updated to Blue/Primary) */
+.exit-arcade-btn {
+    display: none;
+    position: fixed;
+    bottom: 24px;
+    left: 24px;
+    z-index: 9999;
+    background: var(--primary); /* Matches Send Button */
+    color: white;
+    border: none;
+    padding: 12px 20px;
+    border-radius: 99px;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    box-shadow: 0 4px 15px rgba(77, 107, 254, 0.3);
+    align-items: center;
+    gap: 8px;
+    transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+    animation: slideUpFade 0.4s ease forwards;
+}
+
+.exit-arcade-btn:hover {
+    background: var(--primary-dark);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(77, 107, 254, 0.5);
+}
+
+/* ... [Rest of the file remains unchanged] ... */
+.exit-arcade-btn svg {
+    width: 18px; 
+    height: 18px;
+}
+
+/* 2. When Body has 'arcade-active' class */
+body.arcade-active .sidebar {
+    display: none !important;
+}
+
+body.arcade-active #showSidebarBtn {
+    display: none !important;
+}
+
+body.arcade-active #toggleCodeCanvasBtn {
+    display: none !important;
+}
+
+body.arcade-active .exit-arcade-btn {
+    display: flex; /* Show the exit button */
+}
+
+/* Adjust main container to full width when sidebar is gone in Arcade Mode */
+body.arcade-active .main {
+    width: 100vw;
+    max-width: 100vw;
+}
+
+/* Animation for the button appearing */
+@keyframes slideUpFade {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+/* =========================================
+   SPLIT SCREEN ARCADE MODE (65% / 35%)
+========================================= */
+
+/* 1. Layout Structure */
+body.arcade-active .app-root {
+    display: flex;
+    flex-direction: row;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* Left Side: Questions & Options (65%) */
+body.arcade-active .main {
+    flex: 0 0 65% !important;
+    width: 65% !important;
+    max-width: 65% !important;
+    border-right: 1px solid var(--border);
+    transition: width 0.3s ease;
+}
+
+/* Right Side: Game Board (35%) */
+body.arcade-active .right-sidebar {
+    flex: 0 0 35% !important;
+    width: 35% !important;
+    min-width: 300px; /* Prevent it from getting too squished */
+    display: flex !important;
+    flex-direction: column;
+    opacity: 1 !important;
+    border-left: none; /* Already has border from main */
+    background: #131314; /* Dark background for game contrast */
+    transform: none !important;
+    z-index: 50;
+}
+
+/* 2. Hide Non-Game Elements */
+body.arcade-active .composer-container {
+    display: none !important; /* Hide Input Box */
+}
+
+body.arcade-active .code-canvas-header {
+    display: none !important; /* Hide "Code Canvas" title */
+}
+
+body.arcade-active .sidebar-show-btn,
+body.arcade-active #toggleCodeCanvasBtn {
+    display: none !important; /* Hide toggle buttons */
+}
+
+/* 3. Game Board Area (Right Sidebar Content) */
+body.arcade-active #codeCanvasList {
+    height: 100%;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center; /* Center the game board vertically */
+    overflow-y: auto;
+}
+
+/* 4. Chat Area Adjustments for Game */
+body.arcade-active .chat-area {
+    padding-bottom: 20px !important; /* Remove huge padding since composer is gone */
+    display: flex;
+    flex-direction: column;
+    justify-content: center; /* Center questions vertically */
+}
+
+body.arcade-active .messages {
+    max-width: 900px;
+    margin: 0 auto;
+    width: 100%;
+}
+
+/* 5. Mobile Responsiveness for Split Screen */
+@media (max-width: 768px) {
+    body.arcade-active .app-root {
+        flex-direction: column-reverse; /* Game on top, Questions bottom */
+    }
+    body.arcade-active .main {
+        flex: 1 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+    body.arcade-active .right-sidebar {
+        flex: 0 0 40% !important;
+        width: 100% !important;
+        border-bottom: 1px solid var(--border);
+    }
+}
+
+
+.thinking-block {
+  display: flex; /* Changed from default to flex */
+  align-items: center;
+  gap: 12px;
+  position: relative;
+  margin: 0 auto 20px auto; /* Centered with bottom spacing */
+  padding: 14px 18px;
+  max-width: 760px; /* Match message width */
+  width: 100%;
+  border-radius: 12px;
+  background: var(--bg-sidebar); /* Subtle background */
+  border: 1px solid var(--border);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-family: var(--font-ui);
+  animation: fadeIn 0.3s ease;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.thinking-block.hidden {
+  display: none !important;
+}
+
+/* --- THINKING BLOCK (Text Only Shimmer) --- */
+.thinking-block {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: relative;
+  /* Match the margin/padding of standard messages so it aligns perfectly */
+  margin: 0 auto 20px auto;
+  padding: 0 20px; 
+  max-width: 800px;
+  width: 100%;
+  
+  /* Remove button styling */
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+  
+  /* Text settings */
+  font-family: var(--font-ui);
+  font-size: 15px;
+  animation: fadeIn 0.3s ease;
+}
+
+.thinking-block.hidden {
+  display: none !important;
+}
+
+/* Hide the old background shimmer div */
+.thinking-shimmer {
+  display: none;
+}
+
+/* Apply shimmer effect directly to the text */
+#thinkingText {
+  font-weight: 500;
+  position: relative;
+  z-index: 1;
+
+  /* Create gradient: Muted -> Bright -> Muted */
+  background: linear-gradient(
+    90deg, 
+    var(--text-muted) 0%, 
+    var(--text-main) 50%, 
+    var(--text-muted) 100%
+  );
+  
+  background-size: 200% 100%;
+  
+  /* Clip background to text */
+  -webkit-background-clip: text;
+  background-clip: text;
+  
+  /* Make text transparent so background shows through */
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  
+  /* Animate the background position */
+  animation: textShimmer 2s infinite linear;
+}
+
+@keyframes textShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* Light Theme Adjustments (Ensures visibility on white background) */
+.light-theme .thinking-block {
+  background: transparent;
+  border: none;
+}
+/* =========================================
+   FORCE OVERRIDES: GEMINI STYLE
+   Paste this at the very bottom of styles.css
+   ========================================= */
+
+/* 1. Hide the "You" and "Archimedes" labels */
+.message::before,
+.message.bot::before {
+    content: none !important;
+    display: none !important;
+}
+
+/* 2. Reset the general message styling */
+.message {
+    border-bottom: none !important; /* Removes line between messages */
+    padding: 0 !important;
+    margin-bottom: 24px !important; /* Adds space between messages */
+}
+
+/* 3. Style the USER bubble (The "Hi" box) */
+.message.user {
+    background-color: #2f2f2f !important; /* Dark Gray Bubble */
+    color: #ffffff !important;
+    
+    /* Make it a rounded bubble */
+    border-radius: 20px !important;
+    padding: 12px 20px !important;
+    
+    /* Push it to the right side */
+    width: fit-content !important;
+    max-width: 70% !important;
+    margin-left: auto !important; 
+    margin-right: 0 !important;
+}
+
+/* 4. Style the BOT message (Clean text, no box) */
+.message.bot {
+    background: transparent !important;
+    width: 100% !important;
+    max-width: 820px !important; /* Standard reading width */
+    margin-left: 0 !important;
+    padding-right: 0 !important;
+}
+
+/* Light Theme Support (Optional: Makes user bubble light gray in light mode) */
+.light-theme .message.user {
+    background-color: #f0f2f6 !important;
+    color: #1a1a1c !important;
+}
+/* =========================================
+   CLEAN UI OVERRIDES (No Names, Modern Look)
+   Paste at the bottom of styles.css
+   ========================================= */
+
+/* 1. Hide the "You" and "Archimedes" labels completely */
+.message::before,
+.message.bot::before {
+    content: none !important;
+    display: none !important;
+}
+
+/* 2. Reset standard message spacing and borders */
+.message {
+    border-bottom: none !important; /* Remove separator lines */
+    padding: 0 !important;
+    margin-bottom: 30px !important; /* Add space between turns */
+    background: transparent !important;
+}
+
+/* 3. Style the USER message as a distinct "Pill/Bubble" */
+.message.user {
+    background-color: #2f2f2f !important; /* Dark Gray Bubble */
+    color: #ffffff !important;
+    border-radius: 24px !important;
+    padding: 12px 22px !important;
+    
+    /* Alignment: Push to right, auto width */
+    width: fit-content !important;
+    max-width: 75% !important;
+    margin-left: auto !important; 
+    margin-right: 0 !important;
+    
+    font-weight: 400 !important;
+    box-shadow: none !important;
+}
+
+/* 4. Style the BOT message as clean Document Text */
+.message.bot {
+    background: transparent !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    color: var(--text-main) !important;
+}
+
+/* 5. Light Theme Adjustment for User Bubble */
+.light-theme .message.user {
+    background-color: #f3f4f6 !important;
+    color: #111827 !important;
+}
+/* =========================================
+   ARCADE MODE: MODERN & SLEEK THEME
+   Append to bottom of styles.css
+   ========================================= */
+
+/* --- IMMERSIVE MODE TRIGGERS --- */
+body.arcade-active .main-sidebar,
+body.arcade-active .input-area,
+body.arcade-active .nav-header {
+    /* Optional: Dim or hide surrounding elements for focus */
+    transition: opacity 0.5s ease;
+}
+
+/* --- MAIN CONTAINER --- */
+.arcade-question-box {
+    animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    max-width: 700px;
+    margin: 0 auto;
+    text-align: center;
+    position: relative;
+    z-index: 10;
+}
+
+/* --- TYPOGRAPHY --- */
+.arcade-question-box h2 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #4D6BFE; /* Primary Brand Color */
+    opacity: 0.9;
+    margin-bottom: 24px;
+    display: inline-block;
+    border-bottom: 1px solid rgba(77, 107, 254, 0.3);
+    padding-bottom: 8px;
+}
+
+.arcade-question-box div[style*="font-size: 22px"] {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    color: #ffffff;
+    font-size: 28px !important; /* Force larger size */
+    letter-spacing: -0.5px;
+    line-height: 1.4;
+    text-shadow: 0 4px 20px rgba(0,0,0,0.5);
+}
+
+/* --- MCQ BUTTONS (The Options) --- */
+.mcq-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 40px !important;
+}
+
+.mcq-btn {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #ececf1;
+    border-radius: 12px;
+    padding: 20px 24px;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    font-size: 15px;
+    text-align: left;
+    transition: all 0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+}
+
+.mcq-btn:hover:not(.disabled) {
+    background: rgba(77, 107, 254, 0.1);
+    border-color: #4D6BFE;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(77, 107, 254, 0.15);
+}
+
+.mcq-btn:active:not(.disabled) {
+    transform: scale(0.98);
+}
+
+/* OPTION KEY (A, B, C...) */
+.mcq-btn span {
+    font-family: 'JetBrains Mono', monospace;
+    color: #8e8ea0;
+    background: rgba(255,255,255,0.05);
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    margin-right: 16px !important;
+    border: 1px solid rgba(255,255,255,0.05);
+}
+
+/* --- STATES: CORRECT & WRONG --- */
+.mcq-btn.correct {
+    background: rgba(16, 185, 129, 0.15) !important;
+    border-color: #10b981 !important;
+    color: #10b981 !important;
+    box-shadow: 0 0 15px rgba(16, 185, 129, 0.2);
+}
+.mcq-btn.correct span {
+    color: #10b981;
+    background: rgba(16, 185, 129, 0.2);
+    border-color: transparent;
+}
+
+.mcq-btn.wrong {
+    background: rgba(239, 68, 68, 0.1) !important;
+    border-color: #ef4444 !important;
+    opacity: 0.7;
+}
+
+.mcq-btn.disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+.mcq-btn.disabled:hover {
+    transform: none;
+    box-shadow: none;
+}
+
+/* --- EXPLANATION BOX --- */
+.arcade-question-box div[style*="background: rgba(77, 107, 254, 0.1)"] {
+    background: rgba(19, 19, 20, 0.8) !important;
+    border-left: 3px solid #4D6BFE !important;
+    border: 1px solid rgba(255,255,255,0.05);
+    color: #a5b4fc !important;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+}
+
+/* --- RIGHT SIDEBAR: VISUAL BOARDS --- */
+
+/* TIC TAC TOE */
+.tic-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    background: rgba(255,255,255,0.05);
+    padding: 8px;
+    border-radius: 16px;
+}
+
+.tic-grid .cell {
+    background: rgba(30, 30, 32, 1);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    transition: background 0.3s ease;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);
+}
+.tic-grid .cell.place {
+    background: rgba(40, 40, 45, 1);
+    text-shadow: 0 0 10px currentColor;
+}
+
+/* HANGMAN */
+div[style*="letter-spacing: 12px"] {
+    font-family: 'JetBrains Mono', monospace !important;
+    background: rgba(0,0,0,0.2);
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.05);
+}
+
+/* BINGO */
+div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    transition: all 0.3s ease;
+}
+
+/* ANIMATION UTILS */
+@keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* MOBILE RESPONSIVE */
+@media (max-width: 768px) {
+    .mcq-options {
+        grid-template-columns: 1fr; /* Stack buttons on mobile */
+    }
+    .arcade-question-box div[style*="font-size: 22px"] {
+        font-size: 20px !important;
+    }
+}
+/* REMOVE ICON FROM ARCADE MODE IN TOOLS DROPDOWN */
+#gameModeBtn .tools-icon {
+    display: none !important;
+}
+
+/* Optional: tighten spacing after removing icon */
+#gameModeBtn {
+    padding-left: 12px;
+}
+/* REMOVE BLUE ACTIVE BACKGROUND FROM ARCADE BUTTON */
+#gameModeBtn.active {
+    background: transparent !important;
+    border-color: var(--border) !important;
+    color: var(--text-main) !important;
+    box-shadow: none !important;
+}
+
+/* Keep text normal when active */
+#gameModeBtn.active .tools-title,
+#gameModeBtn.active .tools-desc {
+    color: var(--text-main) !important;
+}
+/* ... [EXISTING CONTENT OF styles.css] ... */
+
+/* =========================================
+   COMPACT SIDEBAR MODE (Desktop Only)
+   Appended for "Icon Only" State
+   ========================================= */
+
+@media (min-width: 769px) {
+    /* 1. Dimensions: Shrink to icon width instead of 0 */
+    .sidebar.collapsed {
+        width: 68px !important;
+        padding: 20px 0 !important;
+        border-right: 1px solid var(--border) !important;
+        overflow: visible !important; /* Allow popups/menus to spill out */
+        white-space: nowrap;
+    }
+
+    /* 2. Hide all text elements */
+    .sidebar.collapsed .brand-name,
+    .sidebar.collapsed .history-list,
+    .sidebar.collapsed .history-label,
+    .sidebar.collapsed .pinned-separator,
+    .sidebar.collapsed .sidebar-footer span, /* Settings text */
+    .sidebar.collapsed .settings-item span,
+    .sidebar.collapsed .search-input,
+    .sidebar.collapsed .search-suggestions {
+        display: none !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+
+    /* 3. Center and Icon-ify Buttons (New Chat, Settings, Search) */
+    .sidebar.collapsed .btn.subtle,
+    .sidebar.collapsed .sidebar-toggle-btn {
+        justify-content: center !important;
+        padding: 0 !important;
+        width: 44px !important;
+        height: 44px !important;
+        margin: 4px auto !important;
+        border-radius: 10px;
+        font-size: 0 !important; /* Hides text nodes like "New Chat" */
+    }
+
+    /* Ensure Icons stay visible and sized correctly */
+    .sidebar.collapsed .btn.subtle svg,
+    .sidebar.collapsed .sidebar-toggle-btn svg,
+    .sidebar.collapsed .settings-item svg {
+        margin: 0 !important;
+        width: 20px !important;
+        height: 20px !important;
+        display: block !important;
+        opacity: 1 !important;
+    }
+
+    /* 4. Brand Area Adjustment */
+    .sidebar.collapsed .brand {
+        min-width: 0 !important;
+        justify-content: center !important;
+        padding-bottom: 20px;
+        padding-left: 0;
+    }
+    
+    /* Rotate the toggle icon to indicate "Expand" */
+    .sidebar.collapsed .sidebar-toggle-btn svg {
+        transform: rotate(180deg);
+    }
+
+    /* 5. Hide the floating "Show Sidebar" button in main area 
+          (Because the sidebar is still visible, we use its own button to expand) */
+    .sidebar.collapsed + .main .sidebar-show-btn {
+        display: none !important; 
+    }
+
+    /* 6. Settings Menu positioning (Pop out to the right) */
+    .sidebar.collapsed .settings-menu {
+        left: 100% !important;
+        bottom: 10px !important;
+        margin-left: 10px;
+        width: 200px;
+    }
+    
+    /* 7. Search wrapper needs to be icon only */
+    .sidebar.collapsed .search-wrapper {
+        width: 100%;
+        display: flex;
+        justify-content: center;
+    }
+}
+/* =========================================
+   COMPACT SIDEBAR MODE (Desktop Only)
+   Appended for "Icon Only" State
+   ========================================= */
+
+/* =========================================
+   COMPACT SIDEBAR MODE (Desktop Only)
+   Appended for "Icon Only" State
+   ========================================= */
+
+/* =========================================
+   COMPACT SIDEBAR MODE (Desktop Only)
+   Appended for "Icon Only" State
+   ========================================= */
+
+@media (min-width: 769px) {
+    /* 1. Dimensions & Main Container */
+    .sidebar.collapsed {
+        width: 68px !important;
+        padding: 20px 0 !important;
+        border-right: 1px solid var(--border) !important;
+        overflow: visible !important;
+    }
+
+    /* 2. RESET INNER WIDTHS */
+    .sidebar.collapsed .controls,
+    .sidebar.collapsed .brand,
+    .sidebar.collapsed .history-list,
+    .sidebar.collapsed .sidebar-footer {
+        min-width: 0 !important;
+        width: 100% !important;
+        padding: 0 !important;
+        align-items: center !important;
+    }
+
+    /* 3. Button Styling (Transparent Icons Only) */
+    .sidebar.collapsed .btn.subtle,
+    .sidebar.collapsed .sidebar-toggle-btn {
+        justify-content: center !important;
+        padding: 0 !important;
+        width: 44px !important; /* Keep touch target large */
+        height: 44px !important;
+        margin: 4px auto !important; /* Tighter vertical spacing */
+        border-radius: 10px;
+        font-size: 0 !important;
+        gap: 0 !important;
+        display: flex !important;
+        
+        /* Remove button container visuals */
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+
+    /* Subtle hover effect for the container */
+    .sidebar.collapsed .btn.subtle:hover,
+    .sidebar.collapsed .sidebar-toggle-btn:hover {
+        background: rgba(255, 255, 255, 0.04) !important;
+    }
+
+    /* 4. Search Wrapper Fix */
+    .sidebar.collapsed .search-wrapper {
+        width: 100% !important;
+        display: flex !important;
+        justify-content: center !important;
+        padding: 0 !important;
+    }
+
+    /* 5. Hide Text Elements Completely */
+    .sidebar.collapsed .brand-name,
+    .sidebar.collapsed .history-list,
+    .sidebar.collapsed .history-label,
+    .sidebar.collapsed .pinned-separator,
+    .sidebar.collapsed .sidebar-footer span,
+    .sidebar.collapsed .settings-item span,
+    .sidebar.collapsed .search-input,
+    .sidebar.collapsed .search-suggestions {
+        display: none !important;
+    }
+
+    /* 6. ICON SIZING (Updated for Professional Look) */
+    .sidebar.collapsed .btn.subtle svg,
+    .sidebar.collapsed .sidebar-toggle-btn svg,
+    .sidebar.collapsed .settings-item svg {
+        margin: 0 !important;
+        width: 20px !important; /* CHANGED: Reduced to 20px */
+        height: 20px !important; /* CHANGED: Reduced to 20px */
+        display: block !important;
+        opacity: 0.7 !important; /* Slightly more subtle opacity */
+        transition: opacity 0.2s ease;
+    }
+
+    /* Hover State for Icons */
+    .sidebar.collapsed .btn.subtle:hover svg,
+    .sidebar.collapsed .sidebar-toggle-btn:hover svg {
+        opacity: 1 !important;
+    }
+
+    /* 7. Rotate the Toggle Icon (Open State) */
+    .sidebar.collapsed .sidebar-toggle-btn svg {
+        transform: rotate(180deg);
+    }
+
+    /* 8. Hide the floating main-area button */
+    .sidebar.collapsed + .main .sidebar-show-btn {
+        display: none !important; 
+    }
+
+    /* 9. Settings Menu positioning */
+    .sidebar.collapsed .settings-menu {
+        left: 100% !important;
+        bottom: 10px !important;
+        margin-left: 10px;
+        width: 200px;
+    }
+}
+/* =========================================
+   RGB GAMER MODE SHIMMER (Thinking Text)
+   ========================================= */
+
+.rgb-text {
+  /* Rainbow Gradient: Red -> Orange -> Yellow -> Green -> Blue -> Indigo -> Violet -> Red */
+  background: linear-gradient(
+    90deg, 
+    #ff0000 0%, 
+    #ff7f00 14%, 
+    #ffff00 28%, 
+    #00ff00 42%, 
+    #0000ff 57%, 
+    #4b0082 71%, 
+    #9400d3 85%, 
+    #ff0000 100%
+  ) !important;
+  
+  /* Make the gradient large enough to slide smoothly */
+  background-size: 300% 100% !important;
+  
+  /* Clip background to text to make the text itself rainbow */
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  
+  /* Make text fill transparent so background shows */
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  
+  /* Faster, linear animation for that "RGB Keyboard" flow */
+  animation: rgbShimmer 2s linear infinite !important;
+  
+  /* Gaming fonts usually look better slightly bolder */
+  font-weight: 700 !important;
+  font-family: 'JetBrains Mono', monospace !important; /* Code font for game feel */
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  
+  /* Subtle glow */
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.2));
+}
+
+@keyframes rgbShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+/* ... [KEEP ALL EXISTING CSS ABOVE] ... */
+
+/* =========================================
+   RGB GAMER MODE SHIMMER (Thinking Text)
+   Updated for "Gaming Keyboard" Aesthetic
+   ========================================= */
+
+.rgb-text {
+  /* High Saturation Neon Gradient */
+  background: linear-gradient(
+    135deg, 
+    #ff0000 0%, 
+    #ff7f00 10%, 
+    #ffff00 20%, 
+    #00ff00 30%, 
+    #00ffff 40%, 
+    #0000ff 50%, 
+    #8b00ff 60%, 
+    #ff00ff 70%, 
+    #ff0000 80%,
+    #ff7f00 90%,
+    #ffff00 100%
+  ) !important;
+  
+  /* Large background size to allow smooth flowing */
+  background-size: 300% 100% !important;
+  
+  /* Clip background to text */
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  
+  /* Make text fill transparent */
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  
+  /* Fast, linear animation for the "Wave" effect */
+  animation: rgbKeyboardWave 2s linear infinite !important;
+  
+  /* Typography Enhancements */
+  font-weight: 800 !important;
+  font-family: 'JetBrains Mono', monospace !important;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  
+  /* The "Backlight" Glow */
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.3));
+}
+
+@keyframes rgbKeyboardWave {
+  0% { background-position: 100% 0; }
+  100% { background-position: -200% 0; }
+}
+/* =========================================
+   RGB GAMER MODE SHIMMER (Thinking Text)
+   The "Mechanical Keyboard" Wave Effect
+   ========================================= */
+
+.rgb-text {
+  /* 1. Full Spectrum Gradient (Seamlessly looping) */
+  /* Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Purple -> Magenta -> Red */
+  background: linear-gradient(
+    to right,
+    #ff0000 0%,
+    #ff8000 12.5%,
+    #ffff00 25%,
+    #00ff00 37.5%,
+    #00ffff 50%,
+    #0000ff 62.5%,
+    #8000ff 75%,
+    #ff00ff 87.5%,
+    #ff0000 100%
+  ) !important;
+
+  /* 2. Size needs to be larger (200%) to allow the background to slide smoothly */
+  background-size: 200% auto !important;
+
+  /* 3. Clip the background to the text */
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  
+  /* 4. Make the text itself transparent */
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  
+  /* 5. The Animation: 
+     - 2s duration = fast, energetic wave
+     - linear = constant speed (no easing/bouncing)
+     - infinite = loops forever 
+  */
+  animation: rgbKeyboardFlow 2s linear infinite !important;
+  
+  /* 6. Gamer Aesthetics */
+  font-family: 'JetBrains Mono', monospace !important;
+  font-weight: 900 !important; /* Extra Bold */
+  letter-spacing: 3px !important; /* Wide letter spacing */
+  text-transform: uppercase !important;
+  
+  /* 7. The Backlight Glow */
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.4)) !important;
+}
+
+/* Slide the background from 0% to 200% to create the moving wave */
+@keyframes rgbKeyboardFlow {
+  0% {
+    background-position: 0% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+/* --- SECRET VAULT STYLES --- */
+.vault-overlay {
+    position: absolute; inset: 0;
+    background: rgba(0, 0, 0, 0.95);
+    z-index: 9999;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(10px);
+}
+.vault-container {
+    width: 600px; max-width: 95vw; height: 80vh;
+    background: #0a0a0a; border: 1px solid #333; border-radius: 16px;
+    display: flex; flex-direction: column; box-shadow: 0 0 50px rgba(0, 255, 0, 0.1);
+}
+.vault-header {
+    padding: 16px 20px; border-bottom: 1px solid #222;
+    display: flex; justify-content: space-between; align-items: center;
+    background: #111; border-radius: 16px 16px 0 0;
+}
+.vault-title {
+    font-family: 'JetBrains Mono', monospace; color: #4CAF50;
+    font-weight: 700; display: flex; align-items: center; gap: 10px;
+}
+.vault-status {
+    width: 8px; height: 8px; background: #4CAF50;
+    border-radius: 50%; box-shadow: 0 0 5px #4CAF50;
+    animation: pulse-green 2s infinite;
+}
+@keyframes pulse-green { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+.vault-messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.vault-msg { max-width: 80%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.5; word-wrap: break-word; }
+.vault-msg.mine { align-self: flex-end; background: #1e3a20; color: #a5d6a7; border: 1px solid #2e5c31; }
+.vault-msg.theirs { align-self: flex-start; background: #222; color: #ccc; border: 1px solid #333; }
+.vault-sender { font-size: 10px; margin-bottom: 4px; opacity: 0.6; font-weight: bold; }
+.vault-composer { padding: 16px; border-top: 1px solid #222; display: flex; gap: 10px; }
+#vaultInput { flex: 1; background: #111; border: 1px solid #333; color: #fff; padding: 10px 14px; border-radius: 8px; font-family: 'JetBrains Mono', monospace; outline: none; }
+#vaultInput:focus { border-color: #4CAF50; }

@@ -609,6 +609,58 @@ def ask():
             yield json.dumps({"error": f"{str(e)}" }) + "\n"
 
     return Response(stream_with_context(generate()), mimetype="application/json")
+# --- SECRET VAULT LOGIC ---
+VAULT_FILE = os.path.join(current_dir, "vault_history.json")
+ALLOWED_VAULT_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
+
+def load_vault_messages():
+    if not os.path.exists(VAULT_FILE): return []
+    try:
+        with open(VAULT_FILE, 'r') as f: return json.load(f)
+    except: return []
+
+def save_vault_message(msg):
+    msgs = load_vault_messages()
+    msgs.append(msg)
+    msgs = msgs[-100:] # Keep last 100 messages
+    try:
+        with open(VAULT_FILE, 'w') as f: json.dump(msgs, f)
+    except Exception as e: print(f"Vault save error: {e}")
+
+@app.route("/api/vault/auth", methods=["POST"])
+def vault_auth():
+    user = session.get('user')
+    if not user: return jsonify({"authorized": False})
+    email = user.get('email')
+    if email in ALLOWED_VAULT_USERS:
+        return jsonify({"authorized": True, "user": email})
+    return jsonify({"authorized": False})
+
+@app.route("/api/vault/messages", methods=["GET"])
+def get_vault_messages():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
+        return jsonify({"error": "Unauthorized"}), 403
+    return jsonify(load_vault_messages())
+
+@app.route("/api/vault/send", methods=["POST"])
+def send_vault_message():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
+        return jsonify({"error": "Unauthorized"}), 403
+    data = request.get_json(force=True)
+    content = data.get("content", "").strip()
+    if not content: return jsonify({"error": "Empty"}), 400
+    
+    import time
+    msg_obj = {
+        "sender": user.get('email'),
+        "name": user.get('name', 'Unknown'),
+        "content": content,
+        "timestamp": time.time()
+    }
+    save_vault_message(msg_obj)
+    return jsonify({"ok": True})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)
