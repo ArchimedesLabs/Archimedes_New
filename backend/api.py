@@ -609,7 +609,7 @@ def ask():
             yield json.dumps({"error": f"{str(e)}" }) + "\n"
 
     return Response(stream_with_context(generate()), mimetype="application/json")
-# --- SECRET VAULT LOGIC (DEDICATED MONGO_CHATS) ---
+# --- SECRET VAULT LOGIC (NICKNAMES + MONGO_CHATS FIXED) ---
 VAULT_FILE = os.path.join(current_dir, "vault_history.json")
 ALLOWED_VAULT_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
 
@@ -619,9 +619,8 @@ vault_uri = os.getenv("MONGO_CHATS")
 
 if vault_uri:
     try:
-        # separate connection just for vault chats
         vault_client = MongoClient(vault_uri, serverSelectionTimeoutMS=2000)
-        # Verify connection immediately
+        # Trigger a connection check
         vault_client.server_info()
         print(">> [Vault] Connected to Dedicated DB (MONGO_CHATS)")
     except Exception as e:
@@ -631,71 +630,77 @@ else:
     print(">> [Vault] No MONGO_CHATS env var found. Using local file fallback.")
 
 def get_vault_db():
-    """Returns the dedicated vault database if available."""
     if vault_client:
-        # Uses a specific database name 'archimedes_vault' inside your cluster
         return vault_client.get_database("archimedes_vault")
     return None
 
 def load_vault_messages():
     db = get_vault_db()
-    
-    # 1. Try Dedicated MongoDB
     if db is not None:
         try:
-            # Get last 100 messages
             cursor = db.vault_messages.find({}, {"_id": 0}).sort("timestamp", -1).limit(100)
             return list(cursor)[::-1]
-        except Exception as e:
-            print(f"Vault Mongo Read Error: {e}")
-
-    # 2. Fallback to Local File
-    if not os.path.exists(VAULT_FILE): return []
-    try:
-        with open(VAULT_FILE, 'r') as f: return json.load(f)
-    except: return []
+        except:
+            pass # Fallback to file if DB fails
+            
+    if not os.path.exists(VAULT_FILE): 
+        return []
+        
+    try: 
+        with open(VAULT_FILE, 'r') as f: 
+            return json.load(f)
+    except: 
+        return []
 
 def save_vault_message(msg):
     db = get_vault_db()
-    
-    # 1. Save to Dedicated MongoDB
     if db is not None:
-        try:
+        try: 
             db.vault_messages.insert_one(msg)
             return 
-        except Exception as e:
-            print(f"Vault Mongo Write Error: {e}")
-
-    # 2. Fallback to Local File
+        except: 
+            pass # Fallback to file
+            
     msgs = load_vault_messages()
     msgs.append(msg)
     msgs = msgs[-100:]
     try: 
-        with open(VAULT_FILE, 'w') as f: json.dump(msgs, f)
+        with open(VAULT_FILE, 'w') as f: 
+            json.dump(msgs, f)
     except: 
         pass
 
 def update_user_status(email, name, typing):
     db = get_vault_db()
-    status_data = {
-        "email": email,
-        "name": name,
-        "last_seen": time.time(),
-        "typing": typing
-    }
-
+    status_data = { "email": email, "name": name, "last_seen": time.time(), "typing": typing }
     if db is not None:
         try:
-            db.vault_status.update_one(
-                {"email": email}, 
-                {"$set": status_data}, 
+            db.vault_status.update_one({"email": email}, {"$set": status_data}, upsert=True)
+        except: 
+            pass
+
+def set_partner_nickname(my_email, target_email, nickname):
+    db = get_vault_db()
+    if db is not None:
+        try:
+            db.vault_nicknames.update_one(
+                {"owner": my_email, "target": target_email},
+                {"$set": {"nickname": nickname}},
                 upsert=True
             )
-            return
-        except: pass
+        except: 
+            pass
 
-    # No complex file fallback for real-time status to keep it fast
-    pass 
+def get_partner_nickname(my_email, target_email):
+    db = get_vault_db()
+    if db is not None:
+        try:
+            entry = db.vault_nicknames.find_one({"owner": my_email, "target": target_email})
+            if entry: 
+                return entry.get("nickname")
+        except: 
+            pass
+    return None
 
 def get_partner_status(my_email):
     partner_email = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
@@ -703,20 +708,21 @@ def get_partner_status(my_email):
     
     real_status = None
     db = get_vault_db()
-
     if db is not None:
-        try:
+        try: 
             real_status = db.vault_status.find_one({"email": partner_email}, {"_id": 0})
-        except: pass
+        except: 
+            pass
     
-    # Instant Link (Ghost Profile) if offline or DB unavailable
+    # Fallback / Ghost Profile
     if not real_status:
         pretty_name = partner_email.split('@')[0]
-        return {
-            "name": pretty_name, 
-            "last_seen": 0, 
-            "typing": False
-        }
+        real_status = { "name": pretty_name, "last_seen": 0, "typing": False }
+
+    # NICKNAME OVERRIDE
+    nickname = get_partner_nickname(my_email, partner_email)
+    if nickname:
+        real_status["name"] = nickname
         
     return real_status
 
@@ -725,50 +731,49 @@ def vault_auth():
     user = session.get('user')
     if not user: return jsonify({"authorized": False})
     email = user.get('email')
-    
     if email in ALLOWED_VAULT_USERS:
         return jsonify({"authorized": True, "user": email})
-        
     return jsonify({"authorized": False})
 
 @app.route("/api/vault/heartbeat", methods=["POST"])
 def vault_heartbeat():
     user = session.get('user')
-    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
-        return jsonify({"error": "Unauthorized"}), 403
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: return jsonify({"error": "Unauthorized"}), 403
+    data = request.get_json(force=True)
+    update_user_status(user.get('email'), user.get('name', 'User'), data.get("typing", False))
+    return jsonify({"ok": True})
+
+@app.route("/api/vault/nickname", methods=["POST"])
+def set_nickname_route():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: return jsonify({"error": "Unauthorized"}), 403
     
     data = request.get_json(force=True)
-    typing = data.get("typing", False)
-    update_user_status(user.get('email'), user.get('name', 'User'), typing)
-    return jsonify({"ok": True})
+    nickname = data.get("nickname", "").strip()
+    
+    my_email = user.get('email')
+    partner_email = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
+    
+    if partner_email:
+        set_partner_nickname(my_email, partner_email, nickname)
+        return jsonify({"ok": True})
+    return jsonify({"error": "No partner"}), 400
 
 @app.route("/api/vault/messages", methods=["GET"])
 def get_vault_messages():
     user = session.get('user')
-    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
-        return jsonify({"error": "Unauthorized"}), 403
-    
-    msgs = load_vault_messages()
-    partner = get_partner_status(user.get('email'))
-    
-    return jsonify({"messages": msgs, "partner": partner, "server_time": time.time()})
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: return jsonify({"error": "Unauthorized"}), 403
+    return jsonify({"messages": load_vault_messages(), "partner": get_partner_status(user.get('email')), "server_time": time.time()})
 
 @app.route("/api/vault/send", methods=["POST"])
 def send_vault_message():
     user = session.get('user')
-    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
-        return jsonify({"error": "Unauthorized"}), 403
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: return jsonify({"error": "Unauthorized"}), 403
     data = request.get_json(force=True)
     content = data.get("content", "").strip()
     if not content: return jsonify({"error": "Empty"}), 400
     
-    msg_obj = {
-        "sender": user.get('email'),
-        "name": user.get('name', 'Unknown'),
-        "content": content,
-        "timestamp": time.time()
-    }
-    save_vault_message(msg_obj)
+    save_vault_message({ "sender": user.get('email'), "name": user.get('name', 'Unknown'), "content": content, "timestamp": time.time() })
     update_user_status(user.get('email'), user.get('name', 'User'), False)
     return jsonify({"ok": True})
 if __name__ == "__main__":

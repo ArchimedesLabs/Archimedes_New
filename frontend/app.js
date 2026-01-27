@@ -2344,7 +2344,33 @@ document.getElementById("vaultForm").addEventListener("submit", async (e) => {
 async function sendHeartbeat() {
     try { await fetch('/api/vault/heartbeat', { method: 'POST', body: JSON.stringify({ typing: isTyping }) }); } catch(e) {}
 }
-
+// --- CLICK TO RENAME NICKNAME ---
+const vaultTitleEl = document.getElementById("vaultTitle");
+if (vaultTitleEl) {
+    vaultTitleEl.addEventListener("click", async () => {
+        const span = vaultTitleEl.querySelector("span");
+        const currentName = span ? span.textContent : "Chat";
+        
+        const newName = prompt("Set Nickname for this user:", currentName);
+        
+        if (newName && newName.trim() !== "") {
+            // 1. Optimistic Update (Change text immediately)
+            if (span) span.textContent = newName;
+            
+            // 2. Send to Backend
+            try {
+                await fetch('/api/vault/nickname', {
+                    method: 'POST',
+                    body: JSON.stringify({ nickname: newName.trim() })
+                });
+                // 3. Refresh to confirm
+                loadVaultMessages(); 
+            } catch(e) {
+                console.error("Nickname save failed", e);
+            }
+        }
+    });
+}
 async function loadVaultMessages() {
     try {
         const res = await fetch('/api/vault/messages');
@@ -2358,7 +2384,14 @@ async function loadVaultMessages() {
         const statusEl = document.getElementById("vaultStatus");
         
         if (partner) {
-            titleEl.textContent = partner.name || "Chat";
+            // TARGET THE SPAN ONLY (Preserves the pencil icon)
+            const titleSpan = titleEl.querySelector("span");
+            if (titleSpan) {
+                titleSpan.textContent = partner.name || "Chat";
+            } else {
+                // Fallback if span is missing
+                titleEl.textContent = partner.name || "Chat"; 
+            }
             const diff = serverTime - partner.last_seen;
             let statusText = (diff < 15) ? "Active now" : "Offline";
             if (partner.typing && diff < 15) statusText = "typing...";
