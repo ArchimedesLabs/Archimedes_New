@@ -615,9 +615,11 @@ VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json")
 ALLOWED_VAULT_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
 
 def load_vault_messages():
-    if not os.path.exists(VAULT_FILE): return []
+    if not os.path.exists(VAULT_FILE): 
+        return []
     try:
-        with open(VAULT_FILE, 'r') as f: return json.load(f)
+        with open(VAULT_FILE, 'r') as f: 
+            return json.load(f)
     except: 
         return []
 
@@ -626,7 +628,8 @@ def save_vault_message(msg):
     msgs.append(msg)
     msgs = msgs[-100:]
     try: 
-        with open(VAULT_FILE, 'w') as f: json.dump(msgs, f)
+        with open(VAULT_FILE, 'w') as f: 
+            json.dump(msgs, f)
     except: 
         pass
 
@@ -634,7 +637,8 @@ def update_user_status(email, name, typing):
     status = {}
     if os.path.exists(VAULT_STATUS_FILE):
         try: 
-            with open(VAULT_STATUS_FILE, 'r') as f: status = json.load(f)
+            with open(VAULT_STATUS_FILE, 'r') as f: 
+                status = json.load(f)
         except: 
             pass
     
@@ -644,30 +648,47 @@ def update_user_status(email, name, typing):
         "typing": typing
     }
     try: 
-        with open(VAULT_STATUS_FILE, 'w') as f: json.dump(status, f)
+        with open(VAULT_STATUS_FILE, 'w') as f: 
+            json.dump(status, f)
     except: 
         pass
 
 def get_partner_status(my_email):
-    # Find the other person
+    # 1. Identify the specific partner
     partner_email = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
     if not partner_email: return None
     
+    # 2. Try to get their real status
+    status_data = {}
     if os.path.exists(VAULT_STATUS_FILE):
         try: 
-            with open(VAULT_STATUS_FILE, 'r') as f: status = json.load(f)
-            return status.get(partner_email)
+            with open(VAULT_STATUS_FILE, 'r') as f: 
+                status_data = json.load(f)
         except: 
-            return None
-    return None
+            pass
+    
+    real_status = status_data.get(partner_email)
+    
+    # 3. INSTANT LINK: Return Ghost Profile if offline
+    if not real_status:
+        pretty_name = partner_email.split('@')[0]
+        return {
+            "name": pretty_name, 
+            "last_seen": 0, 
+            "typing": False
+        }
+        
+    return real_status
 
 @app.route("/api/vault/auth", methods=["POST"])
 def vault_auth():
     user = session.get('user')
     if not user: return jsonify({"authorized": False})
     email = user.get('email')
+    
     if email in ALLOWED_VAULT_USERS:
         return jsonify({"authorized": True, "user": email})
+        
     return jsonify({"authorized": False})
 
 @app.route("/api/vault/heartbeat", methods=["POST"])
@@ -690,7 +711,6 @@ def get_vault_messages():
     msgs = load_vault_messages()
     partner = get_partner_status(user.get('email'))
     
-    # Return both messages AND partner status in one call
     return jsonify({"messages": msgs, "partner": partner, "server_time": time.time()})
 
 @app.route("/api/vault/send", methods=["POST"])
@@ -709,7 +729,6 @@ def send_vault_message():
         "timestamp": time.time()
     }
     save_vault_message(msg_obj)
-    # Reset typing status to false immediately after sending
     update_user_status(user.get('email'), user.get('name', 'User'), False)
     return jsonify({"ok": True})
 if __name__ == "__main__":
