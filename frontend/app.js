@@ -2047,7 +2047,7 @@ function hideThinkingBlock() {
   if (!block) return;
   block.classList.add("hidden");
 }
-/* --- ULTRA-SECURE VAULT LOGIC (INSTANT LOCK EDITION) --- */
+/* --- ULTRA-SECURE VAULT LOGIC (AUTO-RESET EDITION) --- */
 let vaultInterval = null;
 let heartbeatInterval = null;
 let securityLoop = null;
@@ -2060,7 +2060,7 @@ let faceMatcher = null;
 let modelsLoaded = false;
 const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
 
-// Security Config
+// Config
 const SNATCH_THRESHOLD_PX = 150; 
 
 async function checkVaultAccess() {
@@ -2089,7 +2089,12 @@ async function initBiometrics() {
     vid.classList.remove("mini-cam"); 
     scanner.classList.remove("denied");
     
-    status.textContent = "LOADING SECURITY PROTOCOLS...";
+    // Reset any previous "Reset" buttons
+    const oldBtn = document.getElementById("resetFaceBtn");
+    if(oldBtn) oldBtn.remove();
+
+    status.textContent = "LOADING PROTOCOLS...";
+    status.style.color = "#10b981";
 
     try {
         if (!modelsLoaded) {
@@ -2102,7 +2107,7 @@ async function initBiometrics() {
         const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
         vid.srcObject = stream;
         
-        status.textContent = "SCANNING...";
+        status.textContent = "SEARCHING FOR FACE...";
         
         vid.onloadedmetadata = () => {
              vid.play();
@@ -2121,30 +2126,32 @@ async function performAuthentication(videoEl) {
     
     const savedDescriptorStr = localStorage.getItem(`faceID_${vaultUserEmail}`);
     
-    // --- MODE A: FIRST TIME REGISTRATION (FASTER) ---
+    // --- MODE A: REGISTRATION (If no face saved) ---
     if (!savedDescriptorStr) {
-        status.textContent = "REGISTERING FACE...";
+        status.textContent = "NEW USER DETECTED. HOLD STILL TO REGISTER.";
         status.style.color = "#4D6BFE";
         
-        // CHANGED: Reduced wait time from 2000ms to 100ms
         setTimeout(async () => {
             const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
             if (detection) {
                 const descriptor = Array.from(detection.descriptor);
                 localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
                 
-                status.textContent = "REGISTERED.";
+                // CRITICAL FIX: Update memory immediately so we don't lock ourselves out
+                faceMatcher = new faceapi.FaceMatcher(detection.descriptor, 0.6);
+                
+                status.textContent = "REGISTRATION COMPLETE.";
                 status.style.color = "#10b981";
-                setTimeout(unlockVault, 500); // Unlock faster
+                setTimeout(unlockVault, 500);
             } else {
-                status.textContent = "NO FACE. RETRYING...";
-                setTimeout(() => performAuthentication(videoEl), 200); // Retry faster
+                status.textContent = "NO FACE SEEN. RETRYING...";
+                setTimeout(() => performAuthentication(videoEl), 200);
             }
-        }, 100); 
+        }, 500); 
         return;
     }
 
-    // --- MODE B: VERIFICATION ---
+    // --- MODE B: VERIFICATION (If face exists) ---
     const savedDescriptor = new Float32Array(JSON.parse(savedDescriptorStr));
     faceMatcher = new faceapi.FaceMatcher(savedDescriptor, 0.6);
     
@@ -2156,22 +2163,47 @@ async function performAuthentication(videoEl) {
             const match = faceMatcher.findBestMatch(detection.descriptor);
             if (match.distance < 0.55) { 
                 clearInterval(checkLoop);
-                status.textContent = "IDENTITY CONFIRMED";
+                status.textContent = "ACCESS GRANTED";
                 status.style.color = "#10b981";
                 setTimeout(unlockVault, 500);
             } else {
-                status.textContent = "IDENTITY MISMATCH";
+                status.textContent = "UNAUTHORIZED FACE";
+                status.style.color = "#ef4444";
                 scanner.classList.add("denied");
+                
+                // --- NEW: AUTO-RESET OPTION ---
+                if (!document.getElementById("resetFaceBtn")) {
+                    const btn = document.createElement("button");
+                    btn.id = "resetFaceBtn";
+                    btn.textContent = "RESET ID";
+                    btn.style.marginTop = "10px";
+                    btn.style.padding = "8px 16px";
+                    btn.style.background = "#ef4444";
+                    btn.style.border = "none";
+                    btn.style.color = "white";
+                    btn.style.borderRadius = "4px";
+                    btn.style.cursor = "pointer";
+                    btn.onclick = () => {
+                        localStorage.removeItem(`faceID_${vaultUserEmail}`);
+                        clearInterval(checkLoop);
+                        status.textContent = "IDENTITY CLEARED. RESTARTING...";
+                        status.style.color = "#4D6BFE";
+                        btn.remove();
+                        scanner.classList.remove("denied");
+                        setTimeout(() => performAuthentication(videoEl), 1000);
+                    };
+                    status.parentNode.appendChild(btn);
+                }
             }
         } else {
             attempts++;
-            if(attempts > 20) { 
+            if(attempts > 30) { 
                 clearInterval(checkLoop);
-                alert("Timeout: No face detected.");
+                status.textContent = "TIMEOUT";
                 closeVault();
             }
         }
-    }, 200); // Check faster (200ms)
+    }, 200);
 }
 
 function unlockVault() {
@@ -2198,7 +2230,6 @@ function startSecurityLoop() {
     
     let lastFaceCenter = null;
     
-    // CHANGED: Loop runs every 100ms for INSTANT reaction
     securityLoop = setInterval(async () => {
         if(vid.paused || vid.ended) return;
         
@@ -2215,7 +2246,7 @@ function startSecurityLoop() {
                 const movement = Math.sqrt(deltaX**2 + deltaY**2);
                 
                 if (movement > SNATCH_THRESHOLD_PX) {
-                    emergencyLock("SUDDEN MOVEMENT DETECTED");
+                    emergencyLock("SUDDEN MOVEMENT");
                     return;
                 }
             }
@@ -2225,28 +2256,25 @@ function startSecurityLoop() {
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
                 if (match.distance > 0.6) { 
-                    emergencyLock("UNAUTHORIZED FACE DETECTED");
+                    emergencyLock("UNAUTHORIZED FACE");
                     return;
                 }
             }
             
-            // Pulse green to show "Secure"
             vid.style.borderColor = "#10b981";
 
         } else {
-            // 3. INSTANT LOCK if face is gone
-            // No delay, no grace period.
+            // 3. Lost Face Lock
             emergencyLock("VISUAL CONTACT LOST");
         }
 
-    }, 100); 
+    }, 200); 
 }
 
 function emergencyLock(reason) {
     closeVault();
-    // Be careful with alerts in instant loops, console is safer to prevent spam
     console.warn("SECURITY LOCK: " + reason);
-    alert("SECURITY LOCK: " + reason);
+    // Alert removed for cleaner UX, just closes the vault
 }
 
 function closeVault() {

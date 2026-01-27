@@ -609,67 +609,107 @@ def ask():
             yield json.dumps({"error": f"{str(e)}" }) + "\n"
 
     return Response(stream_with_context(generate()), mimetype="application/json")
-# --- SECRET VAULT LOGIC ---
+# --- SECRET VAULT LOGIC (DEDICATED MONGO_CHATS) ---
 VAULT_FILE = os.path.join(current_dir, "vault_history.json")
-VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json")
 ALLOWED_VAULT_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
 
-def load_vault_messages():
-    if not os.path.exists(VAULT_FILE): 
-        return []
+# Initialize Dedicated Vault Client
+vault_client = None
+vault_uri = os.getenv("MONGO_CHATS")
+
+if vault_uri:
     try:
-        with open(VAULT_FILE, 'r') as f: 
-            return json.load(f)
-    except: 
-        return []
+        # separate connection just for vault chats
+        vault_client = MongoClient(vault_uri, serverSelectionTimeoutMS=2000)
+        # Verify connection immediately
+        vault_client.server_info()
+        print(">> [Vault] Connected to Dedicated DB (MONGO_CHATS)")
+    except Exception as e:
+        print(f">> [Vault] Warning: MONGO_CHATS connection failed: {e}")
+        vault_client = None
+else:
+    print(">> [Vault] No MONGO_CHATS env var found. Using local file fallback.")
+
+def get_vault_db():
+    """Returns the dedicated vault database if available."""
+    if vault_client:
+        # Uses a specific database name 'archimedes_vault' inside your cluster
+        return vault_client.get_database("archimedes_vault")
+    return None
+
+def load_vault_messages():
+    db = get_vault_db()
+    
+    # 1. Try Dedicated MongoDB
+    if db is not None:
+        try:
+            # Get last 100 messages
+            cursor = db.vault_messages.find({}, {"_id": 0}).sort("timestamp", -1).limit(100)
+            return list(cursor)[::-1]
+        except Exception as e:
+            print(f"Vault Mongo Read Error: {e}")
+
+    # 2. Fallback to Local File
+    if not os.path.exists(VAULT_FILE): return []
+    try:
+        with open(VAULT_FILE, 'r') as f: return json.load(f)
+    except: return []
 
 def save_vault_message(msg):
+    db = get_vault_db()
+    
+    # 1. Save to Dedicated MongoDB
+    if db is not None:
+        try:
+            db.vault_messages.insert_one(msg)
+            return 
+        except Exception as e:
+            print(f"Vault Mongo Write Error: {e}")
+
+    # 2. Fallback to Local File
     msgs = load_vault_messages()
     msgs.append(msg)
     msgs = msgs[-100:]
     try: 
-        with open(VAULT_FILE, 'w') as f: 
-            json.dump(msgs, f)
+        with open(VAULT_FILE, 'w') as f: json.dump(msgs, f)
     except: 
         pass
 
 def update_user_status(email, name, typing):
-    status = {}
-    if os.path.exists(VAULT_STATUS_FILE):
-        try: 
-            with open(VAULT_STATUS_FILE, 'r') as f: 
-                status = json.load(f)
-        except: 
-            pass
-    
-    status[email] = {
+    db = get_vault_db()
+    status_data = {
+        "email": email,
         "name": name,
         "last_seen": time.time(),
         "typing": typing
     }
-    try: 
-        with open(VAULT_STATUS_FILE, 'w') as f: 
-            json.dump(status, f)
-    except: 
-        pass
+
+    if db is not None:
+        try:
+            db.vault_status.update_one(
+                {"email": email}, 
+                {"$set": status_data}, 
+                upsert=True
+            )
+            return
+        except: pass
+
+    # No complex file fallback for real-time status to keep it fast
+    pass 
 
 def get_partner_status(my_email):
-    # 1. Identify the specific partner
     partner_email = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
     if not partner_email: return None
     
-    # 2. Try to get their real status
-    status_data = {}
-    if os.path.exists(VAULT_STATUS_FILE):
-        try: 
-            with open(VAULT_STATUS_FILE, 'r') as f: 
-                status_data = json.load(f)
-        except: 
-            pass
+    real_status = None
+    db = get_vault_db()
+
+    if db is not None:
+        try:
+            real_status = db.vault_status.find_one({"email": partner_email}, {"_id": 0})
+        except: pass
     
-    real_status = status_data.get(partner_email)
-    
-    # 3. INSTANT LINK: Return Ghost Profile if offline
+    # Instant Link (Ghost Profile) if offline or DB unavailable
     if not real_status:
         pretty_name = partner_email.split('@')[0]
         return {
