@@ -612,7 +612,7 @@ def ask():
 # --- SECRET VAULT LOGIC (ROBUST STATUS + MONGO) ---
 VAULT_FILE = os.path.join(current_dir, "vault_history.json")
 VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json") # <--- NEW FILE FOR STATUS
-ALLOWED_VAULT_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
+ALLOWED_VAULT_USERS = ["kamnapatel693@gmail.com", "advitwastaken@gmail.com"]
 
 # Initialize Dedicated Vault Client
 vault_client = None
