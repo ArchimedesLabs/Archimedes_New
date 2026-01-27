@@ -2337,11 +2337,15 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
   }
 }
 /* --- SECRET VAULT STYLES (MESSENGER STYLE) --- */
+/* Find this block and update 'position' */
 .vault-overlay {
-    position: absolute; inset: 0;
+    position: fixed; /* CHANGED from absolute */
+    inset: 0;
     background: rgba(0, 0, 0, 0.8);
     z-index: 9999;
-    display: flex; align-items: center; justify-content: center;
+    display: flex; 
+    align-items: center; 
+    justify-content: center;
     backdrop-filter: blur(8px);
     animation: fadeIn 0.3s ease;
 }
@@ -2435,11 +2439,18 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
     display: flex; gap: 10px; align-items: center;
 }
 
+/* Find this block and update 'font-size' */
 #vaultInput {
-    flex: 1; background: #2e2e31;
-    border: 1px solid transparent; color: #fff;
-    padding: 10px 16px; border-radius: 99px;
-    font-family: 'Inter', sans-serif; outline: none; transition: all 0.2s;
+    flex: 1; 
+    background: #2e2e31;
+    border: 1px solid transparent; 
+    color: #fff;
+    padding: 10px 16px; 
+    border-radius: 99px;
+    font-family: 'Inter', sans-serif; 
+    outline: none; 
+    transition: all 0.2s;
+    font-size: 16px; /* CHANGED from 14px to prevent zoom */
 }
 #vaultInput:focus { background: #3f3f46; }
 /* --- BIOMETRIC SCANNER STYLES --- */
@@ -2488,4 +2499,37 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
     border: 2px solid rgba(255,255,255,0.2) !important;
     opacity: 0.4; pointer-events: none; z-index: 50;
     box-shadow: none !important;
+}
+/* Mobile Keyboard Adjustment */
+@media (max-height: 500px) {
+    .vault-container {
+        height: 100%; /* Use full available height */
+        border-radius: 0; /* Remove corners to save space */
+        width: 100%;
+        max-width: 100%;
+        border: none;
+    }
+}
+/* --- VAULT SEND BUTTON FIXES --- */
+.vault-composer .btn.primary {
+    width: auto;          /* Allow button to expand for text */
+    padding: 0 20px;      /* Comfortable padding */
+    border-radius: 99px;  /* Pill shape */
+    font-size: 14px;      /* Readable text size */
+    font-weight: 600;
+}
+
+/* Ensure disabled state (Grey) applies correctly */
+.vault-composer .btn.primary:not(.can-send) {
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.3);
+    cursor: default;
+    box-shadow: none;
+}
+
+/* Active State (Blue) */
+.vault-composer .btn.primary.can-send {
+    background: #4D6BFE;
+    color: #fff;
+    box-shadow: 0 4px 15px rgba(77, 107, 254, 0.4);
 }

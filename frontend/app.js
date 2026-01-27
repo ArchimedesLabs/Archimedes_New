@@ -2322,22 +2322,44 @@ document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
 
 // --- TYPING & SEND LOGIC ---
 const vInput = document.getElementById("vaultInput");
-if(vInput) {
+const vForm = document.getElementById("vaultForm");
+const vSendBtn = vForm ? vForm.querySelector("button") : null;
+
+// Initialize: Grey out button if empty on load
+if (vSendBtn && vInput && vInput.value.trim() === "") {
+    vSendBtn.classList.remove("can-send");
+}
+
+if (vInput) {
     vInput.addEventListener("input", () => {
+        // 1. Heartbeat Logic (Keep partner updated)
         if (!isTyping) { isTyping = true; sendHeartbeat(); }
         if (typingTimeout) clearTimeout(typingTimeout);
         typingTimeout = setTimeout(() => { isTyping = false; sendHeartbeat(); }, 2000);
+
+        // 2. Button Color Logic (Toggle Blue/Grey)
+        if (vSendBtn) {
+            if (vInput.value.trim().length > 0) {
+                vSendBtn.classList.add("can-send");
+            } else {
+                vSendBtn.classList.remove("can-send");
+            }
+        }
     });
 }
 
-const vForm = document.getElementById("vaultForm");
-if(vForm) {
+if (vForm) {
     vForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         const content = vInput.value.trim();
         if (!content) return;
+        
         vInput.value = "";
         isTyping = false; 
+        
+        // Reset button to Grey immediately
+        if (vSendBtn) vSendBtn.classList.remove("can-send");
+
         await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify({ content: content }) });
         loadVaultMessages();
     });
@@ -2384,17 +2406,54 @@ async function loadVaultMessages() {
         const statusEl = document.getElementById("vaultStatus");
         
         if (partner) {
+            // Update Title (Preserve Icon)
             const titleSpan = titleEl.querySelector("span");
             if (titleSpan) {
                 titleSpan.textContent = partner.name || "Chat";
             } else {
                 titleEl.textContent = partner.name || "Chat"; 
             }
+
+            // --- NEW LAST SEEN LOGIC ---
             const diff = serverTime - partner.last_seen;
-            let statusText = (diff < 15) ? "Active now" : "Offline";
-            if (partner.typing && diff < 15) statusText = "typing...";
+            let statusText = "Offline";
+            let isActive = false;
+
+            if (diff < 20) { // 20 seconds buffer for "Active Now"
+                statusText = "Active now";
+                isActive = true;
+            } else {
+                // Convert timestamp to Date object
+                const date = new Date(partner.last_seen * 1000);
+                const now = new Date();
+                
+                // Format Time (e.g., "4:30 PM")
+                const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+                // Check Days
+                const isToday = date.toDateString() === now.toDateString();
+                const yesterday = new Date(now);
+                yesterday.setDate(now.getDate() - 1);
+                const isYesterday = date.toDateString() === yesterday.toDateString();
+
+                if (isToday) {
+                    statusText = `Last seen ${timeStr}`;
+                } else if (isYesterday) {
+                    statusText = `Last seen ${timeStr} Yesterday`;
+                } else {
+                    statusText = `Last seen ${date.toLocaleDateString()}`;
+                }
+            }
+
+            // Typing Override
+            if (partner.typing && diff < 20) {
+                statusText = "typing...";
+                isActive = true;
+            }
+
             statusEl.textContent = statusText;
-            statusEl.className = (diff < 15) ? "vault-subtitle active" : "vault-subtitle";
+            statusEl.className = isActive ? "vault-subtitle active" : "vault-subtitle";
+            
         } else {
             const titleSpan = titleEl.querySelector("span");
             if (titleSpan) titleSpan.textContent = "Waiting...";
@@ -2419,12 +2478,15 @@ async function loadVaultMessages() {
             lastSender = msg.sender;
             container.appendChild(div);
         });
-        if (partner && partner.typing && (serverTime - partner.last_seen < 15)) {
+        
+        // Show Typing Bubble
+        if (partner && partner.typing && (serverTime - partner.last_seen < 20)) {
              const typingDiv = document.createElement("div");
              typingDiv.className = "typing-indicator";
              typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
              container.appendChild(typingDiv);
         }
+        
         container.scrollTop = container.scrollHeight;
     } catch(e) {}
 }
