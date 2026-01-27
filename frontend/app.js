@@ -2405,68 +2405,54 @@ async function loadVaultMessages() {
         const titleEl = document.getElementById("vaultTitle");
         const statusEl = document.getElementById("vaultStatus");
         
+        // --- 1. HEADER LOGIC ---
         if (partner) {
-            // Update Title (Preserve Icon)
             const titleSpan = titleEl.querySelector("span");
-            if (titleSpan) {
-                titleSpan.textContent = partner.name || "Chat";
-            } else {
-                titleEl.textContent = partner.name || "Chat"; 
-            }
+            if (titleSpan) titleSpan.textContent = partner.name || "Chat";
+            else titleEl.textContent = partner.name || "Chat"; 
 
-            // --- NEW LAST SEEN LOGIC ---
             const diff = serverTime - partner.last_seen;
             let statusText = "Offline";
             let isActive = false;
 
-            if (diff < 20) { // 20 seconds buffer for "Active Now"
+            if (diff < 20) {
                 statusText = "Active now";
                 isActive = true;
             } else {
-                // Convert timestamp to Date object
                 const date = new Date(partner.last_seen * 1000);
                 const now = new Date();
-                
-                // Format Time (e.g., "4:30 PM")
                 const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-
-                // Check Days
                 const isToday = date.toDateString() === now.toDateString();
-                const yesterday = new Date(now);
-                yesterday.setDate(now.getDate() - 1);
-                const isYesterday = date.toDateString() === yesterday.toDateString();
-
-                if (isToday) {
-                    statusText = `Last seen ${timeStr}`;
-                } else if (isYesterday) {
-                    statusText = `Last seen ${timeStr} Yesterday`;
-                } else {
-                    statusText = `Last seen ${date.toLocaleDateString()}`;
-                }
+                statusText = isToday ? `Last seen ${timeStr}` : `Last seen ${date.toLocaleDateString()}`;
             }
 
-            // Typing Override
             if (partner.typing && diff < 20) {
                 statusText = "typing...";
                 isActive = true;
             }
-
             statusEl.textContent = statusText;
             statusEl.className = isActive ? "vault-subtitle active" : "vault-subtitle";
-            
-        } else {
-            const titleSpan = titleEl.querySelector("span");
-            if (titleSpan) titleSpan.textContent = "Waiting...";
-            statusEl.textContent = "No partner connected";
         }
 
+        // --- 2. MARK SEEN LOGIC ---
+        // If the VERY LAST message is from them, and it's not seen yet, tell server "I saw it"
+        if (messages.length > 0) {
+            const lastMsg = messages[messages.length - 1];
+            if (lastMsg.sender !== vaultUserEmail && !lastMsg.seen) {
+                fetch('/api/vault/seen', { method: 'POST' });
+            }
+        }
+
+        // --- 3. RENDER MESSAGES ---
         const container = document.getElementById("vaultMessages");
         container.innerHTML = "";
         let lastSender = null;
         
-        messages.forEach(msg => {
+        messages.forEach((msg, index) => {
             const div = document.createElement("div");
             const isMe = msg.sender === vaultUserEmail;
+            
+            // Render Message Bubble
             div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
             let timeStr = "";
             if(msg.timestamp) {
@@ -2475,11 +2461,25 @@ async function loadVaultMessages() {
             }
             div.innerHTML = `<div>${msg.content}</div><div class="vault-meta">${timeStr}</div>`;
             if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
-            lastSender = msg.sender;
+            
             container.appendChild(div);
+
+            // --- SEEN STATUS RENDER ---
+            // Only show "Seen" if:
+            // 1. It is MY message
+            // 2. It is the LAST message in the chat
+            // 3. It has been marked seen by the server
+            if (isMe && index === messages.length - 1 && msg.seen) {
+                const seenDiv = document.createElement("div");
+                seenDiv.className = "seen-status";
+                seenDiv.textContent = "Seen";
+                container.appendChild(seenDiv);
+            }
+
+            lastSender = msg.sender;
         });
         
-        // Show Typing Bubble
+        // Typing Indicator
         if (partner && partner.typing && (serverTime - partner.last_seen < 20)) {
              const typingDiv = document.createElement("div");
              typingDiv.className = "typing-indicator";

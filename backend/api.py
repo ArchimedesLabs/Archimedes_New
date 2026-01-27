@@ -758,6 +758,43 @@ def set_nickname_route():
         set_partner_nickname(my_email, partner_email, nickname)
         return jsonify({"ok": True})
     return jsonify({"error": "No partner"}), 400
+@app.route("/api/vault/seen", methods=["POST"])
+def mark_seen_route():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    my_email = user.get('email')
+    db = get_vault_db()
+    
+    # 1. MongoDB Update
+    if db is not None:
+        try:
+            # Mark all messages sent by the PARTNER (not me) as seen
+            db.vault_messages.update_many(
+                {"sender": {"$ne": my_email}, "seen": False},
+                {"$set": {"seen": True}}
+            )
+        except: pass
+
+    # 2. Local File Fallback
+    try:
+        if os.path.exists(VAULT_FILE):
+            with open(VAULT_FILE, 'r') as f: 
+                msgs = json.load(f)
+            
+            updated = False
+            for m in msgs:
+                if m.get("sender") != my_email and not m.get("seen", False):
+                    m["seen"] = True
+                    updated = True
+            
+            if updated:
+                with open(VAULT_FILE, 'w') as f: 
+                    json.dump(msgs, f)
+    except: pass
+
+    return jsonify({"ok": True})
 
 @app.route("/api/vault/messages", methods=["GET"])
 def get_vault_messages():
@@ -768,12 +805,23 @@ def get_vault_messages():
 @app.route("/api/vault/send", methods=["POST"])
 def send_vault_message():
     user = session.get('user')
-    if not user or user.get('email') not in ALLOWED_VAULT_USERS: return jsonify({"error": "Unauthorized"}), 403
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
+        return jsonify({"error": "Unauthorized"}), 403
+    
     data = request.get_json(force=True)
     content = data.get("content", "").strip()
     if not content: return jsonify({"error": "Empty"}), 400
     
-    save_vault_message({ "sender": user.get('email'), "name": user.get('name', 'Unknown'), "content": content, "timestamp": time.time() })
+    # Define the message object explicitly
+    msg_obj = {
+        "sender": user.get('email'),
+        "name": user.get('name', 'Unknown'),
+        "content": content,
+        "timestamp": time.time(),
+        "seen": False  # <--- NEW FIELD ADDED HERE
+    }
+    
+    save_vault_message(msg_obj)
     update_user_status(user.get('email'), user.get('name', 'User'), False)
     return jsonify({"ok": True})
 if __name__ == "__main__":
