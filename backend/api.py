@@ -611,21 +611,55 @@ def ask():
     return Response(stream_with_context(generate()), mimetype="application/json")
 # --- SECRET VAULT LOGIC ---
 VAULT_FILE = os.path.join(current_dir, "vault_history.json")
+VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json")
 ALLOWED_VAULT_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
 
 def load_vault_messages():
     if not os.path.exists(VAULT_FILE): return []
     try:
         with open(VAULT_FILE, 'r') as f: return json.load(f)
-    except: return []
+    except: 
+        return []
 
 def save_vault_message(msg):
     msgs = load_vault_messages()
     msgs.append(msg)
-    msgs = msgs[-100:] # Keep last 100 messages
-    try:
+    msgs = msgs[-100:]
+    try: 
         with open(VAULT_FILE, 'w') as f: json.dump(msgs, f)
-    except Exception as e: print(f"Vault save error: {e}")
+    except: 
+        pass
+
+def update_user_status(email, name, typing):
+    status = {}
+    if os.path.exists(VAULT_STATUS_FILE):
+        try: 
+            with open(VAULT_STATUS_FILE, 'r') as f: status = json.load(f)
+        except: 
+            pass
+    
+    status[email] = {
+        "name": name,
+        "last_seen": time.time(),
+        "typing": typing
+    }
+    try: 
+        with open(VAULT_STATUS_FILE, 'w') as f: json.dump(status, f)
+    except: 
+        pass
+
+def get_partner_status(my_email):
+    # Find the other person
+    partner_email = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
+    if not partner_email: return None
+    
+    if os.path.exists(VAULT_STATUS_FILE):
+        try: 
+            with open(VAULT_STATUS_FILE, 'r') as f: status = json.load(f)
+            return status.get(partner_email)
+        except: 
+            return None
+    return None
 
 @app.route("/api/vault/auth", methods=["POST"])
 def vault_auth():
@@ -636,12 +670,28 @@ def vault_auth():
         return jsonify({"authorized": True, "user": email})
     return jsonify({"authorized": False})
 
+@app.route("/api/vault/heartbeat", methods=["POST"])
+def vault_heartbeat():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    data = request.get_json(force=True)
+    typing = data.get("typing", False)
+    update_user_status(user.get('email'), user.get('name', 'User'), typing)
+    return jsonify({"ok": True})
+
 @app.route("/api/vault/messages", methods=["GET"])
 def get_vault_messages():
     user = session.get('user')
     if not user or user.get('email') not in ALLOWED_VAULT_USERS:
         return jsonify({"error": "Unauthorized"}), 403
-    return jsonify(load_vault_messages())
+    
+    msgs = load_vault_messages()
+    partner = get_partner_status(user.get('email'))
+    
+    # Return both messages AND partner status in one call
+    return jsonify({"messages": msgs, "partner": partner, "server_time": time.time()})
 
 @app.route("/api/vault/send", methods=["POST"])
 def send_vault_message():
@@ -652,7 +702,6 @@ def send_vault_message():
     content = data.get("content", "").strip()
     if not content: return jsonify({"error": "Empty"}), 400
     
-    import time
     msg_obj = {
         "sender": user.get('email'),
         "name": user.get('name', 'Unknown'),
@@ -660,7 +709,8 @@ def send_vault_message():
         "timestamp": time.time()
     }
     save_vault_message(msg_obj)
+    # Reset typing status to false immediately after sending
+    update_user_status(user.get('email'), user.get('name', 'User'), False)
     return jsonify({"ok": True})
-
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)

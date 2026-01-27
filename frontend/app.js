@@ -2047,9 +2047,12 @@ function hideThinkingBlock() {
   if (!block) return;
   block.classList.add("hidden");
 }
-/* --- SECRET VAULT LOGIC --- */
+/* --- SECRET VAULT LOGIC (MESSENGER EDITION) --- */
 let vaultInterval = null;
+let heartbeatInterval = null;
 let vaultUserEmail = "";
+let isTyping = false;
+let typingTimeout = null;
 
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
@@ -2068,32 +2071,109 @@ async function checkVaultAccess() {
 function openVault() {
     document.getElementById("secretVault").style.display = "flex";
     loadVaultMessages();
+    
+    // Poll for messages & status every 2s
     if (vaultInterval) clearInterval(vaultInterval);
     vaultInterval = setInterval(loadVaultMessages, 2000);
+    
+    // Send heartbeat immediately and every 5s
+    sendHeartbeat();
+    if (heartbeatInterval) clearInterval(heartbeatInterval);
+    heartbeatInterval = setInterval(sendHeartbeat, 5000);
+    
     document.getElementById("vaultInput").focus();
 }
 
-document.getElementById("closeVaultBtn").addEventListener("click", () => {
+function closeVault() {
     document.getElementById("secretVault").style.display = "none";
     if (vaultInterval) clearInterval(vaultInterval);
+    if (heartbeatInterval) clearInterval(heartbeatInterval);
+}
+
+document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
+
+// --- TYPING DETECTION ---
+const vInput = document.getElementById("vaultInput");
+vInput.addEventListener("input", () => {
+    if (!isTyping) {
+        isTyping = true;
+        sendHeartbeat(); // Notify immediately that I started typing
+    }
+    // Debounce: Stop typing flag after 2s of no input
+    if (typingTimeout) clearTimeout(typingTimeout);
+    typingTimeout = setTimeout(() => {
+        isTyping = false;
+        sendHeartbeat(); // Notify that I stopped
+    }, 2000);
 });
 
 document.getElementById("vaultForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const input = document.getElementById("vaultInput");
-    const content = input.value.trim();
+    const content = vInput.value.trim();
     if (!content) return;
-    input.value = "";
+    
+    vInput.value = "";
+    isTyping = false; // Reset typing flag on send
+    if(typingTimeout) clearTimeout(typingTimeout);
+    
     await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify({ content: content }) });
-    loadVaultMessages();
+    loadVaultMessages(); // Instant refresh
 });
+
+async function sendHeartbeat() {
+    try {
+        await fetch('/api/vault/heartbeat', {
+            method: 'POST',
+            body: JSON.stringify({ typing: isTyping })
+        });
+    } catch(e) {}
+}
 
 async function loadVaultMessages() {
     try {
         const res = await fetch('/api/vault/messages');
         if (!res.ok) return;
-        const messages = await res.json();
+        const data = await res.json();
+        const messages = data.messages || [];
+        const partner = data.partner;
+        const serverTime = data.server_time || Date.now() / 1000;
         
+        // --- 1. UPDATE HEADER (Name & Status) ---
+        const titleEl = document.getElementById("vaultTitle");
+        const statusEl = document.getElementById("vaultStatus");
+        
+        if (partner) {
+            titleEl.textContent = partner.name || "Chat";
+            
+            // Calc time diff
+            const diff = serverTime - partner.last_seen;
+            let statusText = "";
+            let isActive = false;
+            
+            if (diff < 15) { // 15 seconds threshold for active
+                statusText = "Active now";
+                isActive = true;
+            } else {
+                const mins = Math.floor(diff / 60);
+                if (mins < 60) statusText = `Last seen ${mins}m ago`;
+                else if (mins < 1440) statusText = `Last seen ${Math.floor(mins/60)}h ago`;
+                else statusText = "Offline";
+            }
+            
+            // If typing, override status
+            if (partner.typing && isActive) {
+                statusText = "typing...";
+                isActive = true; // Keep green color
+            }
+            
+            statusEl.textContent = statusText;
+            statusEl.className = isActive ? "vault-subtitle active" : "vault-subtitle";
+        } else {
+            titleEl.textContent = "Waiting...";
+            statusEl.textContent = "No partner connected";
+        }
+
+        // --- 2. RENDER MESSAGES ---
         const container = document.getElementById("vaultMessages");
         container.innerHTML = "";
         
@@ -2104,31 +2184,31 @@ async function loadVaultMessages() {
             const isMe = msg.sender === vaultUserEmail;
             div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
             
-            // Format Time (e.g., 10:30 PM)
             let timeStr = "";
             if(msg.timestamp) {
                 const date = new Date(msg.timestamp * 1000);
                 timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
             }
 
-            // Only show name if it's the OTHER person
-            const nameDisplay = (!isMe && msg.name) ? `<strong>${msg.name}</strong> • ` : "";
-
             div.innerHTML = `
                 <div>${msg.content}</div>
-                <div class="vault-meta">${nameDisplay}${timeStr}</div>
+                <div class="vault-meta">${timeStr}</div>
             `;
             
-            // Add extra margin if sender changes
-            if (lastSender && lastSender !== msg.sender) {
-                div.style.marginTop = "8px";
-            }
+            if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
             lastSender = msg.sender;
-            
             container.appendChild(div);
         });
+
+        // --- 3. SHOW TYPING INDICATOR BUBBLE ---
+        // Only if partner exists, is active (diff < 15s), and has typing: true
+        if (partner && partner.typing && (serverTime - partner.last_seen < 15)) {
+             const typingDiv = document.createElement("div");
+             typingDiv.className = "typing-indicator";
+             typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
+             container.appendChild(typingDiv);
+        }
         
-        // Auto scroll to bottom
         container.scrollTop = container.scrollHeight;
     } catch(e) {}
 }

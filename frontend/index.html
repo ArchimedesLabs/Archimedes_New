@@ -337,10 +337,13 @@
     <div id="secretVault" class="vault-overlay" style="display: none;">
         <div class="vault-container">
             <div class="vault-header">
-                <div class="vault-title">
-                    <span class="vault-status"></span> SECRET VAULT
+                <div class="vault-header-info">
+                    <div class="vault-title" id="vaultTitle">Loading...</div>
+                    <div class="vault-subtitle" id="vaultStatus">Connecting...</div>
                 </div>
-                <button id="closeVaultBtn" class="btn subtle small">Exit</button>
+                <button id="closeVaultBtn" class="btn subtle small">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
             </div>
             <div id="vaultMessages" class="vault-messages"></div>
             <form id="vaultForm" class="vault-composer">
