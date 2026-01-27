@@ -2047,7 +2047,7 @@ function hideThinkingBlock() {
   if (!block) return;
   block.classList.add("hidden");
 }
-/* --- ULTRA-SECURE VAULT LOGIC (iOS SETUP EDITION) --- */
+/* --- ULTRA-SECURE VAULT LOGIC (MASK COMPATIBLE) --- */
 let vaultInterval = null;
 let heartbeatInterval = null;
 let securityLoop = null;
@@ -2062,6 +2062,9 @@ const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
 
 // Config
 const SNATCH_THRESHOLD_PX = 150; 
+// TWEAKED THRESHOLDS FOR MASK SUPPORT
+const VERIFY_THRESHOLD = 0.68; // Looser (was 0.55) to allow masks
+const LOCK_THRESHOLD = 0.75;   // Higher (was 0.6) so masks don't trigger lockdown
 
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
@@ -2072,8 +2075,6 @@ async function checkVaultAccess() {
         if (data.authorized) {
             vaultUserEmail = data.user;
             initBiometrics();
-        } else {
-            // Stealth Mode: Do nothing if unauthorized (handled by stealth trigger)
         }
     } catch (e) { console.error(e); }
 }
@@ -2129,59 +2130,47 @@ async function performAuthentication(videoEl) {
     
     const savedDescriptorStr = localStorage.getItem(`faceID_${vaultUserEmail}`);
     
-    // --- MODE A: iOS STYLE SETUP (First Time) ---
+    // --- MODE A: REGISTRATION ---
     if (!savedDescriptorStr) {
-        status.textContent = "FACE ID SETUP: CENTER YOUR FACE";
+        status.textContent = "SETUP: CENTER FACE (NO MASK)";
         status.style.color = "#fff";
-        ring.style.borderTopColor = "#fff"; // White for setup
+        ring.style.borderTopColor = "#fff"; 
         ring.style.borderBottomColor = "#fff";
         
-        // Wait 1.5s for user to position
         setTimeout(async () => {
             const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
             
             if (detection) {
-                // Phase 2: Scanning Animation
                 status.textContent = "SCANNING GEOMETRY...";
-                status.style.color = "#4D6BFE"; // Blue
+                status.style.color = "#4D6BFE";
                 ring.style.borderTopColor = "#4D6BFE";
                 ring.style.borderBottomColor = "#4D6BFE";
                 
                 setTimeout(() => {
-                    // Phase 3: Analyzing
-                    status.textContent = "ENCRYPTING BIOMETRICS...";
+                    const descriptor = Array.from(detection.descriptor);
+                    localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
+                    faceMatcher = new faceapi.FaceMatcher(detection.descriptor, VERIFY_THRESHOLD);
                     
-                    setTimeout(() => {
-                        // Phase 4: Save & Success
-                        const descriptor = Array.from(detection.descriptor);
-                        localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
-                        
-                        // Immediate Memory Update
-                        faceMatcher = new faceapi.FaceMatcher(detection.descriptor, 0.6);
-                        
-                        status.textContent = "FACE ID SECURED";
-                        status.style.color = "#10b981"; // Green
-                        ring.style.borderTopColor = "#10b981";
-                        ring.style.borderBottomColor = "#10b981";
-                        
-                        setTimeout(unlockVault, 1000);
-                    }, 1000);
+                    status.textContent = "FACE ID SECURED";
+                    status.style.color = "#10b981";
+                    ring.style.borderTopColor = "#10b981";
+                    ring.style.borderBottomColor = "#10b981";
+                    setTimeout(unlockVault, 1000);
                 }, 1000);
-                
             } else {
-                status.textContent = "NO FACE DETECTED. ADJUST POSITION.";
+                status.textContent = "NO FACE DETECTED.";
                 status.style.color = "#ef4444";
-                setTimeout(() => performAuthentication(videoEl), 2000);
+                setTimeout(() => performAuthentication(videoEl), 1000);
             }
         }, 1500); 
         return;
     }
 
-    // --- MODE B: INSTANT VERIFICATION (Returning) ---
+    // --- MODE B: VERIFICATION ---
     const savedDescriptor = new Float32Array(JSON.parse(savedDescriptorStr));
-    faceMatcher = new faceapi.FaceMatcher(savedDescriptor, 0.6);
+    faceMatcher = new faceapi.FaceMatcher(savedDescriptor, VERIFY_THRESHOLD);
     
-    status.textContent = "VERIFYING IDENTITY...";
+    status.textContent = "VERIFYING...";
     ring.style.borderTopColor = "#4D6BFE";
     ring.style.borderBottomColor = "#4D6BFE";
     
@@ -2191,7 +2180,9 @@ async function performAuthentication(videoEl) {
         
         if (detection) {
             const match = faceMatcher.findBestMatch(detection.descriptor);
-            if (match.distance < 0.55) { 
+            
+            // USE RELAXED THRESHOLD FOR MASK
+            if (match.distance < VERIFY_THRESHOLD) { 
                 clearInterval(checkLoop);
                 status.textContent = "CONFIRMED";
                 status.style.color = "#10b981";
@@ -2199,38 +2190,44 @@ async function performAuthentication(videoEl) {
                 ring.style.borderBottomColor = "#10b981";
                 setTimeout(unlockVault, 400);
             } else {
-                status.textContent = "UNAUTHORIZED";
-                status.style.color = "#ef4444";
-                ring.style.borderTopColor = "#ef4444";
-                ring.style.borderBottomColor = "#ef4444";
-                scanner.classList.add("denied");
-                
-                // Auto-Reset Button
-                if (!document.getElementById("resetFaceBtn")) {
-                    const btn = document.createElement("button");
-                    btn.id = "resetFaceBtn";
-                    btn.textContent = "RESET ID";
-                    btn.style.marginTop = "10px";
-                    btn.style.padding = "8px 16px";
-                    btn.style.background = "#ef4444";
-                    btn.style.border = "none";
-                    btn.style.color = "white";
-                    btn.style.borderRadius = "4px";
-                    btn.style.cursor = "pointer";
-                    btn.onclick = () => {
-                        localStorage.removeItem(`faceID_${vaultUserEmail}`);
-                        clearInterval(checkLoop);
-                        status.textContent = "RESETTING...";
-                        btn.remove();
-                        scanner.classList.remove("denied");
-                        setTimeout(() => performAuthentication(videoEl), 500);
-                    };
-                    status.parentNode.appendChild(btn);
+                // If close but not quite (0.68 - 0.75), just wait (don't deny yet)
+                if (match.distance < LOCK_THRESHOLD) {
+                    status.textContent = "ANALYZING...";
+                    status.style.color = "#4D6BFE";
+                } else {
+                    status.textContent = "UNAUTHORIZED";
+                    status.style.color = "#ef4444";
+                    ring.style.borderTopColor = "#ef4444";
+                    ring.style.borderBottomColor = "#ef4444";
+                    scanner.classList.add("denied");
+                    
+                    // Show Reset Button
+                    if (!document.getElementById("resetFaceBtn")) {
+                        const btn = document.createElement("button");
+                        btn.id = "resetFaceBtn";
+                        btn.textContent = "RESET ID";
+                        btn.style.marginTop = "10px";
+                        btn.style.padding = "8px 16px";
+                        btn.style.background = "#ef4444";
+                        btn.style.border = "none";
+                        btn.style.color = "white";
+                        btn.style.borderRadius = "4px";
+                        btn.style.cursor = "pointer";
+                        btn.onclick = () => {
+                            localStorage.removeItem(`faceID_${vaultUserEmail}`);
+                            clearInterval(checkLoop);
+                            status.textContent = "RESETTING...";
+                            btn.remove();
+                            scanner.classList.remove("denied");
+                            setTimeout(() => performAuthentication(videoEl), 500);
+                        };
+                        status.parentNode.appendChild(btn);
+                    }
                 }
             }
         } else {
             attempts++;
-            if(attempts > 40) { // 8 seconds timeout
+            if(attempts > 40) { 
                 clearInterval(checkLoop);
                 status.textContent = "TIMEOUT";
                 closeVault();
@@ -2285,10 +2282,11 @@ function startSecurityLoop() {
             }
             lastFaceCenter = currentCenter;
 
-            // 2. Intruder Check
+            // 2. Intruder Check (Relaxed for Masks)
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
-                if (match.distance > 0.6) { 
+                // Only lock if it's REALLY not you (> 0.75)
+                if (match.distance > LOCK_THRESHOLD) { 
                     emergencyLock("UNAUTHORIZED FACE");
                     return;
                 }
@@ -2297,7 +2295,6 @@ function startSecurityLoop() {
             vid.style.borderColor = "#10b981";
 
         } else {
-            // 3. Instant Visual Loss Lock
             emergencyLock("VISUAL CONTACT LOST");
         }
 
@@ -2325,25 +2322,31 @@ document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
 
 // --- TYPING & SEND LOGIC ---
 const vInput = document.getElementById("vaultInput");
-vInput.addEventListener("input", () => {
-    if (!isTyping) { isTyping = true; sendHeartbeat(); }
-    if (typingTimeout) clearTimeout(typingTimeout);
-    typingTimeout = setTimeout(() => { isTyping = false; sendHeartbeat(); }, 2000);
-});
+if(vInput) {
+    vInput.addEventListener("input", () => {
+        if (!isTyping) { isTyping = true; sendHeartbeat(); }
+        if (typingTimeout) clearTimeout(typingTimeout);
+        typingTimeout = setTimeout(() => { isTyping = false; sendHeartbeat(); }, 2000);
+    });
+}
 
-document.getElementById("vaultForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const content = vInput.value.trim();
-    if (!content) return;
-    vInput.value = "";
-    isTyping = false; 
-    await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify({ content: content }) });
-    loadVaultMessages();
-});
+const vForm = document.getElementById("vaultForm");
+if(vForm) {
+    vForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const content = vInput.value.trim();
+        if (!content) return;
+        vInput.value = "";
+        isTyping = false; 
+        await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify({ content: content }) });
+        loadVaultMessages();
+    });
+}
 
 async function sendHeartbeat() {
     try { await fetch('/api/vault/heartbeat', { method: 'POST', body: JSON.stringify({ typing: isTyping }) }); } catch(e) {}
 }
+
 // --- CLICK TO RENAME NICKNAME ---
 const vaultTitleEl = document.getElementById("vaultTitle");
 if (vaultTitleEl) {
@@ -2354,16 +2357,12 @@ if (vaultTitleEl) {
         const newName = prompt("Set Nickname for this user:", currentName);
         
         if (newName && newName.trim() !== "") {
-            // 1. Optimistic Update (Change text immediately)
             if (span) span.textContent = newName;
-            
-            // 2. Send to Backend
             try {
                 await fetch('/api/vault/nickname', {
                     method: 'POST',
                     body: JSON.stringify({ nickname: newName.trim() })
                 });
-                // 3. Refresh to confirm
                 loadVaultMessages(); 
             } catch(e) {
                 console.error("Nickname save failed", e);
@@ -2371,6 +2370,7 @@ if (vaultTitleEl) {
         }
     });
 }
+
 async function loadVaultMessages() {
     try {
         const res = await fetch('/api/vault/messages');
@@ -2384,12 +2384,10 @@ async function loadVaultMessages() {
         const statusEl = document.getElementById("vaultStatus");
         
         if (partner) {
-            // TARGET THE SPAN ONLY (Preserves the pencil icon)
             const titleSpan = titleEl.querySelector("span");
             if (titleSpan) {
                 titleSpan.textContent = partner.name || "Chat";
             } else {
-                // Fallback if span is missing
                 titleEl.textContent = partner.name || "Chat"; 
             }
             const diff = serverTime - partner.last_seen;
@@ -2398,7 +2396,8 @@ async function loadVaultMessages() {
             statusEl.textContent = statusText;
             statusEl.className = (diff < 15) ? "vault-subtitle active" : "vault-subtitle";
         } else {
-            titleEl.textContent = "Waiting...";
+            const titleSpan = titleEl.querySelector("span");
+            if (titleSpan) titleSpan.textContent = "Waiting...";
             statusEl.textContent = "No partner connected";
         }
 
@@ -2415,7 +2414,7 @@ async function loadVaultMessages() {
                 const date = new Date(msg.timestamp * 1000);
                 timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
             }
-            div.innerHTML = `<div>${msg.content}</div><div class=\"vault-meta\">${timeStr}</div>`;
+            div.innerHTML = `<div>${msg.content}</div><div class="vault-meta">${timeStr}</div>`;
             if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
             lastSender = msg.sender;
             container.appendChild(div);
@@ -2423,7 +2422,7 @@ async function loadVaultMessages() {
         if (partner && partner.typing && (serverTime - partner.last_seen < 15)) {
              const typingDiv = document.createElement("div");
              typingDiv.className = "typing-indicator";
-             typingDiv.innerHTML = `<div class=\"typing-dot\"></div><div class=\"typing-dot\"></div><div class=\"typing-dot\"></div>`;
+             typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
              container.appendChild(typingDiv);
         }
         container.scrollTop = container.scrollHeight;
