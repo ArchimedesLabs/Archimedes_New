@@ -2442,3 +2442,50 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
     font-family: 'Inter', sans-serif; outline: none; transition: all 0.2s;
 }
 #vaultInput:focus { background: #3f3f46; }
+/* --- BIOMETRIC SCANNER STYLES --- */
+.bio-scanner {
+    position: absolute; inset: 0;
+    background: #000; z-index: 100;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    border-radius: 20px;
+}
+
+#webcam {
+    width: 200px; height: 200px;
+    object-fit: cover; border-radius: 50%;
+    border: 2px solid #333;
+    filter: grayscale(100%) contrast(1.2);
+    box-shadow: 0 0 50px rgba(0, 255, 0, 0.2);
+}
+
+.scanner-ring {
+    position: absolute; width: 220px; height: 220px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: #10b981; border-bottom-color: #10b981;
+    animation: scanSpin 2s linear infinite;
+    box-shadow: 0 0 20px rgba(16, 185, 129, 0.5);
+    z-index: 101;
+}
+
+@keyframes scanSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+#bioStatus {
+    margin-top: 20px; font-family: 'JetBrains Mono', monospace;
+    color: #10b981; font-size: 14px; letter-spacing: 2px;
+    text-transform: uppercase; animation: pulse 1s infinite;
+    text-align: center;
+}
+
+.bio-scanner.denied .scanner-ring { border-top-color: #ef4444; border-bottom-color: #ef4444; box-shadow: 0 0 30px rgba(239, 68, 68, 0.6); }
+.bio-scanner.denied #bioStatus { color: #ef4444; }
+
+/* Mini Preview in Corner when chatting */
+.mini-cam {
+    position: absolute !important; bottom: 20px !important; right: 20px !important;
+    width: 60px !important; height: 60px !important; border-radius: 50% !important;
+    border: 2px solid rgba(255,255,255,0.2) !important;
+    opacity: 0.4; pointer-events: none; z-index: 50;
+    box-shadow: none !important;
+}

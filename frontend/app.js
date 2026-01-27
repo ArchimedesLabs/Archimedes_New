@@ -2047,86 +2047,208 @@ function hideThinkingBlock() {
   if (!block) return;
   block.classList.add("hidden");
 }
-/* --- SECRET VAULT LOGIC (MESSENGER EDITION) --- */
+/* --- ULTRA-SECURE VAULT LOGIC (FACE ID) --- */
 let vaultInterval = null;
 let heartbeatInterval = null;
+let securityLoop = null;
 let vaultUserEmail = "";
 let isTyping = false;
 let typingTimeout = null;
 
+// AI State
+let faceMatcher = null;
+let modelsLoaded = false;
+// Using a stable CDN for models
+const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
+    
+    // 1. Backend Auth Check
     try {
         const res = await fetch('/api/vault/auth', { method: 'POST' });
         const data = await res.json();
         if (data.authorized) {
             vaultUserEmail = data.user;
-            openVault();
+            initBiometrics(); // Start AI
         } else {
-            alert("Access Denied.");
+            alert("Access Denied: Not on the list.");
         }
     } catch (e) { console.error(e); }
 }
 
-function openVault() {
-    document.getElementById("secretVault").style.display = "flex";
-    loadVaultMessages();
+async function initBiometrics() {
+    const vault = document.getElementById("secretVault");
+    const scanner = document.getElementById("bioScanner");
+    const vid = document.getElementById("webcam");
+    const status = document.getElementById("bioStatus");
     
-    // Poll for messages & status every 2s
+    vault.style.display = "flex";
+    scanner.style.display = "flex"; 
+    vid.classList.remove("mini-cam"); 
+    scanner.classList.remove("denied");
+    
+    status.textContent = "LOADING NEURAL NET...";
+
+    try {
+        if (!modelsLoaded) {
+            await faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL);
+            await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+            await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+            modelsLoaded = true;
+        }
+        
+        const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
+        vid.srcObject = stream;
+        
+        status.textContent = "SCANNING FACE...";
+        
+        vid.onloadedmetadata = () => {
+             vid.play();
+             performAuthentication(vid);
+        };
+
+    } catch(e) {
+        alert("Camera Error: " + e);
+        closeVault();
+    }
+}
+
+async function performAuthentication(videoEl) {
+    const status = document.getElementById("bioStatus");
+    const scanner = document.getElementById("bioScanner");
+    
+    // Check if we have a saved face for this user
+    const savedDescriptorStr = localStorage.getItem(`faceID_${vaultUserEmail}`);
+    
+    // --- MODE A: ENROLLMENT (First Time) ---
+    if (!savedDescriptorStr) {
+        status.textContent = "UNKNOWN USER. HOLD STILL TO ENROLL.";
+        setTimeout(async () => {
+            const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
+            if (detection) {
+                const descriptor = Array.from(detection.descriptor);
+                localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
+                
+                status.textContent = "IDENTITY LOCKED. WELCOME.";
+                status.style.color = "#10b981";
+                setTimeout(unlockVault, 1500);
+            } else {
+                status.textContent = "NO FACE DETECTED. RETRYING...";
+                setTimeout(() => performAuthentication(videoEl), 1000);
+            }
+        }, 2000);
+        return;
+    }
+
+    // --- MODE B: VERIFICATION (Returning) ---
+    const savedDescriptor = new Float32Array(JSON.parse(savedDescriptorStr));
+    faceMatcher = new faceapi.FaceMatcher(savedDescriptor, 0.6);
+    
+    let attempts = 0;
+    const checkLoop = setInterval(async () => {
+        const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
+        
+        if (detection) {
+            const match = faceMatcher.findBestMatch(detection.descriptor);
+            if (match.distance < 0.55) { 
+                clearInterval(checkLoop);
+                status.textContent = "ACCESS GRANTED";
+                status.style.color = "#10b981";
+                setTimeout(unlockVault, 800);
+            } else {
+                status.textContent = "IDENTITY MISMATCH";
+                scanner.classList.add("denied");
+            }
+        } else {
+            attempts++;
+            if(attempts > 20) { 
+                clearInterval(checkLoop);
+                alert("Face Timeout");
+                closeVault();
+            }
+        }
+    }, 500);
+}
+
+function unlockVault() {
+    const scanner = document.getElementById("bioScanner");
+    const vid = document.getElementById("webcam");
+    
+    scanner.style.display = "none";
+    vid.classList.add("mini-cam"); // Move to corner
+    
+    loadVaultMessages();
     if (vaultInterval) clearInterval(vaultInterval);
     vaultInterval = setInterval(loadVaultMessages, 2000);
     
-    // Send heartbeat immediately and every 5s
     sendHeartbeat();
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     heartbeatInterval = setInterval(sendHeartbeat, 5000);
+
+    startSecurityLoop();
+}
+
+function startSecurityLoop() {
+    const vid = document.getElementById("webcam");
+    if(securityLoop) clearInterval(securityLoop);
     
-    document.getElementById("vaultInput").focus();
+    securityLoop = setInterval(async () => {
+        if(vid.paused || vid.ended) return;
+        
+        // 1. Intruder Check
+        const detection = await faceapi.detectSingleFace(vid).withFaceLandmarks().withFaceDescriptor();
+        
+        if (detection && faceMatcher) {
+            const match = faceMatcher.findBestMatch(detection.descriptor);
+            if (match.distance > 0.6) { 
+                alert("SECURITY LOCKDOWN: UNAUTHORIZED FACE DETECTED");
+                closeVault();
+            }
+        }
+        
+        // 2. 30-Second Verification Pulse (Green Flash)
+        if (Date.now() % 30000 < 1000) {
+            vid.style.borderColor = "#10b981";
+            setTimeout(() => vid.style.borderColor = "rgba(255,255,255,0.2)", 1000);
+        }
+
+    }, 1000); 
 }
 
 function closeVault() {
     document.getElementById("secretVault").style.display = "none";
     if (vaultInterval) clearInterval(vaultInterval);
     if (heartbeatInterval) clearInterval(heartbeatInterval);
+    if (securityLoop) clearInterval(securityLoop);
+    
+    const vid = document.getElementById("webcam");
+    if (vid.srcObject) {
+        vid.srcObject.getTracks().forEach(track => track.stop());
+    }
 }
 
 document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
 
-// --- TYPING DETECTION ---
-const vInput = document.getElementById("vaultInput");
-vInput.addEventListener("input", () => {
-    if (!isTyping) {
-        isTyping = true;
-        sendHeartbeat(); // Notify immediately that I started typing
-    }
-    // Debounce: Stop typing flag after 2s of no input
+const vaultInput = document.getElementById("vaultInput");
+vaultInput.addEventListener("input", () => {
+    if (!isTyping) { isTyping = true; sendHeartbeat(); }
     if (typingTimeout) clearTimeout(typingTimeout);
-    typingTimeout = setTimeout(() => {
-        isTyping = false;
-        sendHeartbeat(); // Notify that I stopped
-    }, 2000);
+    typingTimeout = setTimeout(() => { isTyping = false; sendHeartbeat(); }, 2000);
 });
 
 document.getElementById("vaultForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const content = vInput.value.trim();
+    const content = vaultInput.value.trim();
     if (!content) return;
-    
-    vInput.value = "";
-    isTyping = false; // Reset typing flag on send
-    if(typingTimeout) clearTimeout(typingTimeout);
-    
+    vaultInput.value = "";
+    isTyping = false; 
     await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify({ content: content }) });
-    loadVaultMessages(); // Instant refresh
+    loadVaultMessages();
 });
 
 async function sendHeartbeat() {
-    try {
-        await fetch('/api/vault/heartbeat', {
-            method: 'POST',
-            body: JSON.stringify({ typing: isTyping })
-        });
-    } catch(e) {}
+    try { await fetch('/api/vault/heartbeat', { method: 'POST', body: JSON.stringify({ typing: isTyping }) }); } catch(e) {}
 }
 
 async function loadVaultMessages() {
@@ -2138,77 +2260,45 @@ async function loadVaultMessages() {
         const partner = data.partner;
         const serverTime = data.server_time || Date.now() / 1000;
         
-        // --- 1. UPDATE HEADER (Name & Status) ---
         const titleEl = document.getElementById("vaultTitle");
         const statusEl = document.getElementById("vaultStatus");
         
         if (partner) {
             titleEl.textContent = partner.name || "Chat";
-            
-            // Calc time diff
             const diff = serverTime - partner.last_seen;
-            let statusText = "";
-            let isActive = false;
-            
-            if (diff < 15) { // 15 seconds threshold for active
-                statusText = "Active now";
-                isActive = true;
-            } else {
-                const mins = Math.floor(diff / 60);
-                if (mins < 60) statusText = `Last seen ${mins}m ago`;
-                else if (mins < 1440) statusText = `Last seen ${Math.floor(mins/60)}h ago`;
-                else statusText = "Offline";
-            }
-            
-            // If typing, override status
-            if (partner.typing && isActive) {
-                statusText = "typing...";
-                isActive = true; // Keep green color
-            }
-            
+            let statusText = (diff < 15) ? "Active now" : "Offline";
+            if (partner.typing && diff < 15) statusText = "typing...";
             statusEl.textContent = statusText;
-            statusEl.className = isActive ? "vault-subtitle active" : "vault-subtitle";
+            statusEl.className = (diff < 15) ? "vault-subtitle active" : "vault-subtitle";
         } else {
             titleEl.textContent = "Waiting...";
             statusEl.textContent = "No partner connected";
         }
 
-        // --- 2. RENDER MESSAGES ---
         const container = document.getElementById("vaultMessages");
         container.innerHTML = "";
-        
         let lastSender = null;
         
         messages.forEach(msg => {
             const div = document.createElement("div");
             const isMe = msg.sender === vaultUserEmail;
             div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
-            
             let timeStr = "";
             if(msg.timestamp) {
                 const date = new Date(msg.timestamp * 1000);
                 timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
             }
-
-            div.innerHTML = `
-                <div>${msg.content}</div>
-                <div class="vault-meta">${timeStr}</div>
-            `;
-            
+            div.innerHTML = `<div>${msg.content}</div><div class="vault-meta">${timeStr}</div>`;
             if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
             lastSender = msg.sender;
             container.appendChild(div);
         });
-
-        // --- 3. SHOW TYPING INDICATOR BUBBLE ---
-        // Only if partner exists, is active (diff < 15s), and has typing: true
         if (partner && partner.typing && (serverTime - partner.last_seen < 15)) {
              const typingDiv = document.createElement("div");
              typingDiv.className = "typing-indicator";
              typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
              container.appendChild(typingDiv);
         }
-        
         container.scrollTop = container.scrollHeight;
     } catch(e) {}
 }

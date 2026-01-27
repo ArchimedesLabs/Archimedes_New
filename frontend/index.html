@@ -13,6 +13,7 @@
   
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
   <link rel="stylesheet" href="styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <meta name="theme-color" content="#161618" />
   
   <style>
@@ -338,14 +339,20 @@
         <div class="vault-container">
             <div class="vault-header">
                 <div class="vault-header-info">
-                    <div class="vault-title" id="vaultTitle">Loading...</div>
-                    <div class="vault-subtitle" id="vaultStatus">Connecting...</div>
+                    <div class="vault-title" id="vaultTitle">SECURE CHANNEL</div>
+                    <div class="vault-subtitle" id="vaultStatus">Initializing Biometrics...</div>
                 </div>
-                <button id="closeVaultBtn" class="btn subtle small">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                </button>
+                <button id="closeVaultBtn" class="btn subtle small">Exit</button>
             </div>
+            
+            <div id="bioScanner" class="bio-scanner" style="display: none;">
+                <div class="scanner-ring"></div>
+                <video id="webcam" autoplay muted playsinline></video>
+                <div id="bioStatus">Authenticating...</div>
+            </div>
+
             <div id="vaultMessages" class="vault-messages"></div>
+            
             <form id="vaultForm" class="vault-composer">
                 <input type="text" id="vaultInput" placeholder="Secure message..." autocomplete="off">
                 <button type="submit" class="btn primary">Send</button>
