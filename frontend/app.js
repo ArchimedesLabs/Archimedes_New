@@ -2093,15 +2093,42 @@ async function loadVaultMessages() {
         const res = await fetch('/api/vault/messages');
         if (!res.ok) return;
         const messages = await res.json();
+        
         const container = document.getElementById("vaultMessages");
         container.innerHTML = "";
+        
+        let lastSender = null;
+        
         messages.forEach(msg => {
             const div = document.createElement("div");
             const isMe = msg.sender === vaultUserEmail;
             div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
-            div.innerHTML = `<div class="vault-sender">${isMe ? "You" : msg.name}</div><div>${msg.content}</div>`;
+            
+            // Format Time (e.g., 10:30 PM)
+            let timeStr = "";
+            if(msg.timestamp) {
+                const date = new Date(msg.timestamp * 1000);
+                timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            }
+
+            // Only show name if it's the OTHER person
+            const nameDisplay = (!isMe && msg.name) ? `<strong>${msg.name}</strong> • ` : "";
+
+            div.innerHTML = `
+                <div>${msg.content}</div>
+                <div class="vault-meta">${nameDisplay}${timeStr}</div>
+            `;
+            
+            // Add extra margin if sender changes
+            if (lastSender && lastSender !== msg.sender) {
+                div.style.marginTop = "8px";
+            }
+            lastSender = msg.sender;
+            
             container.appendChild(div);
         });
+        
+        // Auto scroll to bottom
         container.scrollTop = container.scrollHeight;
     } catch(e) {}
 }
