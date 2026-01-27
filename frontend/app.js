@@ -2047,7 +2047,7 @@ function hideThinkingBlock() {
   if (!block) return;
   block.classList.add("hidden");
 }
-/* --- ULTRA-SECURE VAULT LOGIC (FACE ID) --- */
+/* --- ULTRA-SECURE VAULT LOGIC (ANTI-SNATCH EDITION) --- */
 let vaultInterval = null;
 let heartbeatInterval = null;
 let securityLoop = null;
@@ -2058,19 +2058,21 @@ let typingTimeout = null;
 // AI State
 let faceMatcher = null;
 let modelsLoaded = false;
-// Using a stable CDN for models
 const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+
+// Security Config
+const SNATCH_THRESHOLD_PX = 150; // Max allowed movement per second (pixels)
+const LOSS_TIMEOUT_MS = 1500;    // Max time allowed without a face (1.5s)
 
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
     
-    // 1. Backend Auth Check
     try {
         const res = await fetch('/api/vault/auth', { method: 'POST' });
         const data = await res.json();
         if (data.authorized) {
             vaultUserEmail = data.user;
-            initBiometrics(); // Start AI
+            initBiometrics();
         } else {
             alert("Access Denied: Not on the list.");
         }
@@ -2088,7 +2090,7 @@ async function initBiometrics() {
     vid.classList.remove("mini-cam"); 
     scanner.classList.remove("denied");
     
-    status.textContent = "LOADING NEURAL NET...";
+    status.textContent = "LOADING SECURITY PROTOCOLS...";
 
     try {
         if (!modelsLoaded) {
@@ -2101,7 +2103,7 @@ async function initBiometrics() {
         const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
         vid.srcObject = stream;
         
-        status.textContent = "SCANNING FACE...";
+        status.textContent = "SCANNING...";
         
         vid.onloadedmetadata = () => {
              vid.play();
@@ -2118,30 +2120,32 @@ async function performAuthentication(videoEl) {
     const status = document.getElementById("bioStatus");
     const scanner = document.getElementById("bioScanner");
     
-    // Check if we have a saved face for this user
+    // Check local storage for existing Face ID
     const savedDescriptorStr = localStorage.getItem(`faceID_${vaultUserEmail}`);
     
-    // --- MODE A: ENROLLMENT (First Time) ---
+    // --- MODE A: FIRST TIME REGISTRATION ---
     if (!savedDescriptorStr) {
-        status.textContent = "UNKNOWN USER. HOLD STILL TO ENROLL.";
+        status.textContent = "FIRST USAGE: REGISTERING FACE...";
+        status.style.color = "#4D6BFE"; // Blue for setup
+        
         setTimeout(async () => {
             const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
             if (detection) {
                 const descriptor = Array.from(detection.descriptor);
                 localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
                 
-                status.textContent = "IDENTITY LOCKED. WELCOME.";
+                status.textContent = "REGISTRATION COMPLETE.";
                 status.style.color = "#10b981";
-                setTimeout(unlockVault, 1500);
+                setTimeout(unlockVault, 1000);
             } else {
-                status.textContent = "NO FACE DETECTED. RETRYING...";
+                status.textContent = "NO FACE SEEN. RETRYING...";
                 setTimeout(() => performAuthentication(videoEl), 1000);
             }
         }, 2000);
         return;
     }
 
-    // --- MODE B: VERIFICATION (Returning) ---
+    // --- MODE B: VERIFICATION ---
     const savedDescriptor = new Float32Array(JSON.parse(savedDescriptorStr));
     faceMatcher = new faceapi.FaceMatcher(savedDescriptor, 0.6);
     
@@ -2153,7 +2157,7 @@ async function performAuthentication(videoEl) {
             const match = faceMatcher.findBestMatch(detection.descriptor);
             if (match.distance < 0.55) { 
                 clearInterval(checkLoop);
-                status.textContent = "ACCESS GRANTED";
+                status.textContent = "IDENTITY CONFIRMED";
                 status.style.color = "#10b981";
                 setTimeout(unlockVault, 800);
             } else {
@@ -2164,7 +2168,7 @@ async function performAuthentication(videoEl) {
             attempts++;
             if(attempts > 20) { 
                 clearInterval(checkLoop);
-                alert("Face Timeout");
+                alert("Timeout: No face detected.");
                 closeVault();
             }
         }
@@ -2176,7 +2180,7 @@ function unlockVault() {
     const vid = document.getElementById("webcam");
     
     scanner.style.display = "none";
-    vid.classList.add("mini-cam"); // Move to corner
+    vid.classList.add("mini-cam"); 
     
     loadVaultMessages();
     if (vaultInterval) clearInterval(vaultInterval);
@@ -2193,31 +2197,72 @@ function startSecurityLoop() {
     const vid = document.getElementById("webcam");
     if(securityLoop) clearInterval(securityLoop);
     
+    let lastFaceTime = Date.now();
+    let lastFaceCenter = null;
+    
     securityLoop = setInterval(async () => {
         if(vid.paused || vid.ended) return;
         
-        // 1. Intruder Check
         const detection = await faceapi.detectSingleFace(vid).withFaceLandmarks().withFaceDescriptor();
         
-        if (detection && faceMatcher) {
-            const match = faceMatcher.findBestMatch(detection.descriptor);
-            if (match.distance > 0.6) { 
-                alert("SECURITY LOCKDOWN: UNAUTHORIZED FACE DETECTED");
-                closeVault();
+        if (detection) {
+            // 1. Calculate Face Center for Movement Tracking
+            const box = detection.detection.box;
+            const currentCenter = { x: box.x + (box.width/2), y: box.y + (box.height/2) };
+            
+            // 2. Anti-Snatch: Sudden Movement Check
+            if (lastFaceCenter) {
+                const deltaX = Math.abs(currentCenter.x - lastFaceCenter.x);
+                const deltaY = Math.abs(currentCenter.y - lastFaceCenter.y);
+                const movement = Math.sqrt(deltaX**2 + deltaY**2);
+                
+                if (movement > SNATCH_THRESHOLD_PX) {
+                    emergencyLock("SUDDEN MOVEMENT DETECTED");
+                    return;
+                }
+            }
+            lastFaceCenter = currentCenter;
+
+            // 3. Intruder Check
+            if (faceMatcher) {
+                const match = faceMatcher.findBestMatch(detection.descriptor);
+                if (match.distance > 0.6) { 
+                    emergencyLock("UNAUTHORIZED FACE DETECTED");
+                    return;
+                }
+            }
+            
+            // Reset timer since face is present and valid
+            lastFaceTime = Date.now();
+            
+            // Pulse green border to show active monitoring
+            if (Date.now() % 5000 < 500) {
+                vid.style.borderColor = "#10b981";
+                setTimeout(() => vid.style.borderColor = "rgba(255,255,255,0.2)", 500);
+            }
+
+        } else {
+            // 4. Anti-Snatch: Visual Loss Check
+            // If face is gone for > 1.5 seconds, assume phone was snatched/hidden
+            if (Date.now() - lastFaceTime > LOSS_TIMEOUT_MS) {
+                emergencyLock("VISUAL CONTACT LOST");
             }
         }
-        
-        // 2. 30-Second Verification Pulse (Green Flash)
-        if (Date.now() % 30000 < 1000) {
-            vid.style.borderColor = "#10b981";
-            setTimeout(() => vid.style.borderColor = "rgba(255,255,255,0.2)", 1000);
-        }
 
-    }, 1000); 
+    }, 800); // Check every 800ms
+}
+
+function emergencyLock(reason) {
+    closeVault();
+    // Optional: Alert the user why it closed
+    // Using a subtle toast or just closing is safer during a snatch
+    console.log("Vault Locked: " + reason);
+    alert("SECURITY LOCK: " + reason);
 }
 
 function closeVault() {
     document.getElementById("secretVault").style.display = "none";
+    
     if (vaultInterval) clearInterval(vaultInterval);
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     if (securityLoop) clearInterval(securityLoop);
@@ -2230,8 +2275,9 @@ function closeVault() {
 
 document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
 
-const vaultInput = document.getElementById("vaultInput");
-vaultInput.addEventListener("input", () => {
+// --- TYPING & SEND LOGIC (Standard) ---
+const vInput = document.getElementById("vaultInput");
+vInput.addEventListener("input", () => {
     if (!isTyping) { isTyping = true; sendHeartbeat(); }
     if (typingTimeout) clearTimeout(typingTimeout);
     typingTimeout = setTimeout(() => { isTyping = false; sendHeartbeat(); }, 2000);
@@ -2239,9 +2285,9 @@ vaultInput.addEventListener("input", () => {
 
 document.getElementById("vaultForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const content = vaultInput.value.trim();
+    const content = vInput.value.trim();
     if (!content) return;
-    vaultInput.value = "";
+    vInput.value = "";
     isTyping = false; 
     await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify({ content: content }) });
     loadVaultMessages();
