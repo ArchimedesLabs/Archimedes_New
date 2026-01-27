@@ -609,7 +609,7 @@ def ask():
             yield json.dumps({"error": f"{str(e)}" }) + "\n"
 
     return Response(stream_with_context(generate()), mimetype="application/json")
-# --- SECRET VAULT LOGIC (NICKNAMES + MONGO_CHATS FIXED) ---
+# --- SECRET VAULT LOGIC (ROBUST MONGO EDITION) ---
 VAULT_FILE = os.path.join(current_dir, "vault_history.json")
 ALLOWED_VAULT_USERS = ["advitdorae@gmail.com", "advitwastaken@gmail.com"]
 
@@ -619,12 +619,12 @@ vault_uri = os.getenv("MONGO_CHATS")
 
 if vault_uri:
     try:
-        vault_client = MongoClient(vault_uri, serverSelectionTimeoutMS=2000)
-        # Trigger a connection check
+        vault_client = MongoClient(vault_uri, serverSelectionTimeoutMS=5000) # Increased timeout
+        # Trigger a connection check immediately
         vault_client.server_info()
         print(">> [Vault] Connected to Dedicated DB (MONGO_CHATS)")
     except Exception as e:
-        print(f">> [Vault] Warning: MONGO_CHATS connection failed: {e}")
+        print(f">> [Vault] CRITICAL: MONGO_CHATS connection failed: {e}")
         vault_client = None
 else:
     print(">> [Vault] No MONGO_CHATS env var found. Using local file fallback.")
@@ -636,13 +636,21 @@ def get_vault_db():
 
 def load_vault_messages():
     db = get_vault_db()
+    
+    # 1. MongoDB Strategy (Primary)
     if db is not None:
         try:
+            # Sort -1 (Desc) to get newest, then reverse to Asc for chat UI
             cursor = db.vault_messages.find({}, {"_id": 0}).sort("timestamp", -1).limit(100)
-            return list(cursor)[::-1]
-        except:
-            pass # Fallback to file if DB fails
+            messages = list(cursor)[::-1]
+            return messages
+        except Exception as e:
+            print(f">> [Vault] Read Error: {e}")
+            # If DB is configured but fails, return empty or error rather than silent file fallback
+            # This prevents "split brain" where you see an empty local file instead of DB error.
+            return [] 
             
+    # 2. Local File Strategy (Fallback only if no DB configured)
     if not os.path.exists(VAULT_FILE): 
         return []
         
@@ -654,21 +662,27 @@ def load_vault_messages():
 
 def save_vault_message(msg):
     db = get_vault_db()
+    
+    # 1. MongoDB Strategy
     if db is not None:
         try: 
             db.vault_messages.insert_one(msg)
+            print(">> [Vault] Message saved to MongoDB")
             return 
-        except: 
-            pass # Fallback to file
+        except Exception as e: 
+            print(f">> [Vault] Save Error: {e}")
+            # Do not fallback to file if DB is expected but fails.
+            return 
             
+    # 2. Local File Strategy
     msgs = load_vault_messages()
     msgs.append(msg)
     msgs = msgs[-100:]
     try: 
         with open(VAULT_FILE, 'w') as f: 
             json.dump(msgs, f)
-    except: 
-        pass
+    except Exception as e: 
+        print(f">> [Vault] Local Save Error: {e}")
 
 def update_user_status(email, name, typing):
     db = get_vault_db()
@@ -676,8 +690,8 @@ def update_user_status(email, name, typing):
     if db is not None:
         try:
             db.vault_status.update_one({"email": email}, {"$set": status_data}, upsert=True)
-        except: 
-            pass
+        except Exception as e: 
+            print(f">> [Vault] Status Update Error: {e}")
 
 def set_partner_nickname(my_email, target_email, nickname):
     db = get_vault_db()
@@ -688,8 +702,8 @@ def set_partner_nickname(my_email, target_email, nickname):
                 {"$set": {"nickname": nickname}},
                 upsert=True
             )
-        except: 
-            pass
+        except Exception as e: 
+            print(f">> [Vault] Nickname Error: {e}")
 
 def get_partner_nickname(my_email, target_email):
     db = get_vault_db()
@@ -758,6 +772,7 @@ def set_nickname_route():
         set_partner_nickname(my_email, partner_email, nickname)
         return jsonify({"ok": True})
     return jsonify({"error": "No partner"}), 400
+
 @app.route("/api/vault/seen", methods=["POST"])
 def mark_seen_route():
     user = session.get('user')
@@ -775,24 +790,25 @@ def mark_seen_route():
                 {"sender": {"$ne": my_email}, "seen": False},
                 {"$set": {"seen": True}}
             )
-        except: pass
+        except Exception as e: print(f"Seen update error: {e}")
 
-    # 2. Local File Fallback
-    try:
-        if os.path.exists(VAULT_FILE):
-            with open(VAULT_FILE, 'r') as f: 
-                msgs = json.load(f)
-            
-            updated = False
-            for m in msgs:
-                if m.get("sender") != my_email and not m.get("seen", False):
-                    m["seen"] = True
-                    updated = True
-            
-            if updated:
-                with open(VAULT_FILE, 'w') as f: 
-                    json.dump(msgs, f)
-    except: pass
+    # 2. Local File Fallback (Only if utilizing local file)
+    if not db:
+        try:
+            if os.path.exists(VAULT_FILE):
+                with open(VAULT_FILE, 'r') as f: 
+                    msgs = json.load(f)
+                
+                updated = False
+                for m in msgs:
+                    if m.get("sender") != my_email and not m.get("seen", False):
+                        m["seen"] = True
+                        updated = True
+                
+                if updated:
+                    with open(VAULT_FILE, 'w') as f: 
+                        json.dump(msgs, f)
+        except: pass
 
     return jsonify({"ok": True})
 
@@ -818,7 +834,7 @@ def send_vault_message():
         "name": user.get('name', 'Unknown'),
         "content": content,
         "timestamp": time.time(),
-        "seen": False  # <--- NEW FIELD ADDED HERE
+        "seen": False
     }
     
     save_vault_message(msg_obj)
