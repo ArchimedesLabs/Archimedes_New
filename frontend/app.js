@@ -2524,7 +2524,12 @@ async function loadVaultMessages() {
                     }
                 }
                 if (msg.content) {
-                    contentHTML += `<div>${msg.content} ${msg.edited ? '<span class="vault-edited-label">(edited)</span>' : ''}</div>`;
+                    const editLabel = msg.edited
+                    ? `<span class="vault-edited-label" onclick="window.showVaultHistory(event, '${msg._id}')">(edited)</span>` 
+                    : '';
+                    contentHTML += `<div>${msg.content} ${editLabel}</div>`;
+                    
+
                 }
 
                 // Time
@@ -2729,3 +2734,57 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 });
+// --- VAULT HISTORY VIEWER ---
+window.showVaultHistory = async function(e, msgId) {
+    e.stopPropagation(); // Prevent bubbling
+    
+    // Fetch fresh data to ensure we have the full history array
+    const res = await fetch('/api/vault/messages');
+    const data = await res.json();
+    const msg = data.messages.find(m => m._id === msgId);
+
+    if (!msg || !msg.editHistory || msg.editHistory.length === 0) {
+        alert("No edit history found.");
+        return;
+    }
+
+    // Create Modal if it doesn't exist
+    let modal = document.getElementById("vaultHistoryModal");
+    if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "vaultHistoryModal";
+        modal.className = "vault-history-modal";
+        modal.innerHTML = `
+            <div class="vault-history-content">
+                <div class="vault-history-title">
+                    <span>Edit History</span>
+                    <button style="background:none; border:none; color:#8e8ea0; cursor:pointer;" onclick="document.getElementById('vaultHistoryModal').classList.remove('active')">&times;</button>
+                </div>
+                <div class="vault-history-list" id="vaultHistoryList"></div>
+            </div>`;
+        document.body.appendChild(modal);
+        
+        // Close when clicking outside
+        modal.onclick = (ev) => { if(ev.target === modal) modal.classList.remove("active"); };
+    }
+
+    const list = document.getElementById("vaultHistoryList");
+    list.innerHTML = "";
+
+    // 1. Render Past Versions
+    msg.editHistory.forEach((hist, index) => {
+        const item = document.createElement("div");
+        item.className = "vault-history-item";
+        const date = new Date(hist.timestamp * 1000).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+        item.innerHTML = `<div class="vault-history-meta">Version ${index + 1} • ${date}</div>${hist.content}`;
+        list.appendChild(item);
+    });
+
+    // 2. Render Current Version
+    const current = document.createElement("div");
+    current.className = "vault-history-item current";
+    current.innerHTML = `<div class="vault-history-meta" style="color:#3b82f6">Current Version</div>${msg.content}`;
+    list.appendChild(current);
+
+    modal.classList.add("active");
+};

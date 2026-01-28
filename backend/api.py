@@ -648,7 +648,7 @@ def load_vault_messages():
     db = get_vault_db()
     if db is not None:
         try:
-            cursor = db.vault_messages.find({}, {"_id": 1, "sender": 1, "name": 1, "content": 1, "timestamp": 1, "seen": 1, "replyTo": 1, "edited": 1, "attachment": 1}).sort("timestamp", 1).limit(100)
+            cursor = db.vault_messages.find({}, {"_id": 1, "sender": 1, "name": 1, "content": 1, "timestamp": 1, "seen": 1, "replyTo": 1, "edited": 1, "attachment": 1,"editHistory":1}).sort("timestamp", 1).limit(100)
             messages = list(cursor)
             # Convert ObjectId to string so the website can read it
             for m in messages:
@@ -966,6 +966,7 @@ def get_vault_media(file_id):
     except Exception:
         return jsonify({"error": "File not found"}), 404
 @app.route("/api/vault/edit", methods=["POST"])
+@app.route("/api/vault/edit", methods=["POST"])
 def edit_vault_message():
     user = session.get('user')
     if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
@@ -978,16 +979,27 @@ def edit_vault_message():
     if not msg_id or not new_content: return jsonify({"error": "Missing data"}), 400
     
     db = get_vault_db()
+    
     if db is not None:
         try:
-            db.vault_messages.update_one(
-                {"_id": ObjectId(msg_id), "sender": user.get('email')},
-                {"$set": {"content": new_content, "edited": True}}
-            )
-            return jsonify({"ok": True})
-        except: pass
-    return jsonify({"error": "Failed"}), 500
+            # 1. Fetch current message to preserve history
+            current = db.vault_messages.find_one({"_id": ObjectId(msg_id), "sender": user.get('email')})
+            if current:
+                old_content = current.get('content', '')
+                
+                # 2. Update with $push to editHistory
+                db.vault_messages.update_one(
+                    {"_id": ObjectId(msg_id)},
+                    {
+                        "$set": {"content": new_content, "edited": True},
+                        "$push": {"editHistory": {"content": old_content, "timestamp": time.time()}}
+                    }
+                )
+                return jsonify({"ok": True})
+        except Exception as e:
+            print(f"Edit error: {e}")
 
+    return jsonify({"error": "Failed"}), 500
 @app.route("/api/vault/delete", methods=["POST"])
 def delete_vault_message():
     user = session.get('user')
