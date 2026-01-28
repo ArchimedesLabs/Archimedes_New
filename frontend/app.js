@@ -2127,7 +2127,8 @@ async function initBiometrics() {
 
     try {
         if (!modelsLoaded) {
-            await faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL);
+            // CHANGED: Load TinyFaceDetector (Much faster)
+            await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
             await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
             await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
             modelsLoaded = true;
@@ -2146,6 +2147,11 @@ async function initBiometrics() {
         closeVault();
     }
 }
+// Helper for faster detection settings
+function getFaceDetectorOptions() {
+    // inputSize 320 is faster and works better when the face is close to the camera
+    return new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+}
 
 async function performAuthentication(videoEl) {
     const status = document.getElementById("bioStatus");
@@ -2162,7 +2168,8 @@ async function performAuthentication(videoEl) {
         ring.style.borderBottomColor = "#fff";
         
         setTimeout(async () => {
-            const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
+            // CHANGED: Added getFaceDetectorOptions()
+            const detection = await faceapi.detectSingleFace(videoEl, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
             
             if (detection) {
                 status.textContent = "SCANNING GEOMETRY...";
@@ -2199,13 +2206,14 @@ async function performAuthentication(videoEl) {
     ring.style.borderBottomColor = "#4D6BFE";
     
     let attempts = 0;
+    // CHANGED: Reduced interval to 100ms for snappier feel
     const checkLoop = setInterval(async () => {
-        const detection = await faceapi.detectSingleFace(videoEl).withFaceLandmarks().withFaceDescriptor();
+        // CHANGED: Added getFaceDetectorOptions()
+        const detection = await faceapi.detectSingleFace(videoEl, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
         
         if (detection) {
             const match = faceMatcher.findBestMatch(detection.descriptor);
             
-            // USE RELAXED THRESHOLD FOR MASK
             if (match.distance < VERIFY_THRESHOLD) { 
                 clearInterval(checkLoop);
                 status.textContent = "CONFIRMED";
@@ -2214,7 +2222,6 @@ async function performAuthentication(videoEl) {
                 ring.style.borderBottomColor = "#10b981";
                 setTimeout(unlockVault, 400);
             } else {
-                // If close but not quite (0.68 - 0.75), just wait (don't deny yet)
                 if (match.distance < LOCK_THRESHOLD) {
                     status.textContent = "ANALYZING...";
                     status.style.color = "#4D6BFE";
@@ -2225,7 +2232,6 @@ async function performAuthentication(videoEl) {
                     ring.style.borderBottomColor = "#ef4444";
                     scanner.classList.add("denied");
                     
-                    // Show Reset Button
                     if (!document.getElementById("resetFaceBtn")) {
                         const btn = document.createElement("button");
                         btn.id = "resetFaceBtn";
@@ -2251,13 +2257,13 @@ async function performAuthentication(videoEl) {
             }
         } else {
             attempts++;
-            if(attempts > 40) { 
+            if(attempts > 60) { // Increased timeout allowance slightly since loop is faster
                 clearInterval(checkLoop);
                 status.textContent = "TIMEOUT";
                 closeVault();
             }
         }
-    }, 200);
+    }, 100); // Faster checks
 }
 
 function unlockVault() {
@@ -2287,7 +2293,8 @@ function startSecurityLoop() {
     securityLoop = setInterval(async () => {
         if(vid.paused || vid.ended) return;
         
-        const detection = await faceapi.detectSingleFace(vid).withFaceLandmarks().withFaceDescriptor();
+        // CHANGED: Added getFaceDetectorOptions()
+        const detection = await faceapi.detectSingleFace(vid, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
         
         if (detection) {
             // 1. Anti-Snatch (Movement)
@@ -2309,7 +2316,6 @@ function startSecurityLoop() {
             // 2. Intruder Check (Relaxed for Masks)
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
-                // Only lock if it's REALLY not you (> 0.75)
                 if (match.distance > LOCK_THRESHOLD) { 
                     emergencyLock("UNAUTHORIZED FACE");
                     return;
