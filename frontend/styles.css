@@ -2765,78 +2765,101 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
     font-weight: 500; font-family: 'Inter', sans-serif; opacity: 0; animation: fadeIn 0.3s forwards;
 }
 /* --- VAULT MESSAGE ACTIONS --- */
+/* --- VAULT MESSAGES (INSTAGRAM STYLE) --- */
 .vault-msg {
     position: relative;
-    /* Ensure long words don't break layout */
-    word-break: break-word; 
+    max-width: 75%;
+    padding: 10px 16px;
+    border-radius: 18px;
+    font-size: 15px;
+    line-height: 1.5;
+    word-wrap: break-word;
+    font-family: 'Inter', sans-serif;
+    margin-bottom: 2px; /* Tight spacing like IG */
+    
+    /* CRITICAL: Allow buttons to float outside the bubble */
+    overflow: visible !important; 
 }
 
-/* 3-Dot Menu Button on Message (Hidden by default, shown on hover) */
-.vault-msg-menu-btn {
+.vault-msg.mine {
+    align-self: flex-end;
+    background: #3797f0; /* IG Blue */
+    color: white;
+    border-bottom-right-radius: 4px;
+}
+
+.vault-msg.theirs {
+    align-self: flex-start;
+    background: #262626; /* IG Dark Gray */
+    color: #efefef;
+    border-bottom-left-radius: 4px;
+}
+
+/* --- FLOATING ACTIONS CONTAINER --- */
+.vault-msg-actions {
     position: absolute;
     top: 50%;
-    transform: translateY(-50%);
-    opacity: 0;
-    cursor: pointer;
-    color: #a1a1aa;
-    padding: 6px;
-    transition: opacity 0.2s;
-}
-.vault-msg:hover .vault-msg-menu-btn { opacity: 1; }
-
-.vault-msg.mine .vault-msg-menu-btn { left: -30px; }
-.vault-msg.theirs .vault-msg-menu-btn { right: -30px; }
-
-/* Reply Preview (Inside the message bubble) */
-.vault-reply-preview {
-    font-size: 11px;
-    margin-bottom: 6px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    background: rgba(0,0,0,0.2);
-    border-left: 2px solid rgba(255,255,255,0.5);
-    opacity: 0.9;
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
-}
-.vault-msg.mine .vault-reply-preview { background: rgba(0,0,0,0.1); }
-
-/* Edited Label */
-.vault-edited-label {
-    font-size: 9px;
-    opacity: 0.6;
-    margin-left: 4px;
-    font-style: italic;
-}
-
-/* --- COMPOSER REPLY BANNER --- */
-.vault-reply-banner {
-    display: none;
-    background: #27272a;
-    padding: 8px 16px;
-    font-size: 12px;
-    color: #e4e4e7;
-    border-bottom: 1px solid rgba(255,255,255,0.05);
+    transform: translateY(-50%); /* Center vertically */
+    display: flex;
     align-items: center;
-    justify-content: space-between;
-    animation: fadeIn 0.2s ease;
+    gap: 4px;
+    opacity: 0; /* Hidden by default */
+    pointer-events: none;
+    transition: opacity 0.2s ease-in-out;
+    z-index: 10;
 }
-.vault-reply-banner.active { display: flex; }
-.vault-reply-text {
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80%;
-    border-left: 2px solid #4D6BFE; padding-left: 8px;
-}
-.vault-reply-close {
-    cursor: pointer; opacity: 0.7; font-size: 18px; line-height: 1;
-}
-.vault-reply-close:hover { opacity: 1; color: #ef4444; }
 
-/* Edit Mode styling for Input */
-#vaultInput.editing {
-    background: rgba(77, 107, 254, 0.1);
-    border: 1px solid rgba(77, 107, 254, 0.3);
-    color: #fff;
+/* Show actions on hover */
+.vault-msg:hover .vault-msg-actions {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* POSITIONING: My messages (Right) -> Actions on Left */
+.vault-msg.mine .vault-msg-actions {
+    right: 100%; 
+    margin-right: 8px; /* Space between bubble and buttons */
+    flex-direction: row; 
+}
+
+/* POSITIONING: Their messages (Left) -> Actions on Right */
+.vault-msg.theirs .vault-msg-actions {
+    left: 100%;
+    margin-left: 8px;
+    flex-direction: row;
+}
+
+/* --- ACTION BUTTONS (Reply & More) --- */
+.vault-action-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #a8a8a8; /* Muted gray */
+    cursor: pointer;
+    background: transparent;
+    transition: all 0.2s;
+}
+
+.vault-action-btn:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.vault-action-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* Mobile Fix: Always show actions if requested, or rely on tap */
+@media (max-width: 768px) {
+    .vault-msg-actions {
+        opacity: 1 !important; /* Always visible on mobile for usability */
+        pointer-events: auto;
+        background: rgba(0,0,0,0.4); /* Dark pill background for contrast on mobile wallpaper */
+        border-radius: 20px;
+        padding: 0 4px;
+    }
 }

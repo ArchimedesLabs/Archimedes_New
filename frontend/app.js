@@ -2460,26 +2460,25 @@ async function loadVaultMessages() {
         const partner = data.partner;
         const serverTime = data.server_time || Date.now() / 1000;
         
+        // --- 1. HEADER & STATUS LOGIC ---
         const titleEl = document.getElementById("vaultTitle");
         const statusEl = document.getElementById("vaultStatus");
         
-        // --- 1. HEADER LOGIC ---
         if (partner) {
             const titleSpan = titleEl.querySelector("span");
             if (titleSpan && partner.name && titleSpan.textContent !== partner.name) {
                  titleSpan.textContent = partner.name;
             }
-            // Status Logic
             const diff = serverTime - partner.last_seen;
             let statusText = "Offline";
             let isActive = false;
-            if (diff < 20) { statusText = "Active now"; isActive = true; } 
+            if (diff < 60) { statusText = "Active now"; isActive = true; } 
             else {
                 const date = new Date(partner.last_seen * 1000);
                 const isToday = date.toDateString() === new Date().toDateString();
                 statusText = isToday ? `Last seen ${date.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}` : `Last seen ${date.toLocaleDateString()}`;
             }
-            if (partner.typing && diff < 20) { statusText = "typing..."; isActive = true; }
+            if (partner.typing && diff < 60) { statusText = "typing..."; isActive = true; }
             statusEl.textContent = statusText;
             statusEl.className = isActive ? "vault-subtitle active" : "vault-subtitle";
         }
@@ -2487,17 +2486,13 @@ async function loadVaultMessages() {
         // --- 2. RENDER MESSAGES ---
         const container = document.getElementById("vaultMessages");
         
-        // Clear transient elements
+        // Clean up status indicators before comparing content
         const oldSeen = container.querySelector(".seen-status"); if(oldSeen) oldSeen.remove();
         const oldTyping = container.querySelector(".typing-indicator"); if(oldTyping) oldTyping.remove();
         
         const currentCount = container.querySelectorAll('.vault-msg').length;
         
-        // Only append new messages to avoid flickering, but check for edits
-        // For simplicity in this update, we will rebuild if counts differ or force update logic could be added.
-        // To enable editing to show up instantly, we might need to refresh content of existing DOM. 
-        // For now, let's stick to your append logic but make sure we render the buttons.
-
+        // Only render if we have new messages (basic sync)
         if (messages.length > currentCount) {
              // Render loop for NEW messages
              for (let i = currentCount; i < messages.length; i++) {
@@ -2506,28 +2501,19 @@ async function loadVaultMessages() {
                 const isMe = msg.sender === vaultUserEmail;
                 
                 div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
-                div.id = `msg-${msg._id}`; // Helpful for locating edits later
+                div.id = `msg-${msg._id}`;
                 
-                // 1. REPLY PREVIEW
+                // --- REPLY PREVIEW (Inside Bubble) ---
                 let replyHTML = "";
                 if (msg.replyTo) {
-                    // Find original message content
                     const original = messages.find(m => m._id === msg.replyTo);
                     const replyName = original ? (original.sender === vaultUserEmail ? "You" : original.name) : "Unknown";
                     const replyText = original ? (original.content || "Media Attachment") : "Message deleted";
-                    replyHTML = `<div class="vault-reply-preview" onclick="document.getElementById('msg-${msg.replyTo}')?.scrollIntoView({behavior:'smooth'})"><strong>${replyName}</strong>: ${replyText}</div>`;
+                    // Only scroll if element exists
+                    replyHTML = `<div class="vault-reply-preview" onclick="const el=document.getElementById('msg-${msg.replyTo}'); if(el) el.scrollIntoView({behavior:'smooth'})"><strong>${replyName}</strong>: ${replyText}</div>`;
                 }
 
-                // 2. MENU BUTTON (3 Dots)
-                const menuBtn = document.createElement("div");
-                menuBtn.className = "vault-msg-menu-btn";
-                menuBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>`;
-                menuBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    showVaultContextMenu(e, msg, isMe);
-                };
-
-                // 3. CONTENT
+                // --- CONTENT (Inside Bubble) ---
                 let contentHTML = "";
                 if (msg.attachment) {
                     const mediaSrc = `/api/vault/media/${msg.attachment.id}`;
@@ -2546,35 +2532,51 @@ async function loadVaultMessages() {
                 const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
                 div.innerHTML = `${replyHTML}${contentHTML}<div class="vault-meta">${timeStr}</div>`;
-                div.appendChild(menuBtn); // Append the button
+
+                // --- INSTAGRAM STYLE ACTIONS (Floating Outside) ---
+                const actionsDiv = document.createElement("div");
+                actionsDiv.className = "vault-msg-actions";
+                
+                // 1. Reply Button (Arrow)
+                const replyBtn = document.createElement("div");
+                replyBtn.className = "vault-action-btn";
+                replyBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>`;
+                replyBtn.onclick = (e) => { e.stopPropagation(); startVaultReply(msg); };
+                
+                // 2. More Button (3 Dots)
+                const moreBtn = document.createElement("div");
+                moreBtn.className = "vault-action-btn";
+                moreBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>`;
+                moreBtn.onclick = (e) => { e.stopPropagation(); showVaultContextMenu(e, msg, isMe); };
+
+                // Order depends on whose message it is, but CSS flex handles row/row-reverse mostly.
+                // We'll just add Reply then More.
+                actionsDiv.appendChild(replyBtn);
+                actionsDiv.appendChild(moreBtn);
+
+                div.appendChild(actionsDiv);
                 
                 container.appendChild(div);
              }
              container.scrollTop = container.scrollHeight;
-        } else {
-            // Check for edits in existing messages (Simple polling update)
-            messages.forEach(msg => {
-                const el = document.getElementById(`msg-${msg._id}`);
-                if(el && msg.content) {
-                    // Update content if changed (simplified logic)
-                    if(!el.innerHTML.includes(msg.content)) {
-                         // If content mismatch, just replace the text part (quick fix)
-                         // Ideally, you'd locate the content div. For now, we can just let the next full reload handle it
-                         // or implement specific edit update logic.
-                    }
-                }
-            });
         }
 
-        // ... (Seen Status and Typing Indicator logic remains same) ...
+        // --- 3. SEEN & TYPING ---
         if (messages.length > 0) {
             const lastMsg = messages[messages.length - 1];
             if (lastMsg.sender === vaultUserEmail && lastMsg.seen) {
-                const seenDiv = document.createElement("div"); seenDiv.className = "seen-status"; seenDiv.textContent = "Seen"; container.appendChild(seenDiv);
+                const seenDiv = document.createElement("div"); 
+                seenDiv.className = "seen-status"; 
+                seenDiv.textContent = "Seen"; 
+                container.appendChild(seenDiv);
             }
         }
-        if (partner && partner.typing && (serverTime - partner.last_seen < 20)) {
-             const typingDiv = document.createElement("div"); typingDiv.className = "typing-indicator"; typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`; container.appendChild(typingDiv); container.scrollTop = container.scrollHeight;
+        if (partner && partner.typing && (serverTime - partner.last_seen < 60)) {
+             const typingDiv = document.createElement("div"); 
+             typingDiv.className = "typing-indicator"; 
+             typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`; 
+             container.appendChild(typingDiv); 
+             container.scrollTop = container.scrollHeight;
         }
     } catch(e) {}
 }
