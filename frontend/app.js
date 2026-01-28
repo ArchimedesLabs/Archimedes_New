@@ -2149,7 +2149,7 @@ async function initBiometrics() {
 }
 // Helper for faster detection settings
 function getFaceDetectorOptions() {
-    // inputSize 320 is faster and works better when the face is close to the camera
+    // inputSize 320 is optimized for webcam speed and close-up detection
     return new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
 }
 
@@ -2293,11 +2293,21 @@ function startSecurityLoop() {
     securityLoop = setInterval(async () => {
         if(vid.paused || vid.ended) return;
         
-        // CHANGED: Added getFaceDetectorOptions()
-        const detection = await faceapi.detectSingleFace(vid, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+        // CHANGED: Use detectAllFaces to see everyone in the frame
+        const detections = await faceapi.detectAllFaces(vid, getFaceDetectorOptions())
+            .withFaceLandmarks()
+            .withFaceDescriptors();
         
-        if (detection) {
-            // 1. Anti-Snatch (Movement)
+        // 1. SECURITY CHECK: MULTIPLE PEOPLE
+        if (detections.length > 1) {
+            emergencyLock("MULTIPLE FACES DETECTED");
+            return;
+        }
+
+        if (detections.length === 1) {
+            const detection = detections[0];
+
+            // 2. Anti-Snatch (Movement Check)
             const box = detection.detection.box;
             const currentCenter = { x: box.x + (box.width/2), y: box.y + (box.height/2) };
             
@@ -2313,7 +2323,7 @@ function startSecurityLoop() {
             }
             lastFaceCenter = currentCenter;
 
-            // 2. Intruder Check (Relaxed for Masks)
+            // 3. Intruder Check (Verify it is YOU)
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
                 if (match.distance > LOCK_THRESHOLD) { 
@@ -2322,18 +2332,35 @@ function startSecurityLoop() {
                 }
             }
             
-            vid.style.borderColor = "#10b981";
+            vid.style.borderColor = "#10b981"; // Green border = Safe
 
         } else {
+            // 0 Faces detected
             emergencyLock("VISUAL CONTACT LOST");
         }
 
-    }, 200); 
+    }, 200); // Checks every 200ms
 }
 
 function emergencyLock(reason) {
-    closeVault();
-    console.warn("SECURITY LOCK: " + reason);
+    if(securityLoop) clearInterval(securityLoop);
+    
+    const status = document.getElementById("bioStatus");
+    if(status) {
+        status.textContent = `LOCKED: ${reason}`;
+        status.style.color = "#ef4444";
+    }
+    
+    const scanner = document.getElementById("bioScanner");
+    if(scanner) scanner.classList.add("denied");
+
+    // Play a lock sound if you want (optional)
+    // const audio = new Audio('/lock_sound.mp3'); audio.play();
+
+    // Delay slightly to let user see the error, then close
+    setTimeout(() => {
+        closeVault(); // This function hides the vault overlay and returns to main screen
+    }, 800);
 }
 
 function closeVault() {
