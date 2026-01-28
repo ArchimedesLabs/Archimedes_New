@@ -2345,22 +2345,10 @@ function startSecurityLoop() {
 function emergencyLock(reason) {
     if(securityLoop) clearInterval(securityLoop);
     
-    const status = document.getElementById("bioStatus");
-    if(status) {
-        status.textContent = `LOCKED: ${reason}`;
-        status.style.color = "#ef4444";
-    }
-    
-    const scanner = document.getElementById("bioScanner");
-    if(scanner) scanner.classList.add("denied");
-
-    // Play a lock sound if you want (optional)
-    // const audio = new Audio('/lock_sound.mp3'); audio.play();
-
-    // Delay slightly to let user see the error, then close
-    setTimeout(() => {
-        closeVault(); // This function hides the vault overlay and returns to main screen
-    }, 800);
+    // SILENT LOCKDOWN:
+    // No text updates, no red colors, no delays.
+    // Immediately hide the vault overlay.
+    closeVault();
 }
 
 function closeVault() {
