@@ -1109,7 +1109,7 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     padding: 4px;
     width: 140px;
     box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-    z-index: 9999;
+    z-index: 10005;
     display: none;
     animation: fadeIn 0.1s ease;
 }
