@@ -2764,3 +2764,79 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
     text-align: right; font-size: 11px; color: #a1a1aa; margin-top: 4px; margin-right: 2px;
     font-weight: 500; font-family: 'Inter', sans-serif; opacity: 0; animation: fadeIn 0.3s forwards;
 }
+/* --- VAULT MESSAGE ACTIONS --- */
+.vault-msg {
+    position: relative;
+    /* Ensure long words don't break layout */
+    word-break: break-word; 
+}
+
+/* 3-Dot Menu Button on Message (Hidden by default, shown on hover) */
+.vault-msg-menu-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    opacity: 0;
+    cursor: pointer;
+    color: #a1a1aa;
+    padding: 6px;
+    transition: opacity 0.2s;
+}
+.vault-msg:hover .vault-msg-menu-btn { opacity: 1; }
+
+.vault-msg.mine .vault-msg-menu-btn { left: -30px; }
+.vault-msg.theirs .vault-msg-menu-btn { right: -30px; }
+
+/* Reply Preview (Inside the message bubble) */
+.vault-reply-preview {
+    font-size: 11px;
+    margin-bottom: 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(0,0,0,0.2);
+    border-left: 2px solid rgba(255,255,255,0.5);
+    opacity: 0.9;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+.vault-msg.mine .vault-reply-preview { background: rgba(0,0,0,0.1); }
+
+/* Edited Label */
+.vault-edited-label {
+    font-size: 9px;
+    opacity: 0.6;
+    margin-left: 4px;
+    font-style: italic;
+}
+
+/* --- COMPOSER REPLY BANNER --- */
+.vault-reply-banner {
+    display: none;
+    background: #27272a;
+    padding: 8px 16px;
+    font-size: 12px;
+    color: #e4e4e7;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    align-items: center;
+    justify-content: space-between;
+    animation: fadeIn 0.2s ease;
+}
+.vault-reply-banner.active { display: flex; }
+.vault-reply-text {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80%;
+    border-left: 2px solid #4D6BFE; padding-left: 8px;
+}
+.vault-reply-close {
+    cursor: pointer; opacity: 0.7; font-size: 18px; line-height: 1;
+}
+.vault-reply-close:hover { opacity: 1; color: #ef4444; }
+
+/* Edit Mode styling for Input */
+#vaultInput.editing {
+    background: rgba(77, 107, 254, 0.1);
+    border: 1px solid rgba(77, 107, 254, 0.3);
+    color: #fff;
+}

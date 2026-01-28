@@ -646,19 +646,18 @@ def get_vault_db():
 
 def load_vault_messages():
     db = get_vault_db()
-    
-    # 1. MongoDB Strategy (Prioritized for Render)
     if db is not None:
         try:
-            # We sort by timestamp 1 (Oldest to Newest) so the chat flows correctly
-            cursor = db.vault_messages.find({}, {"_id": 0}).sort("timestamp", 1).limit(100)
+            cursor = db.vault_messages.find({}, {"_id": 1, "sender": 1, "name": 1, "content": 1, "timestamp": 1, "seen": 1, "replyTo": 1, "edited": 1, "attachment": 1}).sort("timestamp", 1).limit(100)
             messages = list(cursor)
-            if messages: 
-                return messages
+            # Convert ObjectId to string so the website can read it
+            for m in messages:
+                if "_id" in m: m["_id"] = str(m["_id"])
+            return messages
         except Exception as e:
             print(f">> [Vault] DB Fetch Error: {e}")
             
-    # 2. Local File Strategy (Emergency backup only)
+    # Local File Fallback
     if not os.path.exists(VAULT_FILE): return []
     try: 
         with open(VAULT_FILE, 'r') as f: return json.load(f)
@@ -666,21 +665,35 @@ def load_vault_messages():
 def save_vault_message(msg):
     db = get_vault_db()
     
-    # 1. Save to MongoDB First
+    # Generate a unique ID if not present
+    if "_id" not in msg:
+        msg["_id"] = str(ObjectId()) 
+
     if db is not None:
         try: 
+            # Ensure ID is an ObjectId for MongoDB
+            if isinstance(msg["_id"], str):
+                msg["_id"] = ObjectId(msg["_id"])
+            
             db.vault_messages.insert_one(msg)
+            
+            # Convert back to string for safety
+            msg["_id"] = str(msg["_id"])
             return 
         except Exception as e:
             print(f">> [Vault] DB Save Error: {e}")
             
-    # 2. Local File Fallback (Will be lost on Render redeploy)
-    def save_vault_message(msg):
-        db = get_vault_db()
-        if not db:
-            raise RuntimeError("Vault DB unavailable")
-
-        db.vault_messages.insert_one(msg)
+    # 2. Local File Fallback
+    if not os.path.exists(VAULT_FILE):
+        with open(VAULT_FILE, 'w') as f: json.dump([], f)
+        
+    try: 
+        with open(VAULT_FILE, 'r+') as f:
+            data = json.load(f)
+            data.append(msg)
+            f.seek(0)
+            json.dump(data, f)
+    except: pass
 
 def update_user_status(email, name, typing):
     db = get_vault_db()
@@ -830,18 +843,23 @@ def get_vault_messages():
     return jsonify({"messages": load_vault_messages(), "partner": get_partner_status(user.get('email')), "server_time": time.time()})
 
 @app.route("/api/vault/send", methods=["POST"])
-def send_vault_message():
+def send_vault_message_route():
     user = session.get('user')
-    if not user or user.get('email') not in ALLOWED_VAULT_USERS: return jsonify({"error": "Unauthorized"}), 403
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
+        return jsonify({"error": "Unauthorized"}), 403
     
     data = request.get_json(force=True)
     content = data.get("content", "").strip()
+    reply_to = data.get("replyTo") # New: Capture reply info
+    
     if not content: return jsonify({"error": "Empty"}), 400
     
     msg_obj = {
+        "_id": str(ObjectId()),
         "sender": user.get('email'),
         "name": user.get('name', 'Unknown'),
         "content": content,
+        "replyTo": reply_to, 
         "timestamp": time.time(),
         "seen": False
     }
@@ -947,5 +965,46 @@ def get_vault_media(file_id):
         )
     except Exception:
         return jsonify({"error": "File not found"}), 404
+@app.route("/api/vault/edit", methods=["POST"])
+def edit_vault_message():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    data = request.get_json(force=True)
+    msg_id = data.get("id")
+    new_content = data.get("content", "").strip()
+    
+    if not msg_id or not new_content: return jsonify({"error": "Missing data"}), 400
+    
+    db = get_vault_db()
+    if db is not None:
+        try:
+            db.vault_messages.update_one(
+                {"_id": ObjectId(msg_id), "sender": user.get('email')},
+                {"$set": {"content": new_content, "edited": True}}
+            )
+            return jsonify({"ok": True})
+        except: pass
+    return jsonify({"error": "Failed"}), 500
+
+@app.route("/api/vault/delete", methods=["POST"])
+def delete_vault_message():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    data = request.get_json(force=True)
+    msg_id = data.get("id")
+    
+    if not msg_id: return jsonify({"error": "Missing ID"}), 400
+    
+    db = get_vault_db()
+    if db is not None:
+        try:
+            db.vault_messages.delete_one({"_id": ObjectId(msg_id), "sender": user.get('email')})
+            return jsonify({"ok": True})
+        except: pass
+    return jsonify({"error": "Failed"}), 500
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)
