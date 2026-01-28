@@ -613,7 +613,7 @@ def ask():
     return Response(stream_with_context(generate()), mimetype="application/json")
 # --- SECRET VAULT LOGIC (ROBUST STATUS + MONGO) ---
 VAULT_FILE = os.path.join(current_dir, "vault_history.json")
-VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json") # <--- NEW FILE FOR STATUS
+VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json") 
 ALLOWED_VAULT_USERS = ["kamnapatel693@gmail.com", "advitwastaken@gmail.com"]
 
 # Initialize Dedicated
