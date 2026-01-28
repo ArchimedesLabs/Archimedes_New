@@ -614,7 +614,7 @@ VAULT_FILE = os.path.join(current_dir, "vault_history.json")
 VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json") # <--- NEW FILE FOR STATUS
 ALLOWED_VAULT_USERS = ["kamnapatel693@gmail.com", "advitwastaken@gmail.com"]
 
-# Initialize Dedicated Vault Client
+# Initialize Dedicated
 vault_client = None
 vault_uri = os.getenv("MONGO_CHATS")
 
