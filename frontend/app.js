@@ -2344,7 +2344,7 @@ document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
 // --- TYPING & SEND LOGIC ---
 const vInput = document.getElementById("vaultInput");
 const vForm = document.getElementById("vaultForm");
-const vSendBtn = vForm ? vForm.querySelector("button") : null;
+const vSendBtn = vForm ? vForm.querySelector("button[type='submit']") : null;
 
 // Initialize: Grey out button if empty on load
 if (vSendBtn && vInput && vInput.value.trim() === "") {
