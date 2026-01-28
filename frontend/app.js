@@ -2390,23 +2390,31 @@ async function sendHeartbeat() {
     try { await fetch('/api/vault/heartbeat', { method: 'POST', body: JSON.stringify({ typing: isTyping }) }); } catch(e) {}
 }
 
-// --- CLICK TO RENAME NICKNAME ---
+// --- CLICK TO RENAME NICKNAME (FIXED) ---
 const vaultTitleEl = document.getElementById("vaultTitle");
 if (vaultTitleEl) {
-    vaultTitleEl.addEventListener("click", async () => {
+    vaultTitleEl.addEventListener("click", async (e) => {
+        // 1. Stop the click from bubbling up (Fixes "Logs Out")
+        e.stopPropagation(); 
+        e.preventDefault();
+
         const span = vaultTitleEl.querySelector("span");
         const currentName = span ? span.textContent : "Chat";
         
         const newName = prompt("Set Nickname for this user:", currentName);
         
         if (newName && newName.trim() !== "") {
-            if (span) span.textContent = newName;
+            // 2. Optimistic Update (Show new name immediately)
+            if (span) span.textContent = newName.trim();
+            
             try {
+                // 3. Save to background silently
                 await fetch('/api/vault/nickname', {
                     method: 'POST',
                     body: JSON.stringify({ nickname: newName.trim() })
                 });
-                loadVaultMessages(); 
+                // CRITICAL FIX: Do NOT reload messages immediately. 
+                // Let the background heartbeat update it naturally.
             } catch(e) {
                 console.error("Nickname save failed", e);
             }
@@ -2427,10 +2435,20 @@ async function loadVaultMessages() {
         const statusEl = document.getElementById("vaultStatus");
         
         // --- 1. HEADER LOGIC ---
+// --- 1. HEADER LOGIC (FIXED) ---
         if (partner) {
             const titleSpan = titleEl.querySelector("span");
-            if (titleSpan) titleSpan.textContent = partner.name || "Chat";
-            else titleEl.textContent = partner.name || "Chat"; 
+            // Only update if we have a valid span to protect the icon
+            if (titleSpan) {
+                // Only update text if it's actually different from what's on screen
+                // (This prevents overwriting your manual change if the server is slow)
+                if (partner.name && titleSpan.textContent !== partner.name) {
+                     titleSpan.textContent = partner.name;
+                }
+            } else if (!titleEl.querySelector("svg")) {
+                // Fallback only if no icon exists
+                titleEl.textContent = partner.name || "Chat"; 
+            }
 
             const diff = serverTime - partner.last_seen;
             let statusText = "Offline";
@@ -2480,7 +2498,26 @@ async function loadVaultMessages() {
                 const date = new Date(msg.timestamp * 1000);
                 timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
             }
-            div.innerHTML = `<div>${msg.content}</div><div class="vault-meta">${timeStr}</div>`;
+            // --- START OF NEW MEDIA DISPLAY LOGIC ---
+            let contentHTML = "";
+            
+            // 1. Check for Attachment
+            if (msg.attachment) {
+                const mediaSrc = `/api/vault/media/${msg.attachment.id}`;
+                if (msg.attachment.type === 'image') {
+                    contentHTML += `<img src="${mediaSrc}" style="max-width: 200px; max-height: 200px; border-radius: 12px; display: block; margin-bottom: 6px; cursor: pointer;" onclick="window.open(this.src)">`;
+                } else {
+                    contentHTML += `<video src="${mediaSrc}" controls style="max-width: 240px; border-radius: 12px; display: block; margin-bottom: 6px;"></video>`;
+                }
+            }
+            
+            // 2. Add Text (if any)
+            if (msg.content) {
+                contentHTML += `<div>${msg.content}</div>`;
+            }
+            
+            div.innerHTML = `${contentHTML}<div class="vault-meta">${timeStr}</div>`;
+            // --- END OF NEW MEDIA DISPLAY LOGIC ---
             if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
             
             container.appendChild(div);
@@ -2511,3 +2548,42 @@ async function loadVaultMessages() {
         container.scrollTop = container.scrollHeight;
     } catch(e) {}
 }
+// --- VAULT MEDIA UPLOAD LOGIC ---
+document.addEventListener("DOMContentLoaded", () => {
+    const attachBtn = document.getElementById("vaultAttachBtn");
+    const fileInput = document.getElementById("vaultFileInput");
+    
+    if(attachBtn && fileInput) {
+        attachBtn.addEventListener("click", () => fileInput.click());
+        
+        fileInput.addEventListener("change", async (e) => {
+            const file = e.target.files[0];
+            if(!file) return;
+            
+            // Show uploading status
+            const vInput = document.getElementById("vaultInput");
+            const oldPlace = vInput.placeholder;
+            vInput.placeholder = "Uploading... please wait";
+            vInput.disabled = true;
+            
+            const formData = new FormData();
+            formData.append("file", file);
+            
+            try {
+                const res = await fetch('/api/vault/upload', { method: 'POST', body: formData });
+                if(res.ok) {
+                    fileInput.value = ""; // Reset
+                    loadVaultMessages(); // Refresh chat
+                } else {
+                    alert("Upload failed.");
+                }
+            } catch(err) {
+                console.error(err);
+            } finally {
+                vInput.placeholder = oldPlace;
+                vInput.disabled = false;
+                vInput.focus();
+            }
+        });
+    }
+});

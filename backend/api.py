@@ -9,6 +9,8 @@ import threading
 import tempfile
 import zlib
 import requests  # <--- NEW IMPORT
+import gridfs
+from bson.objectid import ObjectId
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
@@ -838,5 +840,103 @@ def send_vault_message():
     save_vault_message(msg_obj)
     update_user_status(user.get('email'), user.get('name', 'User'), False)
     return jsonify({"ok": True})
+# ==========================================
+# VAULT MEDIA HANDLERS (PHOTOS & VIDEOS)
+# ==========================================
+
+video_client = None
+video_uri = os.getenv("MONGO_VIDEOS")
+
+if video_uri:
+    try:
+        video_client = MongoClient(video_uri, serverSelectionTimeoutMS=3000)
+        print(">> [Vault] Connected to MONGO_VIDEOS")
+    except Exception as e:
+        print(f">> [Vault] Warning: MONGO_VIDEOS connection failed: {e}")
+
+def get_media_fs():
+    if video_client:
+        return gridfs.GridFS(video_client.get_database("archimedes_media"))
+    return None
+
+@app.route("/api/vault/upload", methods=["POST"])
+def upload_vault_media():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
+        return jsonify({"error": "Unauthorized"}), 403
+
+    if 'file' not in request.files:
+        return jsonify({"error": "No file"}), 400
+    
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({"error": "No selected file"}), 400
+
+    fs = get_media_fs()
+    if not fs:
+        return jsonify({"error": "Media DB unavailable"}), 500
+
+    try:
+        # Save to MONGO_VIDEOS (GridFS handles large files)
+        file_id = fs.put(
+            file, 
+            filename=file.filename, 
+            content_type=file.content_type,
+            user=user.get('email')
+        )
+        
+        media_type = 'video' if file.content_type.startswith('video') else 'image'
+        
+        # Save message pointing to the file
+        msg = {
+            "sender": user.get('email'),
+            "name": user.get('name', 'User'),
+            "content": "", # Empty text for media-only messages
+            "attachment": {
+                "id": str(file_id),
+                "type": media_type,
+                "mime": file.content_type,
+                "filename": file.filename
+            },
+            "timestamp": time.time(),
+            "seen": False
+        }
+        
+        save_vault_message(msg)
+        update_user_status(user.get('email'), user.get('name', 'User'), False)
+        
+        return jsonify({"ok": True})
+        
+    except Exception as e:
+        print(f"Upload failed: {e}")
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/vault/media/<file_id>")
+def get_vault_media(file_id):
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
+        return jsonify({"error": "Unauthorized"}), 403
+        
+    fs = get_media_fs()
+    if not fs: return jsonify({"error": "DB unavailable"}), 500
+    
+    try:
+        if not ObjectId.is_valid(file_id): return jsonify({"error": "Invalid ID"}), 400
+        
+        grid_out = fs.get(ObjectId(file_id))
+        
+        # Stream the file back to the browser
+        def generate():
+            while True:
+                chunk = grid_out.read(4096 * 4) # Read in chunks
+                if not chunk: break
+                yield chunk
+                
+        return Response(
+            generate(), 
+            mimetype=grid_out.content_type
+        )
+    except Exception:
+        return jsonify({"error": "File not found"}), 404
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)

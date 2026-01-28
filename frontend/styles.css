@@ -2598,3 +2598,17 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
         object-fit: cover; /* Ensures no black bars */
     }
 }
+/* --- VAULT SYSTEM MESSAGE --- */
+.vault-system-msg {
+    text-align: center;
+    font-size: 11px;
+    color: #52525b; /* Dark grey */
+    margin: 8px 0;
+    font-weight: 500;
+    width: 100%;
+    font-family: 'Inter', sans-serif;
+    opacity: 0.8;
+}
+.light-theme .vault-system-msg {
+    color: #9ca3af;
+}
