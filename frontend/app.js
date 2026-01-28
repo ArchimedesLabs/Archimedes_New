@@ -2435,18 +2435,13 @@ async function loadVaultMessages() {
         const statusEl = document.getElementById("vaultStatus");
         
         // --- 1. HEADER LOGIC ---
-// --- 1. HEADER LOGIC (FIXED) ---
         if (partner) {
             const titleSpan = titleEl.querySelector("span");
-            // Only update if we have a valid span to protect the icon
             if (titleSpan) {
-                // Only update text if it's actually different from what's on screen
-                // (This prevents overwriting your manual change if the server is slow)
                 if (partner.name && titleSpan.textContent !== partner.name) {
                      titleSpan.textContent = partner.name;
                 }
             } else if (!titleEl.querySelector("svg")) {
-                // Fallback only if no icon exists
                 titleEl.textContent = partner.name || "Chat"; 
             }
 
@@ -2474,7 +2469,6 @@ async function loadVaultMessages() {
         }
 
         // --- 2. MARK SEEN LOGIC ---
-        // If the VERY LAST message is from them, and it's not seen yet, tell server "I saw it"
         if (messages.length > 0) {
             const lastMsg = messages[messages.length - 1];
             if (lastMsg.sender !== vaultUserEmail && !lastMsg.seen) {
@@ -2482,70 +2476,90 @@ async function loadVaultMessages() {
             }
         }
 
-        // --- 3. RENDER MESSAGES ---
+        // --- 3. SMART RENDER (NO FLASHING) ---
         const container = document.getElementById("vaultMessages");
-        container.innerHTML = "";
-        let lastSender = null;
         
-        messages.forEach((msg, index) => {
-            const div = document.createElement("div");
-            const isMe = msg.sender === vaultUserEmail;
+        // A. Remove transient elements (Seen/Typing) so we can append cleanly
+        const oldSeen = container.querySelector(".seen-status");
+        if(oldSeen) oldSeen.remove();
+        
+        const oldTyping = container.querySelector(".typing-indicator");
+        if(oldTyping) oldTyping.remove();
+        
+        // B. Calculate where to start rendering (Append Only)
+        const currentCount = container.querySelectorAll('.vault-msg').length;
+        const totalCount = messages.length;
+        
+        if (totalCount > currentCount) {
+            let lastSender = null;
             
-            // Render Message Bubble
-            div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
-            let timeStr = "";
-            if(msg.timestamp) {
-                const date = new Date(msg.timestamp * 1000);
-                timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            // Get last sender from existing DOM if available to fix spacing
+            if (currentCount > 0) {
+                lastSender = messages[currentCount - 1].sender;
             }
-            // --- START OF NEW MEDIA DISPLAY LOGIC ---
-            let contentHTML = "";
-            
-            // 1. Check for Attachment
-            if (msg.attachment) {
-                const mediaSrc = `/api/vault/media/${msg.attachment.id}`;
-                if (msg.attachment.type === 'image') {
-                    contentHTML += `<img src="${mediaSrc}" style="max-width: 200px; max-height: 200px; border-radius: 12px; display: block; margin-bottom: 6px; cursor: pointer;" onclick="window.open(this.src)">`;
-                } else {
-                    contentHTML += `<video src="${mediaSrc}" controls style="max-width: 240px; border-radius: 12px; display: block; margin-bottom: 6px;"></video>`;
-                }
-            }
-            
-            // 2. Add Text (if any)
-            if (msg.content) {
-                contentHTML += `<div>${msg.content}</div>`;
-            }
-            
-            div.innerHTML = `${contentHTML}<div class="vault-meta">${timeStr}</div>`;
-            // --- END OF NEW MEDIA DISPLAY LOGIC ---
-            if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
-            
-            container.appendChild(div);
 
-            // --- SEEN STATUS RENDER ---
-            // Only show "Seen" if:
-            // 1. It is MY message
-            // 2. It is the LAST message in the chat
-            // 3. It has been marked seen by the server
-            if (isMe && index === messages.length - 1 && msg.seen) {
+            // Render only NEW messages
+            for (let i = currentCount; i < totalCount; i++) {
+                const msg = messages[i];
+                const div = document.createElement("div");
+                const isMe = msg.sender === vaultUserEmail;
+                
+                div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
+                let timeStr = "";
+                if(msg.timestamp) {
+                    const date = new Date(msg.timestamp * 1000);
+                    timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+                }
+                
+                let contentHTML = "";
+                
+                // Attachment
+                if (msg.attachment) {
+                    const mediaSrc = `/api/vault/media/${msg.attachment.id}`;
+                    if (msg.attachment.type === 'image') {
+                        contentHTML += `<img src="${mediaSrc}" style="max-width: 200px; max-height: 200px; border-radius: 12px; display: block; margin-bottom: 6px; cursor: pointer;" onclick="window.open(this.src)">`;
+                    } else {
+                        contentHTML += `<video src="${mediaSrc}" controls style="max-width: 240px; border-radius: 12px; display: block; margin-bottom: 6px;"></video>`;
+                    }
+                }
+                
+                // Text
+                if (msg.content) {
+                    contentHTML += `<div>${msg.content}</div>`;
+                }
+                
+                div.innerHTML = `${contentHTML}<div class="vault-meta">${timeStr}</div>`;
+                
+                if (lastSender && lastSender !== msg.sender) div.style.marginTop = "6px";
+                
+                container.appendChild(div);
+                lastSender = msg.sender;
+            }
+            
+            // Auto scroll only if we added new messages
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // C. Re-Add "Seen" Status
+        if (messages.length > 0) {
+            const lastMsg = messages[messages.length - 1];
+            if (lastMsg.sender === vaultUserEmail && lastMsg.seen) {
                 const seenDiv = document.createElement("div");
                 seenDiv.className = "seen-status";
                 seenDiv.textContent = "Seen";
                 container.appendChild(seenDiv);
             }
+        }
 
-            lastSender = msg.sender;
-        });
-        
-        // Typing Indicator
+        // D. Re-Add Typing Indicator
         if (partner && partner.typing && (serverTime - partner.last_seen < 20)) {
              const typingDiv = document.createElement("div");
              typingDiv.className = "typing-indicator";
              typingDiv.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
              container.appendChild(typingDiv);
+             container.scrollTop = container.scrollHeight;
         }
         
-        container.scrollTop = container.scrollHeight;
     } catch(e) {}
 }
 // --- VAULT MEDIA UPLOAD LOGIC ---
