@@ -1018,5 +1018,58 @@ def delete_vault_message():
             return jsonify({"ok": True})
         except: pass
     return jsonify({"error": "Failed"}), 500
+# [Insert in api.py, before the final run command]
+
+@app.route("/api/vault/faceid", methods=["GET", "POST", "DELETE"])
+def vault_faceid_handler():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    email = user.get('email')
+    db = get_vault_db() # Uses the existing vault connection
+    
+    if db is None: 
+        return jsonify({"error": "Database unavailable"}), 500
+
+    # 1. CHECK / GET FACE ID
+    if request.method == "GET":
+        record = db.vault_face_ids.find_one({"email": email})
+        if record:
+            return jsonify({
+                "exists": True, 
+                "descriptor": record.get("descriptor") # Send back the array
+            })
+        return jsonify({"exists": False})
+
+    # 2. SAVE FACE ID
+    if request.method == "POST":
+        try:
+            data = request.get_json(force=True)
+            descriptor = data.get("descriptor") # Expecting a list of floats
+            
+            if not descriptor or len(descriptor) != 128:
+                return jsonify({"error": "Invalid biometric data"}), 400
+
+            db.vault_face_ids.update_one(
+                {"email": email},
+                {
+                    "$set": {
+                        "descriptor": descriptor,
+                        "updated_at": time.time(),
+                        "device": request.headers.get('User-Agent')
+                    }
+                },
+                upsert=True
+            )
+            return jsonify({"ok": True})
+        except Exception as e:
+            print(f"FaceID Save Error: {e}")
+            return jsonify({"error": str(e)}), 500
+
+    # 3. RESET FACE ID
+    if request.method == "DELETE":
+        db.vault_face_ids.delete_one({"email": email})
+        return jsonify({"ok": True})
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)

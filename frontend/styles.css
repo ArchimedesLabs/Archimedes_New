@@ -1922,7 +1922,97 @@ body.arcade-active .nav-header {
     background: rgba(40, 40, 45, 1);
     text-shadow: 0 0 10px currentColor;
 }
+/* --- TIC TAC TOE INTERACTIVITY --- */
 
+/* The Status Label above the grid */
+/* --- TIC TAC TOE INTERACTIVITY --- */
+
+/* The Status Label */
+.ttt-status-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin-bottom: 12px;
+    text-align: center;
+    padding: 8px 16px;
+    border-radius: 8px;
+    text-transform: uppercase;
+    animation: fadeIn 0.3s ease;
+}
+
+.ttt-status-label.status-player {
+    color: #10b981; /* Green */
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.2);
+    box-shadow: 0 0 15px rgba(16, 185, 129, 0.15);
+}
+
+.ttt-status-label.status-ai {
+    color: #8e8ea0; /* Grey */
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid transparent;
+}
+
+/* Interactive Cell (Empty & User Turn) */
+.tic-grid .cell.interactive {
+    cursor: pointer !important;
+    transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+    position: relative;
+    border: 1px solid rgba(255,255,255,0.1);
+    pointer-events: auto; /* Ensure clicks register */
+}
+
+/* HOVER EFFECT: Highlights the cell Blue */
+/* Added :not(.place) and !important to force override */
+.tic-grid .cell.interactive:not(.place):hover {
+    background-color: rgba(77, 107, 254, 0.25) !important; /* Theme Blue tint */
+    border-color: #4D6BFE !important;
+    transform: scale(0.98);
+    box-shadow: inset 0 0 15px rgba(77, 107, 254, 0.3);
+}
+
+/* Optional: Ghost X on hover */
+.tic-grid .cell.interactive:not(.place):hover::after {
+    content: "X";
+    position: absolute;
+    color: rgba(255, 255, 255, 0.2);
+    font-size: 32px;
+    pointer-events: none;
+}
+
+/* Light Theme Support */
+.light-theme .ttt-status-label.status-player {
+    background: #ecfdf5; border-color: #d1fae5; color: #059669;
+}
+.light-theme .tic-grid .cell.interactive:not(.place):hover {
+    background-color: #eff6ff !important; border-color: #3b82f6 !important;
+}
+.light-theme .tic-grid .cell.interactive:not(.place):hover::after {
+    color: rgba(0, 0, 0, 0.1);
+}
+/* --- TIC TAC TOE INTERACTIVITY --- */
+
+/* The Status Label */
+.ttt-status-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin-bottom: 12px;
+    text-align: center;
+    padding: 8px 16px;
+    border-radius: 8px;
+    text-transform: uppercase;
+    animation: fadeIn 0.3s ease;
+}
+
+.ttt-status-label.status-player {
+    color: #10b981; /* Green */
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.2);
+    box-shadow: 0 0 15px rgba(16, 185, 129, 0.15);
+}
 /* HANGMAN */
 div[style*="letter-spacing: 12px"] {
     font-family: 'JetBrains Mono', monospace !important;
@@ -2180,58 +2270,6 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
         width: 200px;
     }
 }
-/* =========================================
-   RGB GAMER MODE SHIMMER (Thinking Text)
-   ========================================= */
-
-.rgb-text {
-  /* Rainbow Gradient: Red -> Orange -> Yellow -> Green -> Blue -> Indigo -> Violet -> Red */
-  background: linear-gradient(
-    90deg, 
-    #ff0000 0%, 
-    #ff7f00 14%, 
-    #ffff00 28%, 
-    #00ff00 42%, 
-    #0000ff 57%, 
-    #4b0082 71%, 
-    #9400d3 85%, 
-    #ff0000 100%
-  ) !important;
-  
-  /* Make the gradient large enough to slide smoothly */
-  background-size: 300% 100% !important;
-  
-  /* Clip background to text to make the text itself rainbow */
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  
-  /* Make text fill transparent so background shows */
-  -webkit-text-fill-color: transparent !important;
-  color: transparent !important;
-  
-  /* Faster, linear animation for that "RGB Keyboard" flow */
-  animation: rgbShimmer 2s linear infinite !important;
-  
-  /* Gaming fonts usually look better slightly bolder */
-  font-weight: 700 !important;
-  font-family: 'JetBrains Mono', monospace !important; /* Code font for game feel */
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  
-  /* Subtle glow */
-  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.2));
-}
-
-@keyframes rgbShimmer {
-  0% { background-position: 100% 0; }
-  100% { background-position: -100% 0; }
-}
-/* ... [KEEP ALL EXISTING CSS ABOVE] ... */
-
-/* =========================================
-   RGB GAMER MODE SHIMMER (Thinking Text)
-   Updated for "Gaming Keyboard" Aesthetic
-   ========================================= */
 
 .rgb-text {
   /* High Saturation Neon Gradient */
@@ -2278,66 +2316,7 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
   0% { background-position: 100% 0; }
   100% { background-position: -200% 0; }
 }
-/* =========================================
-   RGB GAMER MODE SHIMMER (Thinking Text)
-   The "Mechanical Keyboard" Wave Effect
-   ========================================= */
 
-.rgb-text {
-  /* 1. Full Spectrum Gradient (Seamlessly looping) */
-  /* Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Purple -> Magenta -> Red */
-  background: linear-gradient(
-    to right,
-    #ff0000 0%,
-    #ff8000 12.5%,
-    #ffff00 25%,
-    #00ff00 37.5%,
-    #00ffff 50%,
-    #0000ff 62.5%,
-    #8000ff 75%,
-    #ff00ff 87.5%,
-    #ff0000 100%
-  ) !important;
-
-  /* 2. Size needs to be larger (200%) to allow the background to slide smoothly */
-  background-size: 200% auto !important;
-
-  /* 3. Clip the background to the text */
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  
-  /* 4. Make the text itself transparent */
-  -webkit-text-fill-color: transparent !important;
-  color: transparent !important;
-  
-  /* 5. The Animation: 
-     - 2s duration = fast, energetic wave
-     - linear = constant speed (no easing/bouncing)
-     - infinite = loops forever 
-  */
-  animation: rgbKeyboardFlow 2s linear infinite !important;
-  
-  /* 6. Gamer Aesthetics */
-  font-family: 'JetBrains Mono', monospace !important;
-  font-weight: 900 !important; /* Extra Bold */
-  letter-spacing: 3px !important; /* Wide letter spacing */
-  text-transform: uppercase !important;
-  
-  /* 7. The Backlight Glow */
-  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.4)) !important;
-}
-
-/* Slide the background from 0% to 200% to create the moving wave */
-@keyframes rgbKeyboardFlow {
-  0% {
-    background-position: 0% center;
-  }
-  100% {
-    background-position: 200% center;
-  }
-}
-/* --- SECRET VAULT STYLES (MESSENGER STYLE) --- */
-/* Find this block and update 'position' */
 .vault-overlay {
     position: fixed; /* CHANGED from absolute */
     inset: 0;

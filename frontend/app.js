@@ -1774,33 +1774,30 @@ async function deleteSingleChat(chatId) {
     }
 }
 function renderArcadeGame(data, container) {
-  // 1. ACTIVATE ARCADE UI MODE (Classes)
+  // 1. ACTIVATE ARCADE UI MODE
   if (currentMode !== 'game-mode') {
       const gameModeBtn = document.getElementById("gameModeBtn");
       if(gameModeBtn) gameModeBtn.classList.add("active");
       toggleArcadeUI(true);
   }
-
-  // --- NEW: TRIGGER IMMERSIVE MODE (Hides Sidebar & Composer) ---
   document.body.classList.add("arcade-active");
 
-  // 2. OPEN RIGHT SIDEBAR (If not open)
+  // 2. OPEN RIGHT SIDEBAR
   if (codeCanvas && codeCanvas.classList.contains("collapsed")) {
        if(openCodeCanvasBtn) openCodeCanvasBtn.click();
   }
 
   // 3. CLEAR PREVIOUS CONTENTS
-  container.innerHTML = ""; // Clear Chat (Left Side)
+  container.innerHTML = ""; 
   const rightSidebarContent = document.getElementById("codeCanvasList");
-  if (rightSidebarContent) rightSidebarContent.innerHTML = ""; // Clear Right Sidebar
+  // Only clear right sidebar if we are NOT performing an optimistic update
+  if (rightSidebarContent && !data._isOptimistic) rightSidebarContent.innerHTML = ""; 
 
-  // 4. HIDE THINKING/LOADING UI
   hideThinkingBlock();
 
   // ===============================================
-  // LEFT SIDE: QUESTIONS & CONTROLS (In Chat Area)
+  // LEFT SIDE: QUESTIONS
   // ===============================================
-  
   const questionWrap = document.createElement("div");
   questionWrap.className = "arcade-question-box"; 
   questionWrap.style.marginTop = "0"; 
@@ -1808,15 +1805,13 @@ function renderArcadeGame(data, container) {
   questionWrap.style.border = "none";
   questionWrap.style.textAlign = "center";
 
-  // Game Title (Left Side) -> UPDATED COLOR
   const header = document.createElement("h2");
   header.textContent = `${data.game.toUpperCase()}`;
-  header.style.color = "#4D6BFE"; // CHANGED: Main Theme Blue
+  header.style.color = "#4D6BFE";
   header.style.marginBottom = "10px";
   header.style.fontSize = "24px";
   questionWrap.appendChild(header);
 
-  // Score/Status (Left Side)
   if (data.state) {
       const status = document.createElement("div");
       status.style.marginBottom = "20px";
@@ -1826,7 +1821,6 @@ function renderArcadeGame(data, container) {
       questionWrap.appendChild(status);
   }
 
-  // The Question
   const qEl = document.createElement("div");
   qEl.style.fontSize = "22px"; 
   qEl.style.fontWeight = "600";
@@ -1835,21 +1829,19 @@ function renderArcadeGame(data, container) {
   qEl.textContent = data.question;
   questionWrap.appendChild(qEl);
 
-  // Explanation (Previous Turn) -> UPDATED COLOR to muted blue/green
   if (data.explanation) {
       const exp = document.createElement("div");
       exp.style.marginBottom = "20px";
       exp.style.padding = "12px";
-      exp.style.background = "rgba(77, 107, 254, 0.1)"; // CHANGED: Blue tint
-      exp.style.border = "1px solid rgba(77, 107, 254, 0.3)"; // CHANGED: Blue border
+      exp.style.background = "rgba(77, 107, 254, 0.1)";
+      exp.style.border = "1px solid rgba(77, 107, 254, 0.3)";
       exp.style.borderRadius = "8px";
-      exp.style.color = "#a5b4fc"; // CHANGED: Light Indigo
+      exp.style.color = "#a5b4fc";
       exp.style.fontSize = "14px";
       exp.textContent = `💡 ${data.explanation}`;
       questionWrap.insertBefore(exp, qEl); 
   }
 
-  // Options / Controls (Left Side)
   if (data.options && Array.isArray(data.options)) {
       const optionsContainer = document.createElement("div");
       optionsContainer.className = "mcq-options";
@@ -1866,29 +1858,45 @@ function renderArcadeGame(data, container) {
           btn.addEventListener("click", (e) => {
               e.preventDefault();
 
-              // --- NEW FIX: CHECK IF IT IS A MENU OR UNGRADED MOVE ---
-              // If we are in the menu OR there is no correct answer defined, skip the grading logic (Red/Green)
-              if (data.game === 'menu' || data.correctIndex === undefined || data.correctIndex === null) {
-                  // Just show a neutral blue highlight to indicate selection
-                  btn.style.background = "rgba(77, 107, 254, 0.2)"; 
-                  btn.style.borderColor = "#4D6BFE";
-                  
-                  // Submit faster (200ms) since we don't need to wait for grading animation
-                  setTimeout(() => {
-                      const selectedText = btn.textContent.replace(/^[A-Z]\.\s/, '').trim();
-                      handleArcadeMove(selectedText, data);
-                  }, 200);
-                  return;
-              }
-              // -------------------------------------------------------
+              // SKIP IF ALREADY DISABLED
+              if (btn.classList.contains("disabled")) return;
 
-              const selectedIndex = i;
-              const isCorrect = selectedIndex === data.correctIndex;
+              // DISABLE ALL BUTTONS
               const allBtns = optionsContainer.querySelectorAll(".mcq-btn");
               allBtns.forEach(b => b.classList.add("disabled"));
-              
+
+              // CHECK CORRECTNESS
+              const selectedIndex = i;
+              const isCorrect = (data.correctIndex !== undefined && data.correctIndex !== null) 
+                                ? selectedIndex === data.correctIndex 
+                                : true; // Default to true if no correct index (menu mode)
+
               if (isCorrect) {
                   btn.classList.add("correct");
+                  
+                  // --- IMMEDIATE UI UPDATE (OPTIMISTIC) ---
+                  // If answer is correct, immediately unlock the board for the user
+                  if (rightSidebarContent && data.game === 'tic_tac_toe') {
+                      rightSidebarContent.innerHTML = ""; // Clear old board
+                      
+                      const gameBoardWrap = document.createElement("div");
+                      gameBoardWrap.style.width = "100%";
+                      gameBoardWrap.style.display = "flex";
+                      gameBoardWrap.style.flexDirection = "column";
+                      gameBoardWrap.style.alignItems = "center";
+                      gameBoardWrap.style.gap = "20px";
+
+                      // Create a Mock Data object where it is explicitly THE PLAYER'S TURN
+                      const optimisticData = {
+                          ...data,
+                          next_move: 'player', // Force player turn
+                          _isOptimistic: true  // Flag to prevent clearing
+                      };
+                      
+                      renderTicTacToeBoardOnly(optimisticData, gameBoardWrap);
+                      rightSidebarContent.appendChild(gameBoardWrap);
+                  }
+                  // ----------------------------------------
               } else {
                   btn.classList.add("wrong");
                   if (data.correctIndex !== undefined && allBtns[data.correctIndex]) {
@@ -1896,10 +1904,11 @@ function renderArcadeGame(data, container) {
                   }
               }
 
+              // Submit to Backend
               setTimeout(() => {
                   const selectedText = btn.textContent.replace(/^[A-Z]\.\s/, '').trim();
                   handleArcadeMove(selectedText, data);
-              }, 1000);
+              }, isCorrect ? 500 : 1500); // Faster transition if correct
           });
           optionsContainer.appendChild(btn);
       });
@@ -1908,12 +1917,12 @@ function renderArcadeGame(data, container) {
 
   container.appendChild(questionWrap);
 
-
   // ===============================================
   // RIGHT SIDE: GAME BOARD (Visuals)
   // ===============================================
-  
-  if (rightSidebarContent) {
+  // Only render if we haven't already done an optimistic update
+  if (rightSidebarContent && !data._isOptimistic) {
+      rightSidebarContent.innerHTML = ""; // Clear before rendering normal state
       const gameBoardWrap = document.createElement("div");
       gameBoardWrap.style.width = "100%";
       gameBoardWrap.style.display = "flex";
@@ -1939,9 +1948,24 @@ function renderArcadeGame(data, container) {
   }
 }
 
-// --- HELPER RENDERERS FOR RIGHT SIDEBAR ---
-
 function renderTicTacToeBoardOnly(data, container) {
+    // --- 1. TURN INDICATOR ---
+    const turnLabel = document.createElement("div");
+    turnLabel.className = "ttt-status-label";
+    
+    // Check 'next_move' from Python backend. Default to player if missing.
+    const isPlayerTurn = (data.next_move === 'player' || data.next_move === undefined);
+
+    if (isPlayerTurn) {
+        turnLabel.textContent = "IT'S YOUR TURN"; // UPDATED TEXT
+        turnLabel.classList.add("status-player");
+    } else {
+        turnLabel.textContent = "ARCHIMEDES IS THINKING...";
+        turnLabel.classList.add("status-ai");
+    }
+    container.appendChild(turnLabel);
+
+    // --- 2. GRID RENDERING ---
     const grid = document.createElement("div");
     grid.className = "tic-grid";
     grid.style.width = "100%";
@@ -1961,11 +1985,21 @@ function renderTicTacToeBoardOnly(data, container) {
         btn.textContent = typeof cell === 'string' ? cell : "";
         
         if (!cell) {
-             btn.style.cursor = "default";
+             // LOGIC: If cell is empty AND it is player turn, make it interactive
+             if (isPlayerTurn) {
+                 btn.classList.add("interactive");
+                 btn.onclick = () => {
+                     // Auto-submit the move corresponding to the grid index (1-9)
+                     handleArcadeMove(`${idx + 1}`, data); 
+                 };
+             } else {
+                 btn.style.cursor = "default";
+                 btn.style.opacity = "0.3";
+             }
         } else {
             btn.classList.add("place");
             if(cell === 'X') btn.style.color = '#ef4444'; // Red for X
-            if(cell === 'O') btn.style.color = '#4D6BFE'; // Blue for O (Matches Theme)
+            if(cell === 'O') btn.style.color = '#4D6BFE'; // Blue for O
         }
         grid.appendChild(btn);
     });
@@ -2085,10 +2119,11 @@ let modelsLoaded = false;
 const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
 
 // Config
+// Config
 const SNATCH_THRESHOLD_PX = 150; 
-// TWEAKED THRESHOLDS FOR MASK SUPPORT
-const VERIFY_THRESHOLD = 0.68; // Looser (was 0.55) to allow masks
-const LOCK_THRESHOLD = 0.75;   // Higher (was 0.6) so masks don't trigger lockdown
+// STRICT SECURITY THRESHOLDS
+const VERIFY_THRESHOLD = 0.45; // Stricter (0.45 ensures high confidence match)
+const LOCK_THRESHOLD = 0.6;    // Lockdown if face changes slightly or differs
 
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
@@ -2103,6 +2138,15 @@ async function checkVaultAccess() {
     } catch (e) { console.error(e); }
 }
 
+
+// Helper for faster detection settings
+function getFaceDetectorOptions() {
+    // inputSize 320 is optimized for webcam speed and close-up detection
+    return new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+}
+
+/* --- REPLACEMENT: APPLE FACE ID LOGIC (MONGO CONNECTED) --- */
+
 async function initBiometrics() {
     const vault = document.getElementById("secretVault");
     const scanner = document.getElementById("bioScanner");
@@ -2110,24 +2154,54 @@ async function initBiometrics() {
     const status = document.getElementById("bioStatus");
     const ring = document.querySelector(".scanner-ring");
     
+    // 1. Reset UI State
     vault.style.display = "flex";
     scanner.style.display = "flex"; 
+    scanner.className = "bio-scanner"; 
     vid.classList.remove("mini-cam"); 
-    scanner.classList.remove("denied");
     
-    // Reset visuals
-    ring.style.borderTopColor = "#fff";
-    ring.style.borderBottomColor = "#fff";
+    // 2. Apply Apple Look (Clear ring, add Icon)
+    ring.style.border = "none"; 
+    ring.innerHTML = ""; 
     
-    const oldBtn = document.getElementById("resetFaceBtn");
-    if(oldBtn) oldBtn.remove();
+    // Inject Apple Face ID SVG Icon if missing
+    if (!document.getElementById("appleFaceIcon")) {
+        const icon = document.createElement("div");
+        icon.id = "appleFaceIcon";
+        icon.style.position = "absolute";
+        icon.style.top = "50%";
+        icon.style.left = "50%";
+        icon.style.transform = "translate(-50%, -50%)";
+        icon.style.zIndex = "105";
+        icon.style.opacity = "0.8";
+        icon.innerHTML = `
+        <svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3a9 9 0 0 1 8 0"></path>
+            <path d="M3 8a9 9 0 0 1 0 8"></path>
+            <path d="M21 8a9 9 0 0 1 0 8"></path>
+            <path d="M8 21a9 9 0 0 1 8 0"></path>
+            <path d="M15 11v-1"></path>
+            <path d="M9 11v-1"></path>
+            <path d="M9 15c1.5 1.5 4.5 1.5 6 0"></path>
+        </svg>`;
+        scanner.appendChild(icon);
+    }
+    document.getElementById("appleFaceIcon").style.display = "block";
 
-    status.textContent = "INITIALIZING SENSORS...";
-    status.style.color = "#fff";
+    // Apple Typography
+    status.textContent = "Starting Face ID...";
+    status.style.fontFamily = "-apple-system, BlinkMacSystemFont, sans-serif";
+    status.style.fontWeight = "500";
+    status.style.fontSize = "18px";
+    status.style.letterSpacing = "0.5px";
+    status.style.bottom = "80px";
+    status.style.background = "transparent";
+    status.style.backdropFilter = "none";
+    status.style.textShadow = "0 2px 10px rgba(0,0,0,0.5)";
 
     try {
         if (!modelsLoaded) {
-            // CHANGED: Load TinyFaceDetector (Much faster)
+            // Load models if not ready
             await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
             await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
             await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
@@ -2139,76 +2213,158 @@ async function initBiometrics() {
         
         vid.onloadedmetadata = () => {
              vid.play();
-             performAuthentication(vid);
+             // Check Mongo for existing ID
+             checkServerFaceID(vid);
         };
 
     } catch(e) {
-        alert("Camera Error: " + e);
+        alert("Face ID Unavailable: " + e);
         closeVault();
     }
 }
-// Helper for faster detection settings
-function getFaceDetectorOptions() {
-    // inputSize 320 is optimized for webcam speed and close-up detection
-    return new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+
+async function checkServerFaceID(videoEl) {
+    const status = document.getElementById("bioStatus");
+    
+    try {
+        status.textContent = "Connecting...";
+        // Call the Python backend to check if ID exists
+        const res = await fetch('/api/vault/faceid');
+        const data = await res.json();
+        
+        if (data.exists && data.descriptor) {
+            // MODE: VERIFY (Unlock)
+            const savedDescriptor = new Float32Array(data.descriptor);
+            performAppleAuth(videoEl, savedDescriptor);
+        } else {
+            // MODE: SETUP (Save)
+            startAppleSetup(videoEl);
+        }
+    } catch(e) {
+        console.error(e);
+        status.textContent = "Connection Failed";
+    }
 }
 
-async function performAuthentication(videoEl) {
+// --- FLOW 1: SETUP (Looking for Face to Save) ---
+async function startAppleSetup(videoEl) {
     const status = document.getElementById("bioStatus");
-    const scanner = document.getElementById("bioScanner");
-    const ring = document.querySelector(".scanner-ring");
     
-    const savedDescriptorStr = localStorage.getItem(`faceID_${vaultUserEmail}`);
+    status.textContent = "Position your face within the frame";
     
-    // --- MODE A: REGISTRATION ---
-    if (!savedDescriptorStr) {
-        status.textContent = "SETUP: CENTER FACE (NO MASK)";
-        status.style.color = "#fff";
-        ring.style.borderTopColor = "#fff"; 
-        ring.style.borderBottomColor = "#fff";
-        
-        setTimeout(async () => {
-            // CHANGED: Added getFaceDetectorOptions()
-            const detection = await faceapi.detectSingleFace(videoEl, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
-            
-            if (detection) {
-                status.textContent = "SCANNING GEOMETRY...";
-                status.style.color = "#4D6BFE";
-                ring.style.borderTopColor = "#4D6BFE";
-                ring.style.borderBottomColor = "#4D6BFE";
-                
-                setTimeout(() => {
-                    const descriptor = Array.from(detection.descriptor);
-                    localStorage.setItem(`faceID_${vaultUserEmail}`, JSON.stringify(descriptor));
-                    faceMatcher = new faceapi.FaceMatcher(detection.descriptor, VERIFY_THRESHOLD);
-                    
-                    status.textContent = "FACE ID SECURED";
-                    status.style.color = "#10b981";
-                    ring.style.borderTopColor = "#10b981";
-                    ring.style.borderBottomColor = "#10b981";
-                    setTimeout(unlockVault, 1000);
-                }, 1000);
-            } else {
-                status.textContent = "NO FACE DETECTED.";
-                status.style.color = "#ef4444";
-                setTimeout(() => performAuthentication(videoEl), 1000);
-            }
-        }, 1500); 
-        return;
+    // Create 'Set Up' Button
+    let setupBtn = document.getElementById("appleSetupBtn");
+    if(!setupBtn) {
+        setupBtn = document.createElement("button");
+        setupBtn.id = "appleSetupBtn";
+        setupBtn.textContent = "Set Up Face ID";
+        setupBtn.style.position = "absolute";
+        setupBtn.style.bottom = "30px";
+        setupBtn.style.left = "50%";
+        setupBtn.style.transform = "translateX(-50%)";
+        setupBtn.style.padding = "12px 24px";
+        setupBtn.style.background = "#007AFF"; // Apple Blue
+        setupBtn.style.color = "white";
+        setupBtn.style.border = "none";
+        setupBtn.style.borderRadius = "24px";
+        setupBtn.style.fontSize = "16px";
+        setupBtn.style.fontWeight = "600";
+        setupBtn.style.cursor = "pointer";
+        setupBtn.style.zIndex = "200";
+        setupBtn.onclick = () => runAppleScan(videoEl);
+        document.getElementById("bioScanner").appendChild(setupBtn);
+    }
+    setupBtn.style.display = "block";
+    
+    // Blur video slightly to focus on button
+    videoEl.style.filter = "blur(5px)";
+}
+
+async function runAppleScan(videoEl) {
+    const status = document.getElementById("bioStatus");
+    const btn = document.getElementById("appleSetupBtn");
+    const icon = document.getElementById("appleFaceIcon");
+    
+    btn.style.display = "none"; // Hide button
+    videoEl.style.filter = "none"; // Unblur
+    status.textContent = "Scanning...";
+    
+    // Animate Icon (Spinning Face)
+    icon.innerHTML = `
+    <svg width="120" height="120" viewBox="0 0 24 24" fill="none" stroke="#007AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="apple-spin">
+       <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+    </svg>`;
+    
+    // Add CSS for spin if missing
+    if(!document.getElementById("appleStyles")) {
+        const style = document.createElement("style");
+        style.id = "appleStyles";
+        style.textContent = `
+            @keyframes appleSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+            .apple-spin { animation: appleSpin 2s linear infinite; }
+            @keyframes appleShake { 0%, 100% { transform: translate(-50%, -50%); } 20% { transform: translate(-55%, -50%); } 40% { transform: translate(-45%, -50%); } 60% { transform: translate(-55%, -50%); } 80% { transform: translate(-45%, -50%); } }
+        `;
+        document.head.appendChild(style);
     }
 
-    // --- MODE B: VERIFICATION ---
-    const savedDescriptor = new Float32Array(JSON.parse(savedDescriptorStr));
+    // Wait 1.5s for "Scanning Effect"
+    setTimeout(async () => {
+        const detection = await faceapi.detectSingleFace(videoEl, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+        
+        if (detection) {
+            // Save to Mongo
+            try {
+                const descriptorArray = Array.from(detection.descriptor);
+                await fetch('/api/vault/faceid', {
+                    method: 'POST',
+                    body: JSON.stringify({ descriptor: descriptorArray })
+                });
+                
+                // Success UI (Green Check)
+                status.textContent = "Face ID Set";
+                status.style.color = "#10b981";
+                icon.innerHTML = `<svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+                
+                setTimeout(unlockVault, 1000);
+            } catch(e) {
+                status.textContent = "Save Failed";
+                setTimeout(() => startAppleSetup(videoEl), 2000);
+            }
+        } else {
+            status.textContent = "Face Not Detected";
+            setTimeout(() => startAppleSetup(videoEl), 2000);
+        }
+    }, 1500);
+}
+
+// --- FLOW 2: VERIFICATION (Unlocking) ---
+async function performAppleAuth(videoEl, savedDescriptor) {
+    const status = document.getElementById("bioStatus");
+    const icon = document.getElementById("appleFaceIcon");
+    
+    // Hide Setup Button if present
+    const btn = document.getElementById("appleSetupBtn");
+    if(btn) btn.style.display = "none";
+
+    status.textContent = "Recognizing...";
+    status.style.color = "#fff";
+    
+    // Create Matcher
     faceMatcher = new faceapi.FaceMatcher(savedDescriptor, VERIFY_THRESHOLD);
     
-    status.textContent = "VERIFYING...";
-    ring.style.borderTopColor = "#4D6BFE";
-    ring.style.borderBottomColor = "#4D6BFE";
+    // Static Face Icon
+    icon.innerHTML = `
+    <svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 3a9 9 0 0 1 8 0"></path>
+        <path d="M3 8a9 9 0 0 1 0 8"></path>
+        <path d="M21 8a9 9 0 0 1 0 8"></path>
+        <path d="M8 21a9 9 0 0 1 8 0"></path>
+        <path d="M12 7v10"></path>
+        <path d="M7 12h10"></path>
+    </svg>`;
     
     let attempts = 0;
-    // CHANGED: Reduced interval to 100ms for snappier feel
     const checkLoop = setInterval(async () => {
-        // CHANGED: Added getFaceDetectorOptions()
         const detection = await faceapi.detectSingleFace(videoEl, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
         
         if (detection) {
@@ -2216,54 +2372,64 @@ async function performAuthentication(videoEl) {
             
             if (match.distance < VERIFY_THRESHOLD) { 
                 clearInterval(checkLoop);
-                status.textContent = "CONFIRMED";
-                status.style.color = "#10b981";
-                ring.style.borderTopColor = "#10b981";
-                ring.style.borderBottomColor = "#10b981";
-                setTimeout(unlockVault, 400);
+                
+                // UNLOCK ANIMATION (Apple Open Lock)
+                status.textContent = "";
+                icon.innerHTML = `
+                <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 9.9-1"></path> </svg>`;
+                
+                setTimeout(unlockVault, 600);
             } else {
-                if (match.distance < LOCK_THRESHOLD) {
-                    status.textContent = "ANALYZING...";
-                    status.style.color = "#4D6BFE";
-                } else {
-                    status.textContent = "UNAUTHORIZED";
-                    status.style.color = "#ef4444";
-                    ring.style.borderTopColor = "#ef4444";
-                    ring.style.borderBottomColor = "#ef4444";
-                    scanner.classList.add("denied");
-                    
-                    if (!document.getElementById("resetFaceBtn")) {
-                        const btn = document.createElement("button");
-                        btn.id = "resetFaceBtn";
-                        btn.textContent = "RESET ID";
-                        btn.style.marginTop = "10px";
-                        btn.style.padding = "8px 16px";
-                        btn.style.background = "#ef4444";
-                        btn.style.border = "none";
-                        btn.style.color = "white";
-                        btn.style.borderRadius = "4px";
-                        btn.style.cursor = "pointer";
-                        btn.onclick = () => {
-                            localStorage.removeItem(`faceID_${vaultUserEmail}`);
-                            clearInterval(checkLoop);
-                            status.textContent = "RESETTING...";
-                            btn.remove();
-                            scanner.classList.remove("denied");
-                            setTimeout(() => performAuthentication(videoEl), 500);
-                        };
-                        status.parentNode.appendChild(btn);
-                    }
-                }
+                // Wrong Face
+                if (attempts % 5 === 0) status.textContent = "Try Again";
             }
         } else {
-            attempts++;
-            if(attempts > 60) { // Increased timeout allowance slightly since loop is faster
-                clearInterval(checkLoop);
-                status.textContent = "TIMEOUT";
-                closeVault();
-            }
+            status.textContent = "Recognizing...";
         }
-    }, 100); // Faster checks
+        
+        attempts++;
+        if (attempts > 60) { // Timeout after ~6s
+            clearInterval(checkLoop);
+            triggerAppleFail();
+        }
+    }, 100);
+}
+
+function triggerAppleFail() {
+    const status = document.getElementById("bioStatus");
+    const icon = document.getElementById("appleFaceIcon");
+    
+    status.textContent = "Face Not Recognized";
+    status.style.color = "#ef4444";
+    
+    // Shake Animation
+    icon.style.animation = "appleShake 0.4s ease-in-out";
+    
+    // Show Reset Option
+    if(!document.getElementById("appleResetBtn")) {
+        const rBtn = document.createElement("button");
+        rBtn.id = "appleResetBtn";
+        rBtn.textContent = "Reset Face ID";
+        rBtn.style.marginTop = "20px";
+        rBtn.style.padding = "8px 16px";
+        rBtn.style.background = "transparent";
+        rBtn.style.color = "#ef4444";
+        rBtn.style.border = "1px solid #ef4444";
+        rBtn.style.borderRadius = "8px";
+        rBtn.style.fontSize = "14px";
+        rBtn.style.cursor = "pointer";
+        rBtn.onclick = async () => {
+            if(confirm("This will delete your saved Face ID from the server. Continue?")) {
+                await fetch('/api/vault/faceid', { method: 'DELETE' });
+                window.location.reload();
+            }
+        };
+        status.parentNode.appendChild(rBtn);
+    }
+    
+    setTimeout(() => { icon.style.animation = ""; }, 400);
 }
 
 function unlockVault() {

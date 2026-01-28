@@ -377,12 +377,27 @@ class ArchimedesEngine:
                 
                 # --- ARCADE MODE (GAME SYSTEM) ---
                 elif mode == "game-mode":
-                    target_model = self.models["creative"] # Use creative model for better engagement
-                    yield json.dumps({"status": "Booting Arcade Engine"}) + "\n"
-                    
-                    # No search in game mode by default to keep flow fast
-                    perform_search = False
-
+                # === ARCADE MODE JSON CONTRACT ===
+                    system_msg = (
+                        "You are the Archimedes Arcade Engine. You teach through mini-games.\n"
+                        "Only for Tic Tac Toe: ALL questions must be MCQs with exactly 4 options.\n"
+                        "STRICT RULE: You must output ONLY a valid JSON object. No prose.\n"
+                        "GAME LIST: [tic_tac_toe, hangman, bingo]\n"
+                        "TIC TAC TOE LOGIC: If user answers CORRECTLY, they are 'X' and go first (Board empty, next_move='player'). "
+                        "If user answers INCORRECTLY, you are 'O' and you go first. (Place 'O' in a strategic spot in 'state', set next_move='player').\n"
+                        "CONTRACT:\n"
+                        "{\n"
+                        "  'game': 'game_name',\n"
+                        "  'topic': 'user_topic',\n"
+                        "  'state': { 'board': [], 'lives': 0, 'score': 0, 'word_display': '_ _ A _', 'used_letters': [], 'grid': [] },\n"
+                        "  'question': 'The MCQ question text',\n"
+                        "  'options': ['Option A', 'Option B', 'Option C', 'Option D'],\n"
+                        "  'correctIndex': 1,\n"
+                        "  'explanation': 'Brief teaching point',\n"
+                        "  'next_move': 'player'\n"
+                        "}\n"
+                        "If the user hasn't picked a game, set 'game' to 'menu' and list options in 'options'."
+                    )   
                 else:
                     # Standard Momentum/Precision Mode
                     target_model = self.models["default"]
