@@ -620,6 +620,14 @@ ALLOWED_VAULT_USERS = ["kamnapatel693@gmail.com", "advitwastaken@gmail.com"]
 vault_client = None
 vault_uri = os.getenv("MONGO_CHATS")
 
+if not vault_uri:
+    raise RuntimeError("CRITICAL: MONGO_CHATS is not set. Secret Vault cannot run on Render.")
+
+vault_client = MongoClient(vault_uri, serverSelectionTimeoutMS=3000)
+vault_client.server_info()
+print(">> [Vault] Connected to Dedicated DB (MONGO_CHATS)")
+
+
 if vault_uri:
     try:
         vault_client = MongoClient(vault_uri, serverSelectionTimeoutMS=3000)
@@ -667,12 +675,13 @@ def save_vault_message(msg):
             print(f">> [Vault] DB Save Error: {e}")
             
     # 2. Local File Fallback (Will be lost on Render redeploy)
-    msgs = load_vault_messages()
-    msgs.append(msg)
-    msgs = msgs[-100:]
-    try: 
-        with open(VAULT_FILE, 'w') as f: json.dump(msgs, f)
-    except: pass
+    def save_vault_message(msg):
+        db = get_vault_db()
+        if not db:
+            raise RuntimeError("Vault DB unavailable")
+
+        db.vault_messages.insert_one(msg)
+
 def update_user_status(email, name, typing):
     db = get_vault_db()
     current_time = time.time()
