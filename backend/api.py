@@ -499,7 +499,7 @@ def get_greeting():
         })
     
     # --- CEO's WIFE OVERRIDE ---
-    elif current_email == "kamnapatel693@gmail.com":
+    elif current_email == "kalumdari15811@gmail.com":
         # Randomly choose between the two specified roasts
         options = [
             {

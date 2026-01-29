@@ -2488,8 +2488,6 @@ function startSecurityLoop() {
                 }
             }
             lastFaceCenter = currentCenter;
-
-            // 3. Intruder Check (Verify it is YOU)
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
                 if (match.distance > LOCK_THRESHOLD) { 
