@@ -2933,3 +2933,24 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
     text-transform: uppercase;
     font-weight: 600;
 }
+/* [Existing content remains exactly the same...] */
+
+/* =========================================
+   ARCADE MODE: UI OVERRIDES
+   Paste this at the very bottom of styles.css
+   ========================================= */
+
+/* 1. Hide the Momentum/Precision Dropdown */
+body.arcade-active .mode-select-container {
+    display: none !important;
+}
+
+/* 2. Hide the Attach File Button */
+body.arcade-active #uploadBtn {
+    display: none !important;
+}
+
+/* 3. Optional: Adjust spacing since buttons are gone */
+body.arcade-active .actions-left {
+    gap: 0 !important;
+}
