@@ -2122,8 +2122,8 @@ const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
 // Config
 const SNATCH_THRESHOLD_PX = 150; 
 // STRICT SECURITY THRESHOLDS
-const VERIFY_THRESHOLD = 0.45; // Stricter (0.45 ensures high confidence match)
-const LOCK_THRESHOLD = 0.6;    // Lockdown if face changes slightly or differs
+const VERIFY_THRESHOLD = 0.55; // Stricter (0.45 ensures high confidence match)
+const LOCK_THRESHOLD = 0.65;    // Lockdown if face changes slightly or differs
 
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
