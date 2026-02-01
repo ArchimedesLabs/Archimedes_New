@@ -2949,8 +2949,6 @@ body.arcade-active .mode-select-container {
 body.arcade-active #uploadBtn {
     display: none !important;
 }
-
-/* 3. Optional: Adjust spacing since buttons are gone */
 body.arcade-active .actions-left {
     gap: 0 !important;
 }
