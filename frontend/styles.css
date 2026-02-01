@@ -2944,8 +2944,6 @@ div[style*="grid-template-columns: repeat(3, 1fr)"] > div {
 body.arcade-active .mode-select-container {
     display: none !important;
 }
-
-/* 2. Hide the Attach File Button */
 body.arcade-active #uploadBtn {
     display: none !important;
 }
