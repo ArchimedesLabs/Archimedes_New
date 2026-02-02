@@ -2570,29 +2570,48 @@ if (vForm) {
                 body: JSON.stringify({ id: activeVaultEditId, content: content }) 
             });
             
-            // Optimistic update of UI
+            // Optimistic update of UI (Edit)
             const el = document.getElementById(`msg-${activeVaultEditId}`);
             if(el) {
                 const textDiv = el.querySelector("div:not(.vault-reply-preview):not(.vault-meta)");
                 if(textDiv) textDiv.innerHTML = `${content} <span class="vault-edited-label">(edited)</span>`;
             }
             
-            cancelVaultEdit(); // Reset UI
+            cancelVaultEdit(); 
             return;
         }
 
-        // --- 2. HANDLE NEW MESSAGE (With Reply) ---
+        // --- 2. HANDLE NEW MESSAGE ---
         const payload = { content: content };
-        
         if (activeVaultReply) {
             payload.replyTo = activeVaultReply._id;
         }
+
+        // >>> NEW: OPTIMISTIC RENDER (Show "Sending..." bubble immediately) <<<
+        const container = document.getElementById("vaultMessages");
+        if (container) {
+            const tempDiv = document.createElement("div");
+            tempDiv.className = "vault-msg mine optimistic"; // Uses your CSS
+            
+            // Render Reply Preview
+            let replyHTML = "";
+            if (activeVaultReply) {
+                 const replyName = activeVaultReply.sender === vaultUserEmail ? "You" : activeVaultReply.name;
+                 const replyText = activeVaultReply.content || "Media Attachment";
+                 replyHTML = `<div class="vault-reply-preview"><strong>${replyName}</strong>: ${replyText}</div>`;
+            }
+
+            // Render Content
+            tempDiv.innerHTML = `${replyHTML}<div>${content}</div><div class="vault-meta">Sending...</div>`;
+            container.appendChild(tempDiv);
+            container.scrollTop = container.scrollHeight;
+        }
+        // -------------------------------------------------------------------
 
         vInput.value = "";
         isTyping = false; 
         if (vSendBtn) vSendBtn.classList.remove("can-send");
         
-        // Clear Reply UI immediately
         cancelVaultReply();
 
         await fetch('/api/vault/send', { method: 'POST', body: JSON.stringify(payload) });
@@ -2638,6 +2657,9 @@ if (vaultTitleEl) {
 
 async function loadVaultMessages() {
     try {
+        const container = document.getElementById("vaultMessages");
+        
+        // 1. Fetch data from server FIRST (Background)
         const res = await fetch('/api/vault/messages');
         if (!res.ok) return;
         const data = await res.json();
@@ -2645,7 +2667,7 @@ async function loadVaultMessages() {
         const partner = data.partner;
         const serverTime = data.server_time || Date.now() / 1000;
         
-        // --- 1. HEADER & STATUS LOGIC ---
+        // 2. Update Header & Online Status
         const titleEl = document.getElementById("vaultTitle");
         const statusEl = document.getElementById("vaultStatus");
         
@@ -2668,18 +2690,21 @@ async function loadVaultMessages() {
             statusEl.className = isActive ? "vault-subtitle active" : "vault-subtitle";
         }
 
-        // --- 2. RENDER MESSAGES ---
-        const container = document.getElementById("vaultMessages");
-        
-        // Clean up status indicators before comparing content
+        // 3. RENDER MESSAGES
+        if (!container) return;
+
+        // Remove old status indicators (Seen/Typing)
         const oldSeen = container.querySelector(".seen-status"); if(oldSeen) oldSeen.remove();
         const oldTyping = container.querySelector(".typing-indicator"); if(oldTyping) oldTyping.remove();
         
+        // --- CRITICAL FIX: Remove "Sending..." bubbles NOW, just before showing real ones ---
+        container.querySelectorAll('.optimistic').forEach(el => el.remove());
+        
+        // Recalculate count AFTER removing the fake bubbles
         const currentCount = container.querySelectorAll('.vault-msg').length;
         
-        // Only render if we have new messages (basic sync)
+        // Only render if we have new messages
         if (messages.length > currentCount) {
-             // Render loop for NEW messages
              for (let i = currentCount; i < messages.length; i++) {
                 const msg = messages[i];
                 const div = document.createElement("div");
@@ -2688,17 +2713,16 @@ async function loadVaultMessages() {
                 div.className = `vault-msg ${isMe ? 'mine' : 'theirs'}`;
                 div.id = `msg-${msg._id}`;
                 
-                // --- REPLY PREVIEW (Inside Bubble) ---
+                // Reply Preview
                 let replyHTML = "";
                 if (msg.replyTo) {
                     const original = messages.find(m => m._id === msg.replyTo);
                     const replyName = original ? (original.sender === vaultUserEmail ? "You" : original.name) : "Unknown";
                     const replyText = original ? (original.content || "Media Attachment") : "Message deleted";
-                    // Only scroll if element exists
                     replyHTML = `<div class="vault-reply-preview" onclick="const el=document.getElementById('msg-${msg.replyTo}'); if(el) el.scrollIntoView({behavior:'smooth'})"><strong>${replyName}</strong>: ${replyText}</div>`;
                 }
 
-                // --- CONTENT (Inside Bubble) ---
+                // Content
                 let contentHTML = "";
                 if (msg.attachment) {
                     const mediaSrc = `/api/vault/media/${msg.attachment.id}`;
@@ -2713,8 +2737,6 @@ async function loadVaultMessages() {
                     ? `<span class="vault-edited-label" onclick="window.showVaultHistory(event, '${msg._id}')">(edited)</span>` 
                     : '';
                     contentHTML += `<div>${msg.content} ${editLabel}</div>`;
-                    
-
                 }
 
                 // Time
@@ -2723,35 +2745,29 @@ async function loadVaultMessages() {
 
                 div.innerHTML = `${replyHTML}${contentHTML}<div class="vault-meta">${timeStr}</div>`;
 
-                // --- INSTAGRAM STYLE ACTIONS (Floating Outside) ---
+                // Floating Actions (Reply/More)
                 const actionsDiv = document.createElement("div");
                 actionsDiv.className = "vault-msg-actions";
                 
-                // 1. Reply Button (Arrow)
                 const replyBtn = document.createElement("div");
                 replyBtn.className = "vault-action-btn";
                 replyBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>`;
                 replyBtn.onclick = (e) => { e.stopPropagation(); startVaultReply(msg); };
                 
-                // 2. More Button (3 Dots)
                 const moreBtn = document.createElement("div");
                 moreBtn.className = "vault-action-btn";
                 moreBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>`;
                 moreBtn.onclick = (e) => { e.stopPropagation(); showVaultContextMenu(e, msg, isMe); };
 
-                // Order depends on whose message it is, but CSS flex handles row/row-reverse mostly.
-                // We'll just add Reply then More.
                 actionsDiv.appendChild(replyBtn);
                 actionsDiv.appendChild(moreBtn);
-
                 div.appendChild(actionsDiv);
-                
                 container.appendChild(div);
              }
              container.scrollTop = container.scrollHeight;
         }
 
-        // --- 3. SEEN & TYPING ---
+        // 4. SEEN & TYPING Status
         if (messages.length > 0) {
             const lastMsg = messages[messages.length - 1];
             if (lastMsg.sender === vaultUserEmail && lastMsg.seen) {
