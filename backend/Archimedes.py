@@ -4,6 +4,7 @@ import traceback
 import re
 import random
 import time
+import requests
 from dotenv import load_dotenv
 
 # --- Libraries for AI ---
@@ -24,7 +25,105 @@ except ImportError:
 
 # --- Load Environment Variables ---
 load_dotenv()
+# --- HELIX API HANDLER (Connects to your HF Space) ---
+# --- HELIX API HANDLER (Connects to your HF Space) ---
+class HelixHandler:
+    def __init__(self):
+        # This is your API URL
+        self.url = "https://aiarchimedes-helix.hf.space/generate"
+        # Load token if Space is private
+        self.token = os.environ.get("HUGGINGFACE_API_KEY")
+        # Request timeout (seconds) so UI doesn't hang forever
+        try:
+            self.timeout = float(os.environ.get("HELIX_TIMEOUT", "60"))
+        except ValueError:
+            self.timeout = 60.0
 
+    def stream(self, messages):
+        """Mimics the LangChain stream method but calls your Helix API"""
+        # 1. Convert Chat History to a single Prompt String
+        prompt = ""
+        for m in messages:
+            role = "user" if m.type == "human" else "assistant"
+            if m.type == "system": role = "system"
+            content = m.content
+            if isinstance(content, list): 
+                content = " ".join([c['text'] for c in content if c.get('type') == 'text'])
+            
+            # Format as Llama 3 Instruct
+            prompt += f"<|start_header_id|>{role}<|end_header_id|>\n\n{content}<|eot_id|>"
+        
+        prompt += "<|start_header_id|>assistant<|end_header_id|>\n\n"
+
+        # 2. Call your API
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+
+        try:
+            # Added headers for authentication
+            resp = requests.post(
+                self.url,
+                json={"prompt": prompt, "max_tokens": 512},
+                headers=headers,
+                timeout=self.timeout,
+            )
+            
+            if resp.status_code == 200:
+                # Be flexible about response schema from the HF Space
+                try:
+                    data = resp.json()
+                except Exception:
+                    data = {}
+                text = (
+                    (data.get("response") or
+                     data.get("generated_text") or
+                     data.get("output") or
+                     data.get("result"))
+                    if isinstance(data, dict) else ""
+                )
+                if not text:
+                    # Fallback: stream raw text if nothing parsed
+                    text = resp.text or ""
+                class MockChunk: 
+                    content = text
+                yield MockChunk()
+            else:
+                # Debugging: Print the actual error text from the server
+                error_text = resp.text
+                print(f"Helix API Error: {resp.status_code} - {error_text}")
+                yield type('obj', (object,), {'content': f"Error: {resp.status_code} ({error_text})" })
+        except Exception as e:
+            yield type('obj', (object,), {'content': f"Connection Error: {e}"})
+
+    def invoke(self, prompt):
+        """Used for Title Generation"""
+        p_text = prompt if isinstance(prompt, str) else "Summarize this"
+        headers = {"Content-Type": "application/json"}
+        if self.token: headers["Authorization"] = f"Bearer {self.token}"
+
+        try:
+             resp = requests.post(
+                 self.url,
+                 json={"prompt": str(p_text), "max_tokens": 20},
+                 headers=headers,
+                 timeout=self.timeout,
+             )
+             try:
+                 data = resp.json()
+             except Exception:
+                 data = {}
+             text = (
+                 (data.get("response") or
+                  data.get("generated_text") or
+                  data.get("output") or
+                  data.get("result"))
+                 if isinstance(data, dict) else None
+             ) or "Archimedes Chat"
+             return type('obj', (object,), {'content': text})
+        except requests.exceptions.Timeout:
+             return type('obj', (object,), {'content': "Helix (HF Space) timed out while generating a title."})
+        except: return type('obj', (object,), {'content': "New Chat"})
 class ArchimedesEngine:
     def __init__(self):
         print("--- [Archimedes] Initializing Engine (Multimodal System 2.3 - Chimera Edition) ---")
@@ -58,7 +157,7 @@ class ArchimedesEngine:
         # --- MODEL FLEET ---
         self.models = {
             # The Brain: Meta Llama 3.3 70B (Smartest Free Open Model for general chat)
-            "default": "meta-llama/llama-3.3-70b-instruct:free",
+            "default": "helix",
             
             # The Specialist: Coding (Qwen 3 Coder - 480B)
             "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
@@ -78,6 +177,11 @@ class ArchimedesEngine:
     def _get_llm(self, model_id, temperature=0.7, api_key=None, base_url=None):
         """Returns a configured ChatOpenAI instance. Supports OpenRouter."""
         
+        # --- HELIX HANDLER CHECK ---
+        if model_id == "helix":
+            return HelixHandler()
+        # ---------------------------
+
         # Default to OpenRouter if no base_url provided
         if not base_url:
             base_url = "https://openrouter.ai/api/v1"
