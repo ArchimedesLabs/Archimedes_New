@@ -2120,10 +2120,13 @@ const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
 
 // Config
 // Config
-const SNATCH_THRESHOLD_PX = 150; 
+// Movement in pixels before we assume the phone was snatched.
+// Slightly higher to avoid false locks if you just adjust angle.
+const SNATCH_THRESHOLD_PX = 200; 
 // STRICT SECURITY THRESHOLDS
-const VERIFY_THRESHOLD = 0.55; // Stricter (0.45 ensures high confidence match)
-const LOCK_THRESHOLD = 0.65;    // Lockdown if face changes slightly or differs
+// Lower distance = stricter match. These are tuned for high security.
+const VERIFY_THRESHOLD = 0.5; // Require a strong match to unlock
+const LOCK_THRESHOLD = 0.6;   // Lock down if current face drifts from owner
 
 async function checkVaultAccess() {
     if (!isLoggedIn) { alert("Sign in first."); return; }
@@ -2139,10 +2142,11 @@ async function checkVaultAccess() {
 }
 
 
-// Helper for faster detection settings
+// Helper for faster + more reliable detection settings
 function getFaceDetectorOptions() {
-    // inputSize 320 is optimized for webcam speed and close-up detection
-    return new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+    // Slightly larger inputSize and a lower score threshold improve stability,
+    // reducing random "no face" frames while still being performant.
+    return new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 });
 }
 
 /* --- REPLACEMENT: APPLE FACE ID LOGIC (MONGO CONNECTED) --- */
@@ -2454,6 +2458,10 @@ function startSecurityLoop() {
     const vid = document.getElementById("webcam");
     if(securityLoop) clearInterval(securityLoop);
     
+    // Track recent security anomalies to avoid locking on a single bad frame
+    let noFaceCount = 0;
+    let unauthorizedFaceCount = 0;
+    let multiFaceCount = 0;
     let lastFaceCenter = null;
     
     securityLoop = setInterval(async () => {
@@ -2466,11 +2474,19 @@ function startSecurityLoop() {
         
         // 1. SECURITY CHECK: MULTIPLE PEOPLE
         if (detections.length > 1) {
-            emergencyLock("MULTIPLE FACES DETECTED");
-            return;
+            multiFaceCount++;
+            if (multiFaceCount >= 2) { // Require 2 consecutive frames
+                emergencyLock("MULTIPLE FACES DETECTED");
+                return;
+            }
+            return; // Wait for another frame to confirm
         }
+        // Reset multi-face counter if condition cleared
+        if (detections.length <= 1) multiFaceCount = 0;
 
         if (detections.length === 1) {
+            // We see exactly one face – reset "no face" counter
+            noFaceCount = 0;
             const detection = detections[0];
 
             // 2. Anti-Snatch (Movement Check)
@@ -2482,6 +2498,8 @@ function startSecurityLoop() {
                 const deltaY = Math.abs(currentCenter.y - lastFaceCenter.y);
                 const movement = Math.sqrt(deltaX**2 + deltaY**2);
                 
+                // Anti-snatch is immediate – if the phone is yanked away
+                // we don't wait for multiple frames.
                 if (movement > SNATCH_THRESHOLD_PX) {
                     emergencyLock("SUDDEN MOVEMENT");
                     return;
@@ -2490,9 +2508,15 @@ function startSecurityLoop() {
             lastFaceCenter = currentCenter;
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
-                if (match.distance > LOCK_THRESHOLD) { 
-                    emergencyLock("UNAUTHORIZED FACE");
-                    return;
+                if (match.distance > LOCK_THRESHOLD) {
+                    unauthorizedFaceCount++;
+                    if (unauthorizedFaceCount >= 2) { // Require 2 consecutive mismatches
+                        emergencyLock("UNAUTHORIZED FACE");
+                        return;
+                    }
+                } else {
+                    // Good match – reset mismatch counter
+                    unauthorizedFaceCount = 0;
                 }
             }
             
@@ -2500,7 +2524,11 @@ function startSecurityLoop() {
 
         } else {
             // 0 Faces detected
-            emergencyLock("VISUAL CONTACT LOST");
+            noFaceCount++;
+            if (noFaceCount >= 3) { // Grace of ~600ms before lock
+                emergencyLock("VISUAL CONTACT LOST");
+                return;
+            }
         }
 
     }, 200); // Checks every 200ms
