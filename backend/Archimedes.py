@@ -25,117 +25,7 @@ except ImportError:
 
 # --- Load Environment Variables ---
 load_dotenv()
-# --- HELIX API HANDLER (HuggingFace Inference API — Llama 3.2 3B Instruct) ---
-class HelixHandler:
-    MODEL_ID = "meta-llama/Llama-3.2-3B-Instruct"
 
-    def __init__(self):
-        self.token = os.environ.get("HUGGINGFACE_API_KEY")
-        self.base_url = f"https://router.huggingface.co/hf-inference/models/{self.MODEL_ID}/v1/chat/completions"
-        try:
-            self.timeout = float(os.environ.get("HELIX_TIMEOUT", "120"))
-        except ValueError:
-            self.timeout = 120.0
-        print(f">> [Helix] Using HuggingFace Inference API: {self.MODEL_ID}")
-
-    def _build_hf_messages(self, messages):
-        """Convert LangChain messages to HuggingFace chat completions format."""
-        hf_msgs = []
-        for m in messages:
-            if m.type == "system":
-                role = "system"
-            elif m.type == "human":
-                role = "user"
-            else:
-                role = "assistant"
-            content = m.content
-            if isinstance(content, list):
-                content = " ".join([c['text'] for c in content if c.get('type') == 'text'])
-            hf_msgs.append({"role": role, "content": content})
-        return hf_msgs
-
-    def _do_generate(self, hf_messages, max_tokens=512):
-        """POST to HF Inference API chat completions endpoint. Returns (text, error_code)."""
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-
-        payload = {
-            "model": self.MODEL_ID,
-            "messages": hf_messages,
-            "max_tokens": max_tokens,
-            "temperature": 0.7,
-        }
-
-        resp = requests.post(self.base_url, json=payload, headers=headers, timeout=self.timeout)
-        print(f">> [Helix] HF API status: {resp.status_code}")
-
-        if resp.status_code == 200:
-            try:
-                data = resp.json()
-                text = data["choices"][0]["message"]["content"]
-                if text:
-                    return text, None
-                # Empty content in a 200 response — treat as error
-                print(f">> [Helix] WARNING: 200 OK but empty content. Raw: {resp.text[:200]}")
-                return None, "EMPTY_RESPONSE"
-            except (KeyError, IndexError, Exception) as e:
-                print(f">> [Helix] Parse error: {e}. Raw: {resp.text[:300]}")
-                return None, "PARSE_ERROR"
-
-        # Log non-200 for debugging
-        print(f">> [Helix] Error body: {resp.text[:300]}")
-        return None, resp.status_code
-
-    def stream(self, messages):
-        """Mimics LangChain stream — calls HuggingFace Inference API for Llama 3.2 3B."""
-        hf_messages = self._build_hf_messages(messages)
-        try:
-            text, err = self._do_generate(hf_messages, max_tokens=512)
-
-            # 503 = model still loading on HF — wait and retry once
-            if err == 503:
-                print(">> [Helix] Model loading on HF, retrying in 20s...")
-                time.sleep(20)
-                text, err = self._do_generate(hf_messages, max_tokens=512)
-
-            if text:  # Only yield if we actually have content
-                class MockChunk:
-                    content = text
-                yield MockChunk()
-            else:
-                # Surface a meaningful error to the user
-                error_hints = {
-                    403: "⚠️ Helix error: Access denied (403). Make sure your HuggingFace token has access to `meta-llama/Llama-3.2-3B-Instruct` — you need to accept Meta's license at huggingface.co/meta-llama/Llama-3.2-3B-Instruct first.",
-                    401: "⚠️ Helix error: Invalid API key (401). Check your HUGGINGFACE_API_KEY in your .env file.",
-                    404: "⚠️ Helix error: Model endpoint not found (404). The model ID may have changed.",
-                    429: "⚠️ Helix error: Rate limit hit (429). Too many requests — wait a moment and try again.",
-                    503: "⚠️ Helix error: Model unavailable (503). HuggingFace Inference API may be overloaded.",
-                    "EMPTY_RESPONSE": "⚠️ Helix returned an empty response. The model may have refused the input or the token lacks inference permissions.",
-                    "PARSE_ERROR": "⚠️ Helix returned an unexpected response format. Check server logs for details.",
-                }
-                msg = error_hints.get(err, f"⚠️ Helix API Error [{err}]. Check your HUGGINGFACE_API_KEY and model access permissions.")
-                print(f">> [Helix] Yielding error to user: {err}")
-                yield type('obj', (object,), {'content': msg})
-
-        except requests.exceptions.Timeout:
-            yield type('obj', (object,), {
-                'content': "⚠️ Helix timed out. The HuggingFace Inference API is under load — try again in a moment."
-            })
-        except Exception as e:
-            yield type('obj', (object,), {'content': f"⚠️ Helix Connection Error: {e}"})
-
-    def invoke(self, prompt):
-        """Used for Title Generation when Helix is the active model."""
-        p_text = prompt if isinstance(prompt, str) else "Summarize this"
-        hf_messages = [{"role": "user", "content": p_text}]
-        try:
-            text, err = self._do_generate(hf_messages, max_tokens=20)
-            return type('obj', (object,), {'content': text or "Archimedes Chat"})
-        except requests.exceptions.Timeout:
-            return type('obj', (object,), {'content': "Helix Chat"})
-        except Exception:
-            return type('obj', (object,), {'content': "New Chat"})
 class ArchimedesEngine:
     def __init__(self):
         print("--- [Archimedes] Initializing Engine (Multimodal System 2.3 - Chimera Edition) ---")
@@ -169,10 +59,9 @@ class ArchimedesEngine:
         # --- MODEL FLEET ---
         self.models = {
             # ⚡ FAST default for routing, title generation & general chat (OpenRouter)
-            "default": "meta-llama/llama-3.3-70b-instruct:free",
-
-            # 🤖 YOUR fine-tuned model — used only when explicitly selected
-            "helix": "helix",
+            # StepFun Step 3.5 Flash: #1 most-used free model (March 2026), MoE with only
+            # 11B active params — confirmed live, extremely low latency.
+            "default": "stepfun/step-3.5-flash:free",
 
             # The Specialist: Coding (Qwen 2.5 Coder 32B)
             "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
@@ -181,7 +70,8 @@ class ArchimedesEngine:
             "reasoner": "deepseek/deepseek-r1:free",
 
             # The Specialist: Creative Writing & Gamified Learning
-            "creative": "meta-llama/llama-3.3-70b-instruct:free",
+            # Arcee Trinity Mini: 26B total / 3B active MoE — ultra-fast, confirmed live free
+            "creative": "arcee-ai/trinity-mini:free",
 
             # The Specialist: Vision
             "vision": "amazon/nova-2-lite-v1:free"
@@ -189,16 +79,6 @@ class ArchimedesEngine:
 
     def _get_llm(self, model_id, temperature=0.7, api_key=None, base_url=None):
         """Returns a configured ChatOpenAI instance. Supports OpenRouter."""
-        
-        # --- HELIX HANDLER CHECK ---
-        if model_id == "helix":
-            # TEMPORARY SAFE FALLBACK:
-            # The standalone Helix (HuggingFace) endpoint is currently returning errors (e.g., 404),
-            # which causes the chat to fail silently for users who select Momentum mode.
-            # To guarantee a working experience, we transparently fall back to the default
-            # OpenRouter model while keeping the configuration surface the same.
-            print(">> [Archimedes] Helix model unavailable — falling back to default OpenRouter model.")
-            model_id = self.models.get("default", "meta-llama/llama-3.3-70b-instruct:free")
 
         # Default to OpenRouter if no base_url provided
         if not base_url:
@@ -523,10 +403,10 @@ class ArchimedesEngine:
                 else:
                     perform_search = self._should_search(user_prompt)
 
-                    # --- MOMENTUM: Your fine-tuned Helix model handles it ---
+                    # --- MOMENTUM: Direct fast response via default model ---
                     if mode == "momentum":
-                        target_model = self.models["helix"]
-                        yield json.dumps({"status": "Channeling Helix"}) + "\n"
+                        target_model = self.models["default"]
+                        yield json.dumps({"status": "Accelerating Response"}) + "\n"
 
                     # --- PRECISION: Router picks the right expert ---
                     else:
@@ -723,10 +603,6 @@ class ArchimedesEngine:
                     
                     stream_generator = llm.stream(messages)
                     
-                    # If using Helix, warn the user it may take time to wake up
-                    if target_model == "helix":
-                        yield json.dumps({"status": "Waking Up Helix (HF Space cold start — may take ~60s)"}) + "\n"
-                    
                     # --- NEW: STREAM PARSING FOR THOUGHTS ---
                     buffer = ""
                     in_thought_block = False
@@ -795,20 +671,13 @@ class ArchimedesEngine:
             if success:
                 try:
                     # Generate title ONLY on first interaction (no prior history)
-                    # Skip for Helix (too slow on CPU) — derive from prompt instead
                     if not raw_history:
-                        if target_model == self.models["helix"]:
-                            # Fast: just truncate the user prompt to a short title
-                            quick_title = user_prompt.strip().split("\n")[0][:60]
-                            yield json.dumps({"title": quick_title}) + "\n"
-                        else:
-                            # OpenRouter models are fast enough for a real title
-                            title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                            generated_title = title_llm.invoke(
-                                f"Generate a 3-5 word title for this chat. Reply with ONLY the title, no quotes or punctuation: {user_prompt[:200]}"
-                            )
-                            if hasattr(generated_title, 'content'):
-                                yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
+                        title_llm = self._get_llm(self.models["default"], temperature=0.7)
+                        generated_title = title_llm.invoke(
+                            f"Generate a 3-5 word title for this chat. Reply with ONLY the title, no quotes or punctuation: {user_prompt[:200]}"
+                        )
+                        if hasattr(generated_title, 'content'):
+                            yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
                 except Exception as e:
                     print(f"Title Gen Error: {e}")
 

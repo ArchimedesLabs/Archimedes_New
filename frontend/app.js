@@ -886,9 +886,9 @@ function startSmoothReader() {
             // If the buffer is huge (e.g. paste or fast net), jump by more chars to catch up.
             // If buffer is small (waiting for net), jump by 1 or 2 for smoothness.
             const remaining = textBuffer.length - renderedIndex;
-            // Catch up by 10% of remaining distance, minimum 1 char.
-            // This creates an "ease-out" effect where it types fast then slows down.
-            const chunkStep = Math.max(1, Math.ceil(remaining / 10));
+            // Catch up by 25% of remaining distance, minimum 2 chars.
+            // Faster rendering for momentum — snappy but still smooth.
+            const chunkStep = Math.max(2, Math.ceil(remaining / 4));
             
             renderedIndex += chunkStep;
             const textToRender = textBuffer.substring(0, renderedIndex);
