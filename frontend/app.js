@@ -1454,6 +1454,17 @@ async function loadMainGreeting() {
                     promptInput.placeholder = data.placeholder || "Ask Archimedes";
                 }
 
+                // --- CMO FROOTI EASTER EGG ---
+                const emptyLogo = document.querySelector(".empty-logo");
+                if (data.greeting === "MR. CMO" && emptyLogo) {
+                    emptyLogo.src = "frooti.png";
+                    emptyLogo.style.borderRadius = "12px";
+                } else if (emptyLogo) {
+                    emptyLogo.src = "logo-plus.png";
+                    emptyLogo.style.borderRadius = "";
+                }
+                // ------------------------------------
+
                 if (data.greeting === "What If - Upside Down") { 
                     document.body.classList.add("inverted-mode"); 
                     if (fixBtn) fixBtn.style.display = "flex"; 
