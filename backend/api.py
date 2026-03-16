@@ -521,13 +521,20 @@ def get_greeting():
             {
                 "greeting": "MR. CMO",
                 "subtext": "Need a Frooti?",
-                "placeholder": "Or Maybe you don't"
+                "placeholder": "Pee loon teri jhoothi jhoothi bottle se frooti"
             },
             {
                 "greeting": "Never go behind a DP",
                 "subtext": "If something happens to you, the app won't be developed",
                 "placeholder": "maybe it will, most probably"
+            },
+            {
+                "greeting": "🖥️",
+                "subtext": "🤷‍♂️",
+                "placeholder": "Mila kya"
+                
             }
+
         ]
         return jsonify(random.choice(options))
 
