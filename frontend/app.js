@@ -1142,8 +1142,86 @@ async function onSubmit(e){
               activeSources = data.sources; // Update global for render loop
               renderSources(data.sources, sourcesArea); 
           }
+          else if (data.image_url) {
+            // --- IMAGE GENERATION RESULT ---
+            hideThinkingBlock();
+            isFirstChunk = false;
+
+            const imgWrapper = document.createElement('div');
+            imgWrapper.style.cssText = 'margin-top:10px; display:flex; flex-direction:column; align-items:flex-start; gap:10px;';
+
+            // Loading spinner shown while image fetches (Pollinations takes ~10-20s)
+            const loader = document.createElement('div');
+            loader.style.cssText = 'display:flex; align-items:center; gap:10px; color:#9ca3af; font-size:13px;';
+            loader.innerHTML = `
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation:spin 1s linear infinite; flex-shrink:0;">
+                <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+              </svg>
+              <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+              Generating image, please wait…`;
+            imgWrapper.appendChild(loader);
+
+            if (messageContent) messageContent.appendChild(imgWrapper);
+            scrollToBottom();
+
+            const img = document.createElement('img');
+            img.alt = data.image_prompt || 'Generated Image';
+            img.style.cssText = 'max-width:100%; width:512px; border-radius:12px; box-shadow:0 4px 24px rgba(0,0,0,0.4); cursor:pointer; opacity:0; transition:opacity 0.5s ease, transform 0.2s; display:none;';
+            img.title = 'Click to open full size';
+            img.onmouseover = () => img.style.transform = 'scale(1.02)';
+            img.onmouseout  = () => img.style.transform = 'scale(1)';
+            img.onclick = () => window.open(data.image_url, '_blank');
+
+            const dlBtn = document.createElement('a');
+            dlBtn.href = data.image_url;
+            dlBtn.target = '_blank';
+            dlBtn.style.cssText = 'font-size:12px; color:#7c8cf8; text-decoration:none; display:none; align-items:center; gap:4px; opacity:0.8;';
+            dlBtn.innerHTML = '⬇ Download Image';
+            dlBtn.onmouseover = () => dlBtn.style.opacity = '1';
+            dlBtn.onmouseout  = () => dlBtn.style.opacity = '0.8';
+
+            const retryBtn = document.createElement('button');
+            retryBtn.textContent = '↺ Retry';
+            retryBtn.style.cssText = 'display:none; font-size:12px; color:#f87171; background:none; border:1px solid #f87171; border-radius:6px; padding:3px 10px; cursor:pointer;';
+
+            const errMsg = document.createElement('span');
+            errMsg.style.cssText = 'color:#f87171; font-size:13px; display:none;';
+            errMsg.textContent = '⚠️ Image failed to load. The service may be busy.';
+
+            // Retry logic — reload with a fresh seed
+            retryBtn.onclick = () => {
+              errMsg.style.display = 'none';
+              retryBtn.style.display = 'none';
+              img.style.display = 'none';
+              loader.style.display = 'flex';
+              const freshUrl = data.image_url.replace(/seed=\d+/, 'seed=' + Math.floor(Math.random()*999999));
+              img.src = freshUrl;
+            };
+
+            img.onload = () => {
+              loader.style.display = 'none';
+              img.style.display = 'block';
+              img.style.opacity = '1';
+              dlBtn.style.display = 'flex';
+              scrollToBottom();
+            };
+            img.onerror = () => {
+              loader.style.display = 'none';
+              errMsg.style.display = 'block';
+              retryBtn.style.display = 'inline-block';
+            };
+
+            imgWrapper.appendChild(img);
+            imgWrapper.appendChild(errMsg);
+            imgWrapper.appendChild(retryBtn);
+            imgWrapper.appendChild(dlBtn);
+
+            // Start loading after a brief delay so the spinner is visible first
+            setTimeout(() => { img.src = data.image_url; }, 200);
+
+            textBuffer += `[Generated Image: ${data.image_prompt || ''}]`;
+          }
           else if (data.chunk) {
-            
             if (isFirstChunk) {
               // FIX: Only hide immediately if NOT in Game Mode
               if (selectedMode !== 'game-mode') {
@@ -1431,6 +1509,48 @@ function openFileModal(filename, content) {
 if (closeFileModalBtn) closeFileModalBtn.addEventListener("click", () => fileModal.classList.remove("active"));
 if (closeFileModalOverlay) closeFileModalOverlay.addEventListener("click", () => fileModal.classList.remove("active"));
 async function loadMainGreeting() {
+    // --- BESTIE GREETING: Show only if user returns on a different calendar day ---
+    const now = Date.now();
+    const lastVisit = parseInt(localStorage.getItem("archimedes_last_visit") || "0", 10);
+    const isDifferentDay = lastVisit > 0 && new Date(lastVisit).toDateString() !== new Date(now).toDateString();
+
+    if (isDifferentDay) {
+        const elapsed = now - lastVisit;
+        // Show milliseconds on wider screens, seconds on smaller/mobile screens
+        const isLargeScreen = window.innerWidth > 768;
+        const timeStr = isLargeScreen
+            ? elapsed.toLocaleString() + " milliseconds"
+            : Math.floor(elapsed / 1000).toLocaleString() + " seconds";
+
+        // Fetch user name from the already-populated login display
+        const nameEl = document.getElementById("top-display-name");
+        const rawName = nameEl ? nameEl.textContent.trim() : "";
+        const userName = rawName && rawName !== "User" ? rawName : "Bestie";
+
+        const greetingEl = document.getElementById("mainGreeting");
+        if (greetingEl) {
+            greetingEl.textContent = `${userName}!!! Bestie!!!`;
+            greetingEl.classList.add("visible");
+
+            let subText = document.querySelector(".empty-subtext");
+            if (!subText) {
+                subText = document.createElement("p");
+                subText.className = "empty-subtext";
+                greetingEl.after(subText);
+            }
+            subText.textContent = `Archimedes missed you so much. I counted all ${timeStr} you were gone.`;
+
+            if (promptInput) promptInput.placeholder = "Tell me absolutely everything...";
+        }
+
+        // Update timestamp so next visit comparison is from today
+        localStorage.setItem("archimedes_last_visit", now.toString());
+        return; // Skip normal greeting this session
+    }
+
+    // Always update the last-visit timestamp so the next day's greeting can compute the gap
+    localStorage.setItem("archimedes_last_visit", now.toString());
+
     try {
         const res = await fetch('/api/greetings');
         if (res.ok) {

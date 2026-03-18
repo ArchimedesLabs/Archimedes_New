@@ -167,6 +167,37 @@ class ArchimedesEngine:
 
         return False
 
+    # --- IMAGE GENERATION TRIGGERS ---
+    IMAGE_GEN_TRIGGERS = [
+        "generate an image", "generate image", "create an image", "create image",
+        "draw ", "draw an", "make an image", "make image", "paint ", "paint an",
+        "produce an image", "produce image", "render an image", "render image",
+        "generate a picture", "create a picture", "make a picture",
+        "generate a photo", "create a photo", "make a photo",
+        "generate artwork", "create artwork", "make artwork",
+        "imagine ", "visualize ", "illustrate ", "depict ",
+        "show me an image", "show me a picture", "show me a photo",
+        "give me an image", "give me a picture",
+        "generate a logo", "create a logo", "make a logo",
+        "generate a wallpaper", "create a wallpaper",
+        "photo of ", "picture of ", "image of ", "artwork of ",
+        "portrait of ", "landscape of ", "sketch of ",
+    ]
+
+    def _is_image_request(self, prompt):
+        """Detect if the user wants to generate an image."""
+        p = prompt.lower().strip()
+        return any(trigger in p for trigger in self.IMAGE_GEN_TRIGGERS)
+
+    def _build_image_url(self, prompt):
+        """Build a Pollinations.AI image URL (free, no API key needed, Flux model)."""
+        import urllib.parse
+        import random
+        encoded = urllib.parse.quote(prompt)
+        seed = random.randint(1, 999999)
+        # Standard Pollinations params — seed prevents caching, nologo removes watermark
+        return f"https://image.pollinations.ai/prompt/{encoded}?width=1024&height=1024&nologo=true&seed={seed}"
+
     def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None):
         """
         Main generator function that streams the AI response with FAILOVER support.
@@ -179,7 +210,40 @@ class ArchimedesEngine:
             if images is None: images = []
             final_prompt_text = user_prompt
             perform_search = False
-            
+
+            # --- IMAGE GENERATION INTERCEPT ---
+            if not images and self._is_image_request(user_prompt):
+                yield json.dumps({"status": "Painting Pixels"}) + "\n"
+                # Strip common prefixes to extract the core image description
+                clean_prompt = user_prompt.strip()
+                for pfx in ["generate an image of", "generate image of", "create an image of",
+                             "create image of", "draw an image of", "draw a picture of",
+                             "make an image of", "make a picture of", "show me an image of",
+                             "give me an image of", "generate a picture of", "create a picture of",
+                             "generate a photo of", "create a photo of", "paint a picture of",
+                             "paint an image of", "render an image of", "generate an", "create an",
+                             "draw a", "draw an", "paint a", "paint an", "imagine a", "imagine an",
+                             "illustrate a", "illustrate an", "depict a", "depict an",
+                             "show me a", "give me a", "generate a", "create a", "make a"]:
+                    if clean_prompt.lower().startswith(pfx):
+                        clean_prompt = clean_prompt[len(pfx):].strip()
+                        break
+                yield json.dumps({"status": "Channeling the Flux Model"}) + "\n"
+                image_url = self._build_image_url(clean_prompt)
+                yield json.dumps({"image_url": image_url, "image_prompt": clean_prompt}) + "\n"
+                # Generate a title for new chats
+                if not raw_history:
+                    try:
+                        title_llm = self._get_llm(self.models["default"], temperature=0.7)
+                        generated_title = title_llm.invoke(
+                            f"Generate a 3-5 word title for this chat. Reply with ONLY the title, no quotes or punctuation: {user_prompt[:200]}"
+                        )
+                        if hasattr(generated_title, 'content'):
+                            yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
+                    except Exception as e:
+                        print(f"Title Gen Error: {e}")
+                return  # Done — no LLM call needed
+
             # --- FORMAT LOCATION CONTEXT ---
             user_loc_str = "Unknown"
             if location_data:
