@@ -533,7 +533,7 @@ def get_greeting():
                 "subtext": "🤷‍♂️",
                 "placeholder": "Mila kya"
                 
-            }
+            },
 
         ]
         return jsonify(random.choice(options))

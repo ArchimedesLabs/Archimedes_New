@@ -83,6 +83,7 @@ let gravityIntervals = [];
 let lastRequestParams = null; 
 let isSeamlessContinue = false; 
 let lastGenerationState = 'none'; // 'completed', 'stopped', 'none'
+let isImageGenMode = false;
 
 // --- SPEECH RECOGNITION STATE ---
 let isRecording = false;
@@ -287,6 +288,21 @@ document.addEventListener("DOMContentLoaded", async () => {
                      toggleArcadeUI(false); 
                 }
             }
+        });
+    }
+
+    const imageGenBtn = document.getElementById("imageGenBtn");
+    if (imageGenBtn) {
+        imageGenBtn.addEventListener("click", () => {
+            isImageGenMode = !isImageGenMode;
+            imageGenBtn.classList.toggle("active", isImageGenMode);
+            if (promptInput) {
+                promptInput.placeholder = isImageGenMode ? "Describe an image…" : "Ask Archimedes";
+                promptInput.focus();
+            }
+            // Close the tools menu
+            const toolsMenu = document.getElementById("toolsMenu");
+            if (toolsMenu) toolsMenu.classList.remove("show");
         });
     }
 
@@ -950,6 +966,11 @@ async function onSubmit(e){
   let enhancedPrompt = rawInput;
   let hasContent = !!rawInput;
 
+  // --- IMAGE GEN MODE: prepend trigger phrase ---
+  if (isImageGenMode && rawInput && !rawInput.toLowerCase().startsWith("generate") && !rawInput.toLowerCase().startsWith("create")) {
+      enhancedPrompt = "generate an image of " + rawInput;
+  }
+
   // --- CHECK SYSTEM COMMANDS ---
   const isContinueCmd = rawInput === "[[CONTINUE]]";
   const isRestartCmd = rawInput === "[[RESTART]]";
@@ -1152,13 +1173,24 @@ async function onSubmit(e){
 
             // Loading spinner shown while image fetches (Pollinations takes ~10-20s)
             const loader = document.createElement('div');
-            loader.style.cssText = 'display:flex; align-items:center; gap:10px; color:#9ca3af; font-size:13px;';
+            loader.style.cssText = 'width:512px; max-width:100%; height:300px; border-radius:12px; background:#111113; border:1px solid rgba(255,255,255,0.07); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; position:relative; overflow:hidden;';
             loader.innerHTML = `
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation:spin 1s linear infinite; flex-shrink:0;">
+              <style>
+                @keyframes imgShimmer {
+                  0%   { transform: translateX(-100%); }
+                  100% { transform: translateX(300%); }
+                }
+                @keyframes imgSpin {
+                  to { transform: rotate(360deg); }
+                }
+              </style>
+              <div style="position:absolute;inset:0;overflow:hidden;pointer-events:none;">
+                <div style="position:absolute;top:0;bottom:0;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.04),transparent);animation:imgShimmer 2s ease-in-out infinite;"></div>
+              </div>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="animation:imgSpin 1.1s linear infinite;">
                 <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
               </svg>
-              <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
-              Generating image, please wait…`;
+              <span style="font-size:12px; color:rgba(255,255,255,0.3); letter-spacing:0.05em;">Generating image…</span>`;
             imgWrapper.appendChild(loader);
 
             if (messageContent) messageContent.appendChild(imgWrapper);
@@ -1193,7 +1225,7 @@ async function onSubmit(e){
               errMsg.style.display = 'none';
               retryBtn.style.display = 'none';
               img.style.display = 'none';
-              loader.style.display = 'flex';
+              loader.style.display = 'block';
               const freshUrl = data.image_url.replace(/seed=\d+/, 'seed=' + Math.floor(Math.random()*999999));
               img.src = freshUrl;
             };

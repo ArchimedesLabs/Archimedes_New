@@ -198,6 +198,85 @@ class ArchimedesEngine:
         # Standard Pollinations params — seed prevents caching, nologo removes watermark
         return f"https://image.pollinations.ai/prompt/{encoded}?width=1024&height=1024&nologo=true&seed={seed}"
 
+    def _generate_freepik_image(self, prompt):
+        """
+        Generate an image using the Freepik Mystic API.
+        Requires FREEPIK_API_KEY environment variable.
+        Returns an image URL string on success, or None on failure/missing key.
+
+        Freepik Mystic is async:
+          POST /v1/ai/mystic  ->  { data: { task_id, status: "IN_PROGRESS" } }
+          GET  /v1/ai/mystic/<task_id>  ->  poll until status == "COMPLETED"
+        """
+        import time
+
+        api_key = os.environ.get("FREEPIK_API_KEY")
+        if not api_key:
+            return None  # No key -- fall back to Pollinations
+
+        headers = {
+            "x-freepik-api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+
+        payload = {
+            "prompt": prompt,
+            "resolution": "2k",
+            "aspect_ratio": "square_1_1",
+            "model": "realism",
+            "creative_detailing": 33,
+            "engine": "automatic",
+            "filter_nsfw": True,
+        }
+
+        try:
+            # Step 1 -- Submit the generation task
+            create_resp = requests.post(
+                "https://api.freepik.com/v1/ai/mystic",
+                headers=headers,
+                json=payload,
+                timeout=30
+            )
+            create_resp.raise_for_status()
+            resp_json = create_resp.json()
+            task_id = resp_json.get("data", {}).get("task_id")
+            if not task_id:
+                print(f">> [Freepik] No task_id in response: {resp_json}")
+                return None
+
+            # Step 2 -- Poll until COMPLETED (max ~90 s, 2 s intervals)
+            poll_url = f"https://api.freepik.com/v1/ai/mystic/{task_id}"
+            for _ in range(45):
+                time.sleep(2)
+                poll_resp = requests.get(poll_url, headers=headers, timeout=15)
+                poll_resp.raise_for_status()
+                result = poll_resp.json().get("data", {})
+                status = result.get("status", "")
+
+                if status == "COMPLETED":
+                    generated = result.get("generated", [])
+                    if generated:
+                        # Each item may be a URL string or a dict with a "url" key
+                        first = generated[0]
+                        image_url = first if isinstance(first, str) else first.get("url")
+                        if image_url:
+                            return image_url
+                    print(">> [Freepik] COMPLETED but no image URL found.")
+                    return None
+
+                elif status in ("ERROR", "FAILED", "REJECTED"):
+                    print(f">> [Freepik] Task failed with status: {status}")
+                    return None
+                # else: CREATED / IN_PROGRESS -- keep polling
+
+            print(">> [Freepik] Timed out waiting for image.")
+            return None
+
+        except Exception as e:
+            print(f">> [Freepik] API error: {e}")
+            return None
+
     def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None):
         """
         Main generator function that streams the AI response with FAILOVER support.
@@ -228,8 +307,17 @@ class ArchimedesEngine:
                     if clean_prompt.lower().startswith(pfx):
                         clean_prompt = clean_prompt[len(pfx):].strip()
                         break
-                yield json.dumps({"status": "Channeling the Flux Model"}) + "\n"
-                image_url = self._build_image_url(clean_prompt)
+                # --- Try Freepik first, fall back to Pollinations ---
+                if os.environ.get("FREEPIK_API_KEY"):
+                    yield json.dumps({"status": "Conjuring via Freepik Mystic"}) + "\n"
+                    image_url = self._generate_freepik_image(clean_prompt)
+                    if not image_url:
+                        # Freepik failed -- silent fallback
+                        yield json.dumps({"status": "Channeling the Flux Model"}) + "\n"
+                        image_url = self._build_image_url(clean_prompt)
+                else:
+                    yield json.dumps({"status": "Channeling the Flux Model"}) + "\n"
+                    image_url = self._build_image_url(clean_prompt)
                 yield json.dumps({"image_url": image_url, "image_prompt": clean_prompt}) + "\n"
                 # Generate a title for new chats
                 if not raw_history:
