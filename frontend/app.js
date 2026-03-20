@@ -1673,21 +1673,48 @@ function addCopyButton(botMsgDiv) {
     });
     bar.appendChild(readBtn);
 
-    // ── 5. SHARE / EXPORT AS TEXT ────────────────────────────
+    // ── 5. DOWNLOAD (image or text) ──────────────────────────
     const shareBtn = document.createElement('button');
     shareBtn.className = 'msg-action-btn';
-    shareBtn.title = 'Export as text file';
-    shareBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Export</span>`;
-    shareBtn.addEventListener('click', () => {
-        const msgContent = botMsgDiv.querySelector('.message-content');
-        const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
-        const blob = new Blob([text], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'archimedes-reply.txt';
-        a.click();
-        URL.revokeObjectURL(url);
+    shareBtn.title = 'Download';
+    shareBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Download</span>`;
+    shareBtn.addEventListener('click', async () => {
+        const img = botMsgDiv.querySelector('.message-content img[src]');
+        if (img && img.src && img.style.display !== 'none') {
+            // Download actual image via canvas → PNG blob → force-download
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.naturalWidth || img.width;
+                canvas.height = img.naturalHeight || img.height;
+                canvas.getContext('2d').drawImage(img, 0, 0);
+                canvas.toBlob((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'archimedes-image.png';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                }, 'image/png');
+            } catch (e) {
+                // Canvas cross-origin fallback — direct link download
+                const a = document.createElement('a');
+                a.href = img.src;
+                a.download = 'archimedes-image.png';
+                a.target = '_blank';
+                a.click();
+            }
+        } else {
+            // No image — download reply as .txt
+            const msgContent = botMsgDiv.querySelector('.message-content');
+            const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
+            const blob = new Blob([text], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'archimedes-reply.txt';
+            a.click();
+            URL.revokeObjectURL(url);
+        }
     });
     bar.appendChild(shareBtn);
 
