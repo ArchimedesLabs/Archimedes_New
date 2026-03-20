@@ -1323,6 +1323,7 @@ async function onSubmit(e){
     
     saveCurrentChat(null); 
     refreshCodeCanvas(); // One final refresh
+    if (botMsgDiv) addCopyButton(botMsgDiv);
     
     lastGenerationState = 'completed';
 
@@ -1336,6 +1337,7 @@ async function onSubmit(e){
                  chatHistory.push({ role: "bot", content: textBuffer, sources: activeSources });
              }
         }
+        if (botMsgDiv) addCopyButton(botMsgDiv);
         lastGenerationState = 'stopped';
     } else {
         console.error("Submit error", err);
@@ -1518,11 +1520,51 @@ function appendMessage(text, role = "bot", autoScroll = true, sources = null){
       msgContent.className = 'message-content';
       msgContent.appendChild(renderMessageContent(text, sources));
       div.appendChild(msgContent);
+      setTimeout(() => addCopyButton(div), 0);
   } else { div.innerHTML = text; }
   targetEl.appendChild(div);
   if (autoScroll) scrollToBottom();
   return div;
 }
+function addCopyButton(botMsgDiv) {
+    if (!botMsgDiv || botMsgDiv.querySelector('.msg-copy-btn')) return;
+
+    const btn = document.createElement('button');
+    btn.className = 'msg-copy-btn';
+    btn.title = 'Copy to clipboard';
+    btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>Copy</span>`;
+
+    btn.addEventListener('click', async () => {
+        const spanEl = btn.querySelector('span');
+        // Check if there's a generated image in this message
+        const img = botMsgDiv.querySelector('.message-content img[src]');
+        if (img && img.src && img.style.display !== 'none') {
+            try {
+                const response = await fetch(img.src);
+                const blob = await response.blob();
+                await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+                spanEl.textContent = 'Copied!';
+            } catch (e) {
+                // Fallback: copy image URL as text
+                try {
+                    await navigator.clipboard.writeText(img.src);
+                    spanEl.textContent = 'URL Copied!';
+                } catch (e2) { spanEl.textContent = 'Failed'; }
+            }
+        } else {
+            const msgContent = botMsgDiv.querySelector('.message-content');
+            const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
+            try {
+                await navigator.clipboard.writeText(text);
+                spanEl.textContent = 'Copied!';
+            } catch (e) { spanEl.textContent = 'Failed'; }
+        }
+        setTimeout(() => { spanEl.textContent = 'Copy'; }, 2000);
+    });
+
+    botMsgDiv.appendChild(btn);
+}
+
 function openFileModal(filename, content) {
     if(!fileModal) return;
     fileModalTitle.textContent = filename || "File Viewer";
@@ -1541,9 +1583,32 @@ if (closeFileModalOverlay) closeFileModalOverlay.addEventListener("click", () =>
 async function loadMainGreeting() {
     // --- BESTIE GREETING: Show if user has been away for 3+ hours ---
     const now = Date.now();
-    const lastVisit = parseInt(localStorage.getItem("archimedes_last_visit") || "0", 10);
     const THREE_HOURS = 3 * 60 * 60 * 1000;
+
+    // For logged-in users, read last-visit from MongoDB; fall back to localStorage
+    let lastVisit = parseInt(localStorage.getItem("archimedes_last_visit") || "0", 10);
+    if (isLoggedIn) {
+        try {
+            const lvRes = await fetch('/api/user/last_login');
+            if (lvRes.ok) {
+                const lvData = await lvRes.json();
+                if (lvData.last_visit) lastVisit = lvData.last_visit;
+            }
+        } catch(e) { /* silently fall back to localStorage value */ }
+    }
+
     const hasBeenAway = lastVisit > 0 && (now - lastVisit) >= THREE_HOURS;
+
+    // Helper: persist the current timestamp to the right store
+    const saveLastVisit = async () => {
+        if (isLoggedIn) {
+            try { await fetch('/api/user/last_login', { method: 'POST' }); } catch(e) {}
+        } else {
+            localStorage.setItem("archimedes_last_visit", now.toString());
+        }
+        // Always keep localStorage in sync so offline/guest fallback stays fresh
+        localStorage.setItem("archimedes_last_visit", now.toString());
+    };
 
     if (hasBeenAway) {
         const elapsed = now - lastVisit;
@@ -1575,12 +1640,12 @@ async function loadMainGreeting() {
         }
 
         // Reset timestamp so the 3-hour window starts fresh from now
-        localStorage.setItem("archimedes_last_visit", now.toString());
+        await saveLastVisit();
         return; // Skip normal greeting this session
     }
 
     // Always update the last-visit timestamp
-    localStorage.setItem("archimedes_last_visit", now.toString());
+    await saveLastVisit();
 
     try {
         const res = await fetch('/api/greetings');

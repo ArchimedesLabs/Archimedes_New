@@ -3088,3 +3088,47 @@ body.arcade-active .actions-left {
     font-style: italic;
     color: rgba(255, 255, 255, 0.5);
 }
+/* --- COPY BUTTON FOR BOT MESSAGES --- */
+.msg-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 10px;
+    padding: 5px 11px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-family: var(--font-ui);
+    cursor: pointer;
+    transition: all 0.2s;
+    opacity: 0;
+    pointer-events: none;
+}
+.message.bot:hover .msg-copy-btn,
+.message.bot:focus-within .msg-copy-btn {
+    opacity: 1;
+    pointer-events: auto;
+}
+.msg-copy-btn:hover {
+    background: rgba(255,255,255,0.1);
+    border-color: rgba(255,255,255,0.2);
+    color: var(--text-main);
+}
+.msg-copy-btn:active {
+    transform: scale(0.96);
+}
+.msg-copy-btn svg {
+    flex-shrink: 0;
+}
+.light-theme .msg-copy-btn {
+    background: rgba(0,0,0,0.04);
+    border-color: rgba(0,0,0,0.1);
+    color: #6b7280;
+}
+.light-theme .msg-copy-btn:hover {
+    background: rgba(0,0,0,0.08);
+    border-color: rgba(0,0,0,0.18);
+    color: #111827;
+}

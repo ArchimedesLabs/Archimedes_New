@@ -1078,5 +1078,54 @@ def vault_faceid_handler():
     if request.method == "DELETE":
         db.vault_face_ids.delete_one({"email": email})
         return jsonify({"ok": True})
+# --- LAST LOGIN TRACKING (MongoDB) ---
+
+@app.route("/api/user/last_login", methods=["GET"])
+def get_last_login():
+    """Return the stored last-visit timestamp (milliseconds) for the logged-in user."""
+    user_id = get_user_identifier()
+    if not user_id:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    db = mongo_router.get_write_db(user_id)
+    if db is not None:
+        try:
+            record = db.user_last_login.find_one({"user_id": user_id}, {"_id": 0})
+            if record:
+                return jsonify({"last_visit": record.get("last_visit")})
+        except Exception as e:
+            print(f">> Last Login Fetch Error: {e}")
+
+    return jsonify({"last_visit": None})
+
+
+@app.route("/api/user/last_login", methods=["POST"])
+def update_last_login():
+    """Save the current timestamp as the user's last-visit (milliseconds since epoch)."""
+    user_id = get_user_identifier()
+    if not user_id:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    now_ms = int(time.time() * 1000)  # milliseconds, matches Date.now() on the frontend
+
+    db = mongo_router.get_write_db(user_id)
+    if db is not None:
+        try:
+            db.user_last_login.update_one(
+                {"user_id": user_id},
+                {
+                    "$set": {
+                        "last_visit": now_ms,
+                        "updated_at": datetime.utcnow().isoformat()
+                    }
+                },
+                upsert=True
+            )
+        except Exception as e:
+            print(f">> Last Login Save Error: {e}")
+
+    return jsonify({"ok": True, "last_visit": now_ms})
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)
