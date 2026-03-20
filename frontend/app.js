@@ -1165,6 +1165,8 @@ async function onSubmit(e){
           }
           else if (data.image_url) {
             // --- IMAGE GENERATION RESULT ---
+            // Save the image URL into textBuffer so it's persisted in chatHistory
+            textBuffer += `__IMG__:${data.image_url}`;
             hideThinkingBlock();
             isFirstChunk = false;
 
@@ -1487,6 +1489,34 @@ function formatText(text, sources) {
 
 function renderMessageContent(text, sources) {
   const frag = document.createDocumentFragment();
+
+  // ── Restore persisted generated images ──────────────────
+  const imgMarker = text.match(/^__IMG__:(.+)$/m);
+  if (imgMarker) {
+      const imageUrl = imgMarker[1].trim();
+      const imgWrapper = document.createElement('div');
+      imgWrapper.style.cssText = 'margin-top:10px; display:flex; flex-direction:column; align-items:flex-start; gap:10px;';
+      const img = document.createElement('img');
+      img.src = imageUrl;
+      img.alt = 'Generated Image';
+      img.style.cssText = 'max-width:100%; width:512px; border-radius:12px; box-shadow:0 4px 24px rgba(0,0,0,0.4); cursor:pointer; transition:opacity 0.5s ease, transform 0.2s;';
+      img.title = 'Click to open full size';
+      img.onmouseover = () => img.style.transform = 'scale(1.02)';
+      img.onmouseout  = () => img.style.transform = 'scale(1)';
+      img.onclick = () => window.open(imageUrl, '_blank');
+      const errMsg = document.createElement('span');
+      errMsg.style.cssText = 'color:#f87171; font-size:13px; display:none;';
+      errMsg.textContent = '⚠️ Image could not be reloaded.';
+      img.onerror = () => { errMsg.style.display = 'block'; img.style.display = 'none'; };
+      imgWrapper.appendChild(img);
+      imgWrapper.appendChild(errMsg);
+      frag.appendChild(imgWrapper);
+      // Render any text before/after the marker
+      const textOnly = text.replace(/^__IMG__:.+$/m, '').trim();
+      if (textOnly) { const div = document.createElement('div'); div.innerHTML = formatText(textOnly, sources); frag.appendChild(div); }
+      return frag;
+  }
+  // ────────────────────────────────────────────────────────
   const completeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
   let lastIndex = 0; let match;
   while ((match = completeBlockRegex.exec(text)) !== null) {
