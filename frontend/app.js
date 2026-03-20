@@ -1509,12 +1509,13 @@ function openFileModal(filename, content) {
 if (closeFileModalBtn) closeFileModalBtn.addEventListener("click", () => fileModal.classList.remove("active"));
 if (closeFileModalOverlay) closeFileModalOverlay.addEventListener("click", () => fileModal.classList.remove("active"));
 async function loadMainGreeting() {
-    // --- BESTIE GREETING: Show only if user returns on a different calendar day ---
+    // --- BESTIE GREETING: Show if user has been away for 3+ hours ---
     const now = Date.now();
     const lastVisit = parseInt(localStorage.getItem("archimedes_last_visit") || "0", 10);
-    const isDifferentDay = lastVisit > 0 && new Date(lastVisit).toDateString() !== new Date(now).toDateString();
+    const THREE_HOURS = 3 * 60 * 60 * 1000;
+    const hasBeenAway = lastVisit > 0 && (now - lastVisit) >= THREE_HOURS;
 
-    if (isDifferentDay) {
+    if (hasBeenAway) {
         const elapsed = now - lastVisit;
         // Show milliseconds on wider screens, seconds on smaller/mobile screens
         const isLargeScreen = window.innerWidth > 768;
@@ -1543,12 +1544,12 @@ async function loadMainGreeting() {
             if (promptInput) promptInput.placeholder = "Tell me absolutely everything...";
         }
 
-        // Update timestamp so next visit comparison is from today
+        // Reset timestamp so the 3-hour window starts fresh from now
         localStorage.setItem("archimedes_last_visit", now.toString());
         return; // Skip normal greeting this session
     }
 
-    // Always update the last-visit timestamp so the next day's greeting can compute the gap
+    // Always update the last-visit timestamp
     localStorage.setItem("archimedes_last_visit", now.toString());
 
     try {
