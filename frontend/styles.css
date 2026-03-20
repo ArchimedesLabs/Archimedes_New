@@ -3089,46 +3089,83 @@ body.arcade-active .actions-left {
     color: rgba(255, 255, 255, 0.5);
 }
 /* --- COPY BUTTON FOR BOT MESSAGES --- */
-.msg-copy-btn {
+/* ── MESSAGE ACTION BAR ─────────────────────────────────── */
+.msg-actions-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 0.2s;
+}
+.msg-action-btn {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    margin-top: 10px;
-    padding: 5px 11px;
-    background: rgba(255,255,255,0.05);
-    border: 1px solid rgba(255,255,255,0.1);
+    padding: 5px 8px;
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 8px;
     color: var(--text-muted);
     font-size: 12px;
     font-family: var(--font-ui);
     cursor: pointer;
-    transition: all 0.2s;
-    opacity: 0;
-    pointer-events: none;
-}
-.message.bot:hover .msg-copy-btn,
-.message.bot:focus-within .msg-copy-btn {
-    opacity: 1;
-    pointer-events: auto;
-}
-.msg-copy-btn:hover {
-    background: rgba(255,255,255,0.1);
-    border-color: rgba(255,255,255,0.2);
-    color: var(--text-main);
-}
-.msg-copy-btn:active {
-    transform: scale(0.96);
-}
-.msg-copy-btn svg {
+    transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
     flex-shrink: 0;
 }
-.light-theme .msg-copy-btn {
+.msg-action-btn span {
+    display: none;
+}
+.msg-action-btn:hover {
+    background: rgba(255,255,255,0.08);
+    border-color: rgba(255,255,255,0.12);
+    color: var(--text-main);
+}
+.msg-action-btn:active {
+    transform: scale(0.94);
+}
+.msg-action-btn svg {
+    flex-shrink: 0;
+}
+/* Icon-only buttons (thumbs) — no label text */
+.msg-action-btn.msg-action-feedback {
+    padding: 5px 8px;
+}
+/* Thumbs-up active */
+.msg-action-btn.active-positive {
+    background: rgba(34, 197, 94, 0.15);
+    border-color: rgba(34, 197, 94, 0.4);
+    color: #22c55e;
+}
+/* Thumbs-down active */
+.msg-action-btn.active-negative {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #ef4444;
+}
+/* Read-aloud active (pulsing border) */
+.msg-action-btn.active-speaking {
+    background: rgba(77, 107, 254, 0.15);
+    border-color: rgba(77, 107, 254, 0.45);
+    color: var(--primary);
+    animation: speakPulse 1.4s ease-in-out infinite;
+}
+@keyframes speakPulse {
+    0%, 100% { border-color: rgba(77, 107, 254, 0.45); }
+    50%       { border-color: rgba(77, 107, 254, 0.9); }
+}
+/* Light-theme overrides */
+.light-theme .msg-action-btn {
     background: rgba(0,0,0,0.04);
     border-color: rgba(0,0,0,0.1);
     color: #6b7280;
 }
-.light-theme .msg-copy-btn:hover {
+.light-theme .msg-action-btn:hover {
     background: rgba(0,0,0,0.08);
     border-color: rgba(0,0,0,0.18);
     color: #111827;
 }
+/* Keep old class name working (no-op selector for safety) */
+.msg-copy-btn { display: none; }

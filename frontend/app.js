@@ -1527,42 +1527,171 @@ function appendMessage(text, role = "bot", autoScroll = true, sources = null){
   return div;
 }
 function addCopyButton(botMsgDiv) {
-    if (!botMsgDiv || botMsgDiv.querySelector('.msg-copy-btn')) return;
+    if (!botMsgDiv || botMsgDiv.querySelector('.msg-actions-bar')) return;
 
-    const btn = document.createElement('button');
-    btn.className = 'msg-copy-btn';
-    btn.title = 'Copy to clipboard';
-    btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>Copy</span>`;
+    const bar = document.createElement('div');
+    bar.className = 'msg-actions-bar';
 
-    btn.addEventListener('click', async () => {
-        const spanEl = btn.querySelector('span');
-        // Check if there's a generated image in this message
+    // ── 1. COPY ──────────────────────────────────────────────
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'msg-action-btn';
+    copyBtn.title = 'Copy to clipboard';
+    copyBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>Copy</span>`;
+    const ICON_COPY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+    const ICON_TICK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+    const swapIcon = (html, colorAfter = '') => {
+        copyBtn.style.transition = 'opacity 0.15s ease, transform 0.15s ease';
+        copyBtn.style.opacity = '0';
+        copyBtn.style.transform = 'scale(0.7)';
+        setTimeout(() => {
+            copyBtn.innerHTML = html;
+            if (colorAfter) copyBtn.style.color = colorAfter;
+            copyBtn.style.opacity = '1';
+            copyBtn.style.transform = 'scale(1)';
+        }, 150);
+    };
+
+    const flashCopyFeedback = (success) => {
+        if (success) {
+            swapIcon(ICON_TICK);
+            setTimeout(() => { swapIcon(ICON_COPY); }, 1500);
+        } else {
+            swapIcon(ICON_COPY, '#ef4444');
+            setTimeout(() => { copyBtn.style.color = ''; }, 1500);
+        }
+    };
+
+    const fallbackCopy = (text) => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    };
+
+    const copyImageToClipboard = async (img) => {
+        // Draw image onto a canvas, convert to blob, write to clipboard
+        // If clipboard.write() is unavailable (HTTP), fall back to downloading the image
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+
+            const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+            if (!blob) throw new Error('Canvas blob failed');
+
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            return true;
+        } catch (e) {
+            // Clipboard API not available (HTTP) — download the image instead
+            try {
+                const a = document.createElement('a');
+                a.href = img.src;
+                a.download = 'archimedes-image.png';
+                a.target = '_blank';
+                a.click();
+                return true; // treat download as success for feedback
+            } catch (e2) {
+                return false;
+            }
+        }
+    };
+
+    copyBtn.addEventListener('click', async () => {
         const img = botMsgDiv.querySelector('.message-content img[src]');
         if (img && img.src && img.style.display !== 'none') {
-            try {
-                const response = await fetch(img.src);
-                const blob = await response.blob();
-                await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
-                spanEl.textContent = 'Copied!';
-            } catch (e) {
-                // Fallback: copy image URL as text
-                try {
-                    await navigator.clipboard.writeText(img.src);
-                    spanEl.textContent = 'URL Copied!';
-                } catch (e2) { spanEl.textContent = 'Failed'; }
-            }
+            const ok = await copyImageToClipboard(img);
+            flashCopyFeedback(ok);
         } else {
             const msgContent = botMsgDiv.querySelector('.message-content');
             const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
-            try {
-                await navigator.clipboard.writeText(text);
-                spanEl.textContent = 'Copied!';
-            } catch (e) { spanEl.textContent = 'Failed'; }
+            let ok = false;
+            try { await navigator.clipboard.writeText(text); ok = true; } catch(e) { ok = fallbackCopy(text); }
+            flashCopyFeedback(ok);
         }
-        setTimeout(() => { spanEl.textContent = 'Copy'; }, 2000);
     });
+    bar.appendChild(copyBtn);
 
-    botMsgDiv.appendChild(btn);
+    // ── 2. THUMBS UP ─────────────────────────────────────────
+    const thumbUpBtn = document.createElement('button');
+    thumbUpBtn.className = 'msg-action-btn msg-action-feedback';
+    thumbUpBtn.title = 'Good response';
+    thumbUpBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"></path><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path></svg>`;
+    thumbUpBtn.addEventListener('click', () => {
+        const wasActive = thumbUpBtn.classList.contains('active-positive');
+        thumbUpBtn.classList.toggle('active-positive', !wasActive);
+        thumbDownBtn.classList.remove('active-negative');
+    });
+    bar.appendChild(thumbUpBtn);
+
+    // ── 3. THUMBS DOWN ───────────────────────────────────────
+    const thumbDownBtn = document.createElement('button');
+    thumbDownBtn.className = 'msg-action-btn msg-action-feedback';
+    thumbDownBtn.title = 'Bad response';
+    thumbDownBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10z"></path><path d="M17 2h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"></path></svg>`;
+    thumbDownBtn.addEventListener('click', () => {
+        const wasActive = thumbDownBtn.classList.contains('active-negative');
+        thumbDownBtn.classList.toggle('active-negative', !wasActive);
+        thumbUpBtn.classList.remove('active-positive');
+    });
+    bar.appendChild(thumbDownBtn);
+
+    // ── 4. READ ALOUD ────────────────────────────────────────
+    let ttsUtterance = null;
+    let isSpeaking = false;
+    const readBtn = document.createElement('button');
+    readBtn.className = 'msg-action-btn';
+    readBtn.title = 'Read aloud';
+    const ICON_SPEAK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg><span>Read</span>`;
+    const ICON_STOP_SPEAK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg><span>Stop</span>`;
+    readBtn.innerHTML = ICON_SPEAK;
+    readBtn.addEventListener('click', () => {
+        if (!('speechSynthesis' in window)) { alert('Text-to-speech not supported in this browser.'); return; }
+        if (isSpeaking) {
+            window.speechSynthesis.cancel();
+            isSpeaking = false;
+            readBtn.innerHTML = ICON_SPEAK;
+            readBtn.classList.remove('active-speaking');
+            return;
+        }
+        const msgContent = botMsgDiv.querySelector('.message-content');
+        const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
+        ttsUtterance = new SpeechSynthesisUtterance(text);
+        ttsUtterance.onend = () => { isSpeaking = false; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
+        ttsUtterance.onerror = () => { isSpeaking = false; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
+        window.speechSynthesis.speak(ttsUtterance);
+        isSpeaking = true;
+        readBtn.innerHTML = ICON_STOP_SPEAK;
+        readBtn.classList.add('active-speaking');
+    });
+    bar.appendChild(readBtn);
+
+    // ── 5. SHARE / EXPORT AS TEXT ────────────────────────────
+    const shareBtn = document.createElement('button');
+    shareBtn.className = 'msg-action-btn';
+    shareBtn.title = 'Export as text file';
+    shareBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Export</span>`;
+    shareBtn.addEventListener('click', () => {
+        const msgContent = botMsgDiv.querySelector('.message-content');
+        const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
+        const blob = new Blob([text], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'archimedes-reply.txt';
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+    bar.appendChild(shareBtn);
+
+    botMsgDiv.appendChild(bar);
 }
 
 function openFileModal(filename, content) {
