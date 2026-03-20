@@ -1250,8 +1250,6 @@ async function onSubmit(e){
 
             // Start loading after a brief delay so the spinner is visible first
             setTimeout(() => { img.src = data.image_url; }, 200);
-
-            textBuffer += `[Generated Image: ${data.image_prompt || ''}]`;
           }
           else if (data.chunk) {
             if (isFirstChunk) {
