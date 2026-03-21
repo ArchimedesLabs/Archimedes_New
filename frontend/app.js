@@ -132,16 +132,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     await checkLoginStatus();
 
     // --- PUTER PRE-AUTH ---
-    // If the user is already logged into Archimedes, silently ensure they're
-    // signed into Puter.js too (only prompts once; supports Google sign-in).
-    if (isLoggedIn && typeof puter !== 'undefined' && puter.auth) {
-        try {
-            if (!puter.auth.isSignedIn()) {
-                // Non-blocking: sign in quietly in the background
-                puter.auth.signIn().catch(() => {});
-            }
-        } catch(e) {}
-    }
+    // Puter.js is available — no pre-emptive sign-in needed.
+    // Sign-in will be triggered only when the user actually requests image generation.
     // ----------------------
     currentChatId = generateUUID();
     currentChatTitle = "New Chat"; 
@@ -1273,9 +1265,11 @@ async function onSubmit(e){
               attemptPuterGen();
             };
 
-            // Primary: generate via Puter.js (free, no API key needed)
+            // Primary: generate via Puter.js with timeout fallback
             const doGenerate = () => {
-              puter.ai.txt2img(data.image_prompt || data.image_url)
+              const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000));
+              const generate = puter.ai.txt2img(data.image_prompt || data.image_url);
+              Promise.race([generate, timeout])
                 .then(puterImg => {
                   if (puterImg && puterImg.src) {
                     showImage(puterImg.src);
