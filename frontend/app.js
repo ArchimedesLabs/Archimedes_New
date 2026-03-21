@@ -130,6 +130,19 @@ function scrollToBottom() {
 document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
     await checkLoginStatus();
+
+    // --- PUTER PRE-AUTH ---
+    // If the user is already logged into Archimedes, silently ensure they're
+    // signed into Puter.js too (only prompts once; supports Google sign-in).
+    if (isLoggedIn && typeof puter !== 'undefined' && puter.auth) {
+        try {
+            if (!puter.auth.isSignedIn()) {
+                // Non-blocking: sign in quietly in the background
+                puter.auth.signIn().catch(() => {});
+            }
+        } catch(e) {}
+    }
+    // ----------------------
     currentChatId = generateUUID();
     currentChatTitle = "New Chat"; 
     
@@ -293,6 +306,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const imageGenBtn = document.getElementById("imageGenBtn");
     if (imageGenBtn) {
+        // Hide from logged-out users
+        if (!isLoggedIn) imageGenBtn.style.display = 'none';
+
         imageGenBtn.addEventListener("click", () => {
             isImageGenMode = !isImageGenMode;
             imageGenBtn.classList.toggle("active", isImageGenMode);
@@ -1204,11 +1220,11 @@ async function onSubmit(e){
             img.title = 'Click to open full size';
             img.onmouseover = () => img.style.transform = 'scale(1.02)';
             img.onmouseout  = () => img.style.transform = 'scale(1)';
-            img.onclick = () => window.open(data.image_url, '_blank');
+            img.onclick = () => window.open(img.src, '_blank');
 
             const dlBtn = document.createElement('a');
-            dlBtn.href = data.image_url;
             dlBtn.target = '_blank';
+            dlBtn.download = 'archimedes-image.png';
             dlBtn.style.cssText = 'font-size:12px; color:#7c8cf8; text-decoration:none; display:none; align-items:center; gap:4px; opacity:0.8;';
             dlBtn.innerHTML = '⬇ Download Image';
             dlBtn.onmouseover = () => dlBtn.style.opacity = '1';
@@ -1222,27 +1238,92 @@ async function onSubmit(e){
             errMsg.style.cssText = 'color:#f87171; font-size:13px; display:none;';
             errMsg.textContent = '⚠️ Image failed to load. The service may be busy.';
 
-            // Retry logic — reload with a fresh seed
+            // Helper: show the successfully loaded image
+            const showImage = (src) => {
+              img.src = src;
+              dlBtn.href = src;
+              loader.style.display = 'none';
+              img.style.display = 'block';
+              img.style.opacity = '1';
+              dlBtn.style.display = 'flex';
+              errMsg.style.display = 'none';
+              retryBtn.style.display = 'none';
+              scrollToBottom();
+            };
+
+            // Helper: fall back to Pollinations URL if Puter.js fails
+            const loadFallback = () => {
+              const freshUrl = data.image_url.replace(/seed=\d+/, 'seed=' + Math.floor(Math.random()*999999));
+              const tempImg = new Image();
+              tempImg.onload = () => showImage(freshUrl);
+              tempImg.onerror = () => {
+                loader.style.display = 'none';
+                errMsg.style.display = 'block';
+                retryBtn.style.display = 'inline-block';
+              };
+              tempImg.src = freshUrl;
+            };
+
+            // Retry logic — re-attempt Puter.js generation
             retryBtn.onclick = () => {
               errMsg.style.display = 'none';
               retryBtn.style.display = 'none';
               img.style.display = 'none';
               loader.style.display = 'block';
-              const freshUrl = data.image_url.replace(/seed=\d+/, 'seed=' + Math.floor(Math.random()*999999));
-              img.src = freshUrl;
+              attemptPuterGen();
             };
 
-            img.onload = () => {
-              loader.style.display = 'none';
-              img.style.display = 'block';
-              img.style.opacity = '1';
-              dlBtn.style.display = 'flex';
-              scrollToBottom();
+            // Primary: generate via Puter.js (free, no API key needed)
+            const doGenerate = () => {
+              puter.ai.txt2img(data.image_prompt || data.image_url)
+                .then(puterImg => {
+                  if (puterImg && puterImg.src) {
+                    showImage(puterImg.src);
+                  } else {
+                    loadFallback();
+                  }
+                })
+                .catch(() => loadFallback());
             };
-            img.onerror = () => {
-              loader.style.display = 'none';
-              errMsg.style.display = 'block';
-              retryBtn.style.display = 'inline-block';
+
+            const attemptPuterGen = () => {
+              // Gate: must be signed into Archimedes first
+              if (!isLoggedIn) {
+                loader.style.display = 'none';
+                // Modal overlay
+                const overlay = document.createElement('div');
+                overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(4px);z-index:9999;display:flex;align-items:center;justify-content:center;';
+                const dialog = document.createElement('div');
+                dialog.style.cssText = 'background:#1c1c1e;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:28px 32px;width:320px;display:flex;flex-direction:column;gap:8px;box-shadow:0 24px 60px rgba(0,0,0,0.5);';
+                dialog.innerHTML = `
+                  <p style="margin:0;font-size:15px;font-weight:600;color:#f5f5f5;letter-spacing:-0.2px;">Sign in required</p>
+                  <p style="margin:0;font-size:13px;color:rgba(255,255,255,0.45);line-height:1.6;">Image generation is only available to signed-in users.</p>
+                  <div style="display:flex;gap:8px;margin-top:10px;">
+                    <button id="archSignInBtn" style="flex:1;padding:9px 0;background:#7c8cf8;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;transition:opacity 0.15s;">Sign in</button>
+                    <button id="archCancelBtn" style="flex:1;padding:9px 0;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.6);border:none;border-radius:8px;font-size:13px;cursor:pointer;transition:opacity 0.15s;">Cancel</button>
+                  </div>
+                `;
+                overlay.appendChild(dialog);
+                document.body.appendChild(overlay);
+                dialog.querySelector('#archSignInBtn').onclick = () => { document.body.removeChild(overlay); triggerAuthPopup(); };
+                dialog.querySelector('#archCancelBtn').onclick = () => document.body.removeChild(overlay);
+                overlay.onclick = (e) => { if (e.target === overlay) document.body.removeChild(overlay); };
+                return;
+              }
+
+              if (typeof puter !== 'undefined' && puter.ai && puter.ai.txt2img) {
+                if (!puter.auth.isSignedIn()) {
+                  // Auto-trigger Puter sign-in (supports Google — user can reuse same account)
+                  puter.auth.signIn()
+                    .then(() => doGenerate())
+                    .catch(() => loadFallback()); // User dismissed sign-in — fall back silently
+                } else {
+                  doGenerate();
+                }
+              } else {
+                // Puter.js not available — fall back to Pollinations
+                loadFallback();
+              }
             };
 
             imgWrapper.appendChild(img);
@@ -1250,8 +1331,8 @@ async function onSubmit(e){
             imgWrapper.appendChild(retryBtn);
             imgWrapper.appendChild(dlBtn);
 
-            // Start loading after a brief delay so the spinner is visible first
-            setTimeout(() => { img.src = data.image_url; }, 200);
+            // Start generation after a brief delay so the spinner is visible first
+            setTimeout(() => attemptPuterGen(), 200);
           }
           else if (data.chunk) {
             if (isFirstChunk) {
