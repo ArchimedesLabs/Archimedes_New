@@ -1206,14 +1206,6 @@ async function onSubmit(e){
             img.onmouseout  = () => img.style.transform = 'scale(1)';
             img.onclick = () => window.open(data.image_url, '_blank');
 
-            const dlBtn = document.createElement('a');
-            dlBtn.href = data.image_url;
-            dlBtn.target = '_blank';
-            dlBtn.style.cssText = 'font-size:12px; color:#7c8cf8; text-decoration:none; display:none; align-items:center; gap:4px; opacity:0.8;';
-            dlBtn.innerHTML = '⬇ Download Image';
-            dlBtn.onmouseover = () => dlBtn.style.opacity = '1';
-            dlBtn.onmouseout  = () => dlBtn.style.opacity = '0.8';
-
             const retryBtn = document.createElement('button');
             retryBtn.textContent = '↺ Retry';
             retryBtn.style.cssText = 'display:none; font-size:12px; color:#f87171; background:none; border:1px solid #f87171; border-radius:6px; padding:3px 10px; cursor:pointer;';
@@ -1236,7 +1228,6 @@ async function onSubmit(e){
               loader.style.display = 'none';
               img.style.display = 'block';
               img.style.opacity = '1';
-              dlBtn.style.display = 'flex';
               scrollToBottom();
             };
             img.onerror = () => {
@@ -1248,7 +1239,6 @@ async function onSubmit(e){
             imgWrapper.appendChild(img);
             imgWrapper.appendChild(errMsg);
             imgWrapper.appendChild(retryBtn);
-            imgWrapper.appendChild(dlBtn);
 
             // Start loading after a brief delay so the spinner is visible first
             setTimeout(() => { img.src = data.image_url; }, 200);
