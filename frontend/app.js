@@ -1595,32 +1595,38 @@ function addCopyButton(botMsgDiv) {
     };
 
     const copyImageToClipboard = async (img) => {
-        // Draw image onto a canvas, convert to blob, write to clipboard
-        // If clipboard.write() is unavailable (HTTP), fall back to downloading the image
+        // Step 1: Fetch the image as a blob (avoids canvas cross-origin taint)
+        let blob = null;
         try {
-            const canvas = document.createElement('canvas');
-            canvas.width = img.naturalWidth || img.width;
-            canvas.height = img.naturalHeight || img.height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0);
-
-            const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
-            if (!blob) throw new Error('Canvas blob failed');
-
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-            return true;
+            const res = await fetch(img.src);
+            blob = await res.blob();
         } catch (e) {
-            // Clipboard API not available (HTTP) — download the image instead
+            blob = null;
+        }
+
+        // Step 2: Try writing to clipboard (requires HTTPS or localhost)
+        if (blob) {
             try {
-                const a = document.createElement('a');
-                a.href = img.src;
-                a.download = 'archimedes-image.png';
-                a.target = '_blank';
-                a.click();
-                return true; // treat download as success for feedback
-            } catch (e2) {
-                return false;
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                return true;
+            } catch (e) {
+                // Clipboard API unavailable (HTTP) — fall through to download
             }
+        }
+
+        // Step 3: Force-download as fallback
+        try {
+            const url = blob ? URL.createObjectURL(blob) : img.src;
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'archimedes-image.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            if (blob) URL.revokeObjectURL(url);
+            return true;
+        } catch (e2) {
+            return false;
         }
     };
 
