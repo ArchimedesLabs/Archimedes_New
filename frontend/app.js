@@ -3426,3 +3426,269 @@ window.showVaultHistory = async function(e, msgId) {
 
     modal.classList.add("active");
 };
+// =============================================
+// ARCHIMEDIA — Saved Images Feature
+// =============================================
+
+const ARCHIMEDIA_KEY = 'archimedia_saved_images';
+
+// --- Storage helpers (localStorage for guests — persists across sessions; server for logged-in) ---
+
+async function archimediaLoad() {
+    if (isLoggedIn) {
+        try {
+            const res = await fetch('/api/archimedia');
+            if (res.ok) {
+                const data = await res.json();
+                return Array.isArray(data.images) ? data.images : [];
+            }
+        } catch(e) {}
+    }
+    // Guest: localStorage (persists across sessions)
+    try {
+        return JSON.parse(localStorage.getItem(ARCHIMEDIA_KEY) || '[]');
+    } catch(e) { return []; }
+}
+
+async function archimediaSave(images) {
+    if (isLoggedIn) {
+        try {
+            await fetch('/api/archimedia', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ images })
+            });
+        } catch(e) {}
+    } else {
+        // Guest: localStorage so images survive tab/browser close
+        try {
+            localStorage.setItem(ARCHIMEDIA_KEY, JSON.stringify(images));
+        } catch(e) {}
+    }
+}
+
+async function archimediaAdd(src) {
+    if (!src || src.startsWith('data:') && src.length < 100) return false;
+    const images = await archimediaLoad();
+    if (images.includes(src)) return false; // already saved
+    images.unshift(src); // newest first
+    if (images.length > 60) images.pop(); // cap
+    await archimediaSave(images);
+    renderArchimediaGrid();
+    return true;
+}
+
+async function archimediaRemove(src) {
+    let images = await archimediaLoad();
+    images = images.filter(s => s !== src);
+    await archimediaSave(images);
+    renderArchimediaGrid();
+}
+
+async function renderArchimediaGrid() {
+    const grid = document.getElementById('archimediaGrid');
+    if (!grid) return;
+    const images = await archimediaLoad();
+    grid.innerHTML = '';
+
+    // Update count badge
+    const badge = document.getElementById('archimediaCount');
+    if (badge) {
+        if (images.length > 0) {
+            badge.textContent = images.length;
+            badge.style.display = 'inline-flex';
+        } else {
+            badge.style.display = 'none';
+        }
+    }
+
+    if (images.length === 0) {
+        grid.innerHTML = `<div class="archimedia-empty">
+            <div class="archimedia-empty-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2"/>
+                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                    <polyline points="21 15 16 10 5 21"/>
+                </svg>
+            </div>
+            <div class="archimedia-empty-title">No saved images</div>
+            <div class="archimedia-empty-sub">Hover any image in chat<br>and tap the save icon</div>
+        </div>`;
+        return;
+    }
+
+    images.forEach(src => {
+        const thumb = document.createElement('div');
+        thumb.className = 'archimedia-thumb';
+
+        const img = document.createElement('img');
+        img.src = src;
+        img.loading = 'lazy';
+        img.alt = 'Saved image';
+        img.onclick = () => openArchimediaLightbox(src);
+
+        const overlay = document.createElement('div');
+        overlay.className = 'archimedia-thumb-overlay';
+
+        const del = document.createElement('button');
+        del.className = 'archimedia-thumb-del';
+        del.title = 'Remove';
+        del.innerHTML = '×';
+        del.onclick = (e) => { e.stopPropagation(); archimediaRemove(src); };
+
+        thumb.appendChild(img);
+        thumb.appendChild(overlay);
+        thumb.appendChild(del);
+        grid.appendChild(thumb);
+    });
+}
+
+function openArchimediaLightbox(src) {
+    const existing = document.getElementById('archimediaLightbox');
+    if (existing) existing.remove();
+
+    const box = document.createElement('div');
+    box.id = 'archimediaLightbox';
+    box.className = 'archimedia-lightbox';
+
+    const inner = document.createElement('div');
+    inner.className = 'archimedia-lightbox-inner';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'archimedia-lightbox-close';
+    closeBtn.innerHTML = '×';
+    closeBtn.onclick = () => box.remove();
+
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = 'Saved image';
+
+    // Action row
+    const actions = document.createElement('div');
+    actions.className = 'archimedia-lightbox-actions';
+
+    // Download
+    const dlBtn = document.createElement('a');
+    dlBtn.className = 'archimedia-lb-btn';
+    dlBtn.href = src;
+    dlBtn.download = 'archimedia-image';
+    dlBtn.target = '_blank';
+    dlBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download`;
+
+    // Remove
+    const rmBtn = document.createElement('button');
+    rmBtn.className = 'archimedia-lb-btn danger';
+    rmBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Remove`;
+    rmBtn.onclick = () => { archimediaRemove(src); box.remove(); };
+
+    actions.appendChild(dlBtn);
+    actions.appendChild(rmBtn);
+
+    inner.appendChild(closeBtn);
+    inner.appendChild(img);
+    inner.appendChild(actions);
+    box.appendChild(inner);
+    box.onclick = (e) => { if (e.target === box) box.remove(); };
+    document.body.appendChild(box);
+}
+
+// Attach "Save to Archimedia" button to any <img> rendered in chat
+function attachArchimediaSaveButton(imgEl) {
+    if (imgEl.dataset.archimediaAttached) return;
+    imgEl.dataset.archimediaAttached = '1';
+
+    // Helper that does the actual wrapping once we know the image is real
+    function doAttach() {
+        // Skip tiny icons/avatars (checked after load so naturalWidth is real)
+        if (imgEl.naturalWidth > 0 && imgEl.naturalWidth < 40) return;
+        // Skip if no src
+        if (!imgEl.src || imgEl.src === window.location.href) return;
+
+        const parent = imgEl.parentElement;
+        if (!parent) return;
+        // Avoid double-wrapping
+        if (parent.classList.contains('archimedia-img-wrap')) return;
+
+        const wrap = document.createElement('span');
+        wrap.className = 'archimedia-img-wrap';
+        parent.insertBefore(wrap, imgEl);
+        wrap.appendChild(imgEl);
+
+        const btn = document.createElement('button');
+        btn.className = 'save-to-archimedia-btn';
+        btn.setAttribute('data-tip', 'Save to Archimedia');
+        btn.setAttribute('title', 'Save to Archimedia');
+        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+          <polyline points="17 21 17 13 7 13 7 21"/>
+          <polyline points="7 3 7 8 15 8"/>
+        </svg>`;
+
+        btn.onclick = async (e) => {
+            e.stopPropagation();
+            const added = await archimediaAdd(imgEl.src);
+            btn.classList.add('saved');
+            btn.setAttribute('data-tip', added ? 'Saved!' : 'Already saved');
+            btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>`;
+        };
+
+        wrap.appendChild(btn);
+    }
+
+    // If already loaded, attach immediately; otherwise wait for load
+    if (imgEl.complete && imgEl.naturalWidth > 0) {
+        doAttach();
+    } else {
+        imgEl.addEventListener('load', doAttach, { once: true });
+        // Fallback: try after a short delay in case load already fired
+        setTimeout(() => {
+            if (!imgEl.closest('.archimedia-img-wrap') && imgEl.src) doAttach();
+        }, 800);
+    }
+}
+
+// Observe the chat area for newly added images
+function initArchimediaObserver() {
+    const chatArea = document.getElementById('chatArea') || document.getElementById('messages');
+    if (!chatArea) return;
+
+    // Scan any images already in the DOM
+    chatArea.querySelectorAll('img').forEach(attachArchimediaSaveButton);
+
+    const observer = new MutationObserver((mutations) => {
+        mutations.forEach(m => {
+            m.addedNodes.forEach(node => {
+                if (node.nodeType !== 1) return;
+                if (node.tagName === 'IMG') {
+                    attachArchimediaSaveButton(node);
+                } else if (node.querySelectorAll) {
+                    node.querySelectorAll('img').forEach(attachArchimediaSaveButton);
+                }
+            });
+        });
+    });
+
+    observer.observe(chatArea, { childList: true, subtree: true });
+}
+
+// Collapse/expand Archimedia panel
+function initArchimediaToggle() {
+    const section = document.getElementById('archimediaSection');
+    if (!section) return;
+
+    // Always keep expanded — compact toggle removed
+    section.classList.remove('collapsed');
+    localStorage.removeItem('archimedia_collapsed');
+}
+
+// Boot
+document.addEventListener('DOMContentLoaded', () => {
+    initArchimediaToggle();
+    renderArchimediaGrid();
+    initArchimediaObserver();
+});
+
+// Re-render after login state changes (called externally when login state updates)
+window.archimediaRefresh = renderArchimediaGrid;

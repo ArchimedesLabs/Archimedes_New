@@ -3169,3 +3169,355 @@ body.arcade-active .actions-left {
 }
 /* Keep old class name working (no-op selector for safety) */
 .msg-copy-btn { display: none; }
+/* =============================================
+   ARCHIMEDIA — Saved Images Collection
+   ============================================= */
+
+.archimedia-section {
+    flex-shrink: 0;
+    min-width: 228px;
+}
+
+/* ── Section divider label (matches "RECENT CHATS" style) ── */
+.archimedia-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 4px;
+    border-radius: 8px;
+    transition: background 0.2s;
+    user-select: none;
+    margin-bottom: 4px;
+}
+
+
+.archimedia-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #8e8ea0;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+.archimedia-label svg { opacity: 0.7; flex-shrink: 0; }
+
+.archimedia-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 20px;
+    background: rgba(77, 107, 254, 0.15);
+    border: 1px solid rgba(77, 107, 254, 0.25);
+    color: #4D6BFE;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0;
+    line-height: 1;
+}
+
+.archimedia-header-right {
+    display: flex;
+    align-items: center;
+}
+
+.archimedia-chevron {
+    color: #8e8ea0;
+    opacity: 0.6;
+    flex-shrink: 0;
+}
+
+/* ── Collapsible body ── */
+.archimedia-body {
+    overflow: hidden;
+    max-height: 320px;
+    opacity: 1;
+}
+
+/* ── Grid ── */
+.archimedia-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding-bottom: 4px;
+}
+
+/* ── Empty state ── */
+.archimedia-empty {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 18px 8px 14px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+}
+.light-theme .archimedia-empty {
+    background: rgba(0,0,0,0.02);
+}
+.archimedia-empty-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: rgba(77, 107, 254, 0.08);
+    border: 1px solid rgba(77, 107, 254, 0.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #4D6BFE;
+}
+.archimedia-empty-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-main);
+    opacity: 0.55;
+    letter-spacing: -0.1px;
+}
+.archimedia-empty-sub {
+    font-size: 11px;
+    color: #8e8ea0;
+    text-align: center;
+    line-height: 1.6;
+    margin-top: -2px;
+}
+
+/* ── Thumbnail card ── */
+.archimedia-thumb {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: pointer;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    transition: transform 0.2s cubic-bezier(.4,0,.2,1), border-color 0.2s, box-shadow 0.2s;
+}
+.archimedia-thumb:hover {
+    transform: scale(1.04);
+    z-index: 2;
+}
+.archimedia-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    pointer-events: none;
+    transition: filter 0.2s;
+}
+
+
+.archimedia-thumb-overlay {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.5) 0%, transparent 50%);
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+}
+.archimedia-thumb:hover .archimedia-thumb-overlay { opacity: 1; }
+
+.archimedia-thumb-del {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 18px;
+    height: 18px;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 50%;
+    color: rgba(255,255,255,0.8);
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.6);
+    transition: opacity 0.15s, transform 0.15s cubic-bezier(.4,0,.2,1), background 0.15s;
+    z-index: 4;
+    line-height: 1;
+}
+.archimedia-thumb:hover .archimedia-thumb-del { opacity: 1; transform: scale(1); }
+.archimedia-thumb-del:hover { background: rgba(220,38,38,0.75); border-color: rgba(220,38,38,0.4); }
+
+/* ── Lightbox ── */
+.archimedia-lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.92);
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    animation: am-fadein 0.2s ease;
+}
+@keyframes am-fadein { from { opacity:0 } to { opacity:1 } }
+
+.archimedia-lightbox-inner {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    animation: am-popin 0.22s cubic-bezier(.4,0,.2,1);
+}
+@keyframes am-popin {
+    from { opacity:0; transform: scale(0.96) translateY(10px); }
+    to   { opacity:1; transform: scale(1) translateY(0); }
+}
+
+.archimedia-lightbox img {
+    max-width: min(90vw, 960px);
+    max-height: 76vh;
+    border-radius: 12px;
+    object-fit: contain;
+    display: block;
+    box-shadow: 0 40px 100px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.06);
+}
+
+.archimedia-lightbox-close {
+    position: absolute;
+    top: 18px;
+    right: 20px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--text-muted);
+    font-size: 17px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    z-index: 2;
+}
+.archimedia-lightbox-close:hover {
+    background: rgba(255,255,255,0.1);
+    color: var(--text-main);
+    border-color: rgba(255,255,255,0.2);
+}
+
+.archimedia-lightbox-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.archimedia-lb-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.04);
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    font-family: var(--font-ui);
+    cursor: pointer;
+    transition: all 0.2s;
+    text-decoration: none;
+    letter-spacing: -0.1px;
+}
+.archimedia-lb-btn:hover {
+    background: rgba(255,255,255,0.08);
+    border-color: rgba(255,255,255,0.2);
+    color: var(--text-main);
+}
+.archimedia-lb-btn.danger:hover {
+    background: rgba(220,38,38,0.1);
+    border-color: rgba(220,38,38,0.3);
+    color: #f87171;
+}
+
+/* ── Floating save button on chat images ── */
+.archimedia-img-wrap {
+    position: relative;
+    display: block;
+    line-height: 0;
+}
+
+.save-to-archimedia-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(19,19,20,0.72);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: rgba(255,255,255,0.75);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.82) translateY(-2px);
+    transition: opacity 0.18s ease, transform 0.18s cubic-bezier(.4,0,.2,1),
+                background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    z-index: 5;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+}
+.archimedia-img-wrap:hover .save-to-archimedia-btn {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+}
+.save-to-archimedia-btn:hover {
+    background: #4D6BFE;
+    border-color: rgba(77,107,254,0.6);
+    color: #fff;
+    transform: scale(1.08) translateY(0) !important;
+    box-shadow: 0 4px 15px rgba(77,107,254,0.45);
+}
+.save-to-archimedia-btn.saved {
+    opacity: 1 !important;
+    transform: scale(1) translateY(0) !important;
+    background: rgba(22,163,74,0.65);
+    border-color: rgba(22,163,74,0.5);
+    color: #fff;
+    pointer-events: none;
+    box-shadow: 0 3px 10px rgba(22,163,74,0.3);
+}
+.save-to-archimedia-btn svg { flex-shrink: 0; pointer-events: none; }
+
+/* Tooltip */
+.save-to-archimedia-btn::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 7px);
+    right: 0;
+    background: var(--bg-panel);
+    color: var(--text-main);
+    font-size: 11px;
+    font-family: var(--font-ui);
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 8px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(3px);
+    transition: opacity 0.15s, transform 0.15s;
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    letter-spacing: -0.1px;
+}
+.save-to-archimedia-btn:hover::after {
+    opacity: 1;
+    transform: translateY(0);
+}
