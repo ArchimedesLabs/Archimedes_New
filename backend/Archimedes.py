@@ -309,7 +309,7 @@ class ArchimedesEngine:
                         break
                 # --- Try Freepik first, fall back to Pollinations ---
                 if os.environ.get("FREEPIK_API_KEY"):
-                    yield json.dumps({"status": "Conjuring via Freepik Mystic"}) + "\n"
+                    yield json.dumps({"status": "Eureka! Sculpting Your Vision"}) + "\n"
                     image_url = self._generate_freepik_image(clean_prompt)
                     if not image_url:
                         # Freepik failed -- silent fallback
