@@ -2861,6 +2861,7 @@ function unlockVault() {
     heartbeatInterval = setInterval(sendHeartbeat, 5000);
 
     startSecurityLoop();
+    initVaultScreenSecurity();
 }
 
 function startSecurityLoop() {
@@ -2945,18 +2946,193 @@ function startSecurityLoop() {
 
 function emergencyLock(reason) {
     if(securityLoop) clearInterval(securityLoop);
-    
-    // SILENT LOCKDOWN:
-    // No text updates, no red colors, no delays.
-    // Immediately hide the vault overlay.
+    // SILENT LOCKDOWN — close vault, show study decoy immediately
     closeVault();
+    showStudyDecoy();
 }
+
+/* ============================================================
+   VAULT SCREEN SECURITY — Screenshot, Recording, Snatch, Focus
+   ============================================================ */
+
+// Tracks whether listeners are attached so we never double-bind
+let _vssActive = false;
+let _lastMotionLock = 0;
+let _blurLockTimer = null;
+let _prevAccelMag = null;
+
+function isVaultOpen() {
+    const v = document.getElementById("secretVault");
+    return v && v.style.display !== "none";
+}
+
+// ── Capture a JPEG frame from the vault webcam and return base64 ──
+function captureWebcamFrame() {
+    const vid = document.getElementById("webcam");
+    if (!vid || !vid.srcObject || vid.videoWidth === 0) return null;
+    try {
+        const canvas = document.createElement("canvas");
+        canvas.width  = vid.videoWidth  || 320;
+        canvas.height = vid.videoHeight || 240;
+        canvas.getContext("2d").drawImage(vid, 0, 0);
+        return canvas.toDataURL("image/jpeg", 0.82).split(",")[1]; // raw base64
+    } catch(e) { return null; }
+}
+
+// ── Send an alert message + optional face image to the OTHER user ──
+async function sendSecurityAlert(reason, imageBase64) {
+    try {
+        const payload = {
+            content : `⚠️ SECURITY ALERT — ${reason} (${new Date().toLocaleTimeString()})`,
+            securityAlert: true
+        };
+        if (imageBase64) payload.alertImage = imageBase64;
+
+        await fetch("/api/vault/send", {
+            method  : "POST",
+            headers : { "Content-Type": "application/json" },
+            body    : JSON.stringify(payload)
+        });
+    } catch(e) { /* best-effort */ }
+}
+
+// ── Master handler: capture face → send alert → lock ──
+async function vaultSecurityTrigger(reason) {
+    if (!isVaultOpen()) return;
+    const face = captureWebcamFrame();          // grab face FIRST, before lock
+    await sendSecurityAlert(reason, face);       // send to recipient
+    emergencyLock(reason);                       // then close vault
+}
+
+// ─────────────────────────────────────────────
+// 1. KEYBOARD  — PrintScreen / Snipping Tool
+// ─────────────────────────────────────────────
+async function _vssKeyHandler(e) {
+    if (!isVaultOpen()) return;
+
+    const isPrint =
+        e.key === "PrintScreen" ||
+        (e.ctrlKey  && e.key === "PrintScreen") ||
+        (e.ctrlKey  && e.shiftKey && e.key === "S")  ||   // Windows Snipping Tool
+        (e.metaKey  && e.shiftKey && ["3","4","5"].includes(e.key)); // macOS
+
+    if (isPrint) {
+        e.preventDefault();
+        await vaultSecurityTrigger("SCREENSHOT ATTEMPT DETECTED");
+    }
+}
+
+// ─────────────────────────────────────────────
+// 2. VISIBILITY — app switched / screen recorded
+// ─────────────────────────────────────────────
+async function _vssVisibilityHandler() {
+    if (!isVaultOpen()) return;
+    if (document.hidden) {
+        // Capture BEFORE closing — face might still be in frame
+        const face = captureWebcamFrame();
+        await sendSecurityAlert("APP HIDDEN / SCREEN CAPTURE SUSPECTED", face);
+        emergencyLock("APP HIDDEN");
+    }
+}
+
+// ─────────────────────────────────────────────
+// 3. FOCUS LOSS — screenshot tool grabbed focus
+// ─────────────────────────────────────────────
+function _vssBlurHandler() {
+    if (!isVaultOpen()) return;
+    // Blur vault content immediately as visual guard
+    document.getElementById("secretVault").classList.add("vault-blurred");
+    // Short grace period — user may have clicked browser chrome
+    _blurLockTimer = setTimeout(async () => {
+        if (!isVaultOpen()) return;
+        if (document.hasFocus()) return;   // regained focus, ignore
+        await vaultSecurityTrigger("SCREEN-CAPTURE TOOL DETECTED (FOCUS LOST)");
+    }, 350);
+}
+function _vssFocusHandler() {
+    // Regained focus — cancel pending blur lock and remove blur
+    if (_blurLockTimer) { clearTimeout(_blurLockTimer); _blurLockTimer = null; }
+    const v = document.getElementById("secretVault");
+    if (v) v.classList.remove("vault-blurred");
+}
+
+// ─────────────────────────────────────────────
+// 4. DEVICE MOTION — hardware-level snatch guard
+// ─────────────────────────────────────────────
+function _vssMotionHandler(e) {
+    if (!isVaultOpen()) return;
+    const a = e.accelerationIncludingGravity;
+    if (!a) return;
+
+    const mag = Math.sqrt((a.x||0)**2 + (a.y||0)**2 + (a.z||0)**2);
+    const now = Date.now();
+
+    if (_prevAccelMag !== null) {
+        const jerk = Math.abs(mag - _prevAccelMag);
+        // Jerk > 18 m/s² = violent grab (normal movement is < 5)
+        if (jerk > 18 && now - _lastMotionLock > 2500) {
+            _lastMotionLock = now;
+            vaultSecurityTrigger("SNATCH DETECTED (ACCELEROMETER)");
+        }
+    }
+    _prevAccelMag = mag;
+}
+
+// ─────────────────────────────────────────────
+// 5. CONTEXT MENU — right-click capture guard
+// ─────────────────────────────────────────────
+function _vssContextMenuHandler(e) {
+    if (isVaultOpen()) e.preventDefault();
+}
+
+// ─────────────────────────────────────────────
+// INIT / CLEANUP
+// ─────────────────────────────────────────────
+function initVaultScreenSecurity() {
+    if (_vssActive) return;
+    _vssActive = true;
+    _prevAccelMag = null;
+
+    document.addEventListener("keydown",          _vssKeyHandler,         { passive: false });
+    document.addEventListener("visibilitychange", _vssVisibilityHandler);
+    window  .addEventListener("blur",             _vssBlurHandler);
+    window  .addEventListener("focus",            _vssFocusHandler);
+    document.addEventListener("contextmenu",      _vssContextMenuHandler);
+
+    if (typeof DeviceMotionEvent !== "undefined") {
+        // iOS 13+ requires permission
+        if (typeof DeviceMotionEvent.requestPermission === "function") {
+            DeviceMotionEvent.requestPermission()
+                .then(r => { if (r === "granted") window.addEventListener("devicemotion", _vssMotionHandler); })
+                .catch(() => {});
+        } else {
+            window.addEventListener("devicemotion", _vssMotionHandler);
+        }
+    }
+}
+
+function cleanupVaultScreenSecurity() {
+    if (!_vssActive) return;
+    _vssActive = false;
+
+    document.removeEventListener("keydown",          _vssKeyHandler);
+    document.removeEventListener("visibilitychange", _vssVisibilityHandler);
+    window  .removeEventListener("blur",             _vssBlurHandler);
+    window  .removeEventListener("focus",            _vssFocusHandler);
+    document.removeEventListener("contextmenu",      _vssContextMenuHandler);
+    window  .removeEventListener("devicemotion",     _vssMotionHandler);
+
+    if (_blurLockTimer) { clearTimeout(_blurLockTimer); _blurLockTimer = null; }
+}
+
+/* ============================================================ */
 
 function closeVault() {
     document.getElementById("secretVault").style.display = "none";
     if (vaultInterval) clearInterval(vaultInterval);
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     if (securityLoop) clearInterval(securityLoop);
+    cleanupVaultScreenSecurity();
     
     const vid = document.getElementById("webcam");
     if (vid.srcObject) {
@@ -3692,3 +3868,366 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Re-render after login state changes (called externally when login state updates)
 window.archimediaRefresh = renderArchimediaGrid;
+/* ============================================================
+   JEE STUDY DECOY — looks like a normal Archimedes conversation
+   ============================================================ */
+
+const JEE_CONVOS = [
+  // ── Physics: Work & Energy ──────────────────────────────────
+  {
+    userMsg: "explain work energy theorem with an example for jee",
+    aiMsg: `The **Work-Energy Theorem** is one of the most elegant shortcuts in mechanics — it lets you relate motion directly to forces without ever resolving components.
+
+**The Statement**
+The net work done on an object equals its change in kinetic energy:
+
+> W_net = ΔKE = ½mv² − ½mu²
+
+**Why it's powerful**: Suppose a block slides down a rough inclined plane. Instead of resolving gravity along the plane, handling normal force, computing acceleration, and using kinematics — you just calculate *work done by each force* and equate the total to ΔKE. One equation, done.
+
+**Worked Example (JEE level)**
+A 2 kg body is pushed along a frictionless horizontal surface by a 10 N force over 5 m, starting from rest. Find its final velocity.
+
+- Work by applied force: W = Fs = 10 × 5 = **50 J**
+- No work by normal force (perpendicular to motion) and no friction
+- W_net = ΔKE → 50 = ½ × 2 × v² − 0
+- v² = 50 → **v = 5√2 ≈ 7.07 m/s**
+
+**Key points for JEE**
+- The theorem uses *net* work — include every force (friction, gravity, applied, spring)
+- It's a scalar equation, so direction doesn't complicate things
+- For a conservative force: W = −ΔPE, so KE + PE = constant (conservation of energy)
+- Spring does work: W_spring = −½kx² (negative when compressing/stretching from natural length)
+
+**Common JEE trap**: When a body moves on a curved path, the work-energy theorem still holds — you don't need to know the shape of the path. Just the displacement components along each force.`
+  },
+
+  // ── Physics: Electrostatics ─────────────────────────────────
+  {
+    userMsg: "what is gauss's law and when should I use it instead of coulomb's law",
+    aiMsg: `Great question — knowing *when* to use Gauss's Law versus Coulomb's Law is itself a JEE skill.
+
+**Gauss's Law**
+The net electric flux through any closed surface (Gaussian surface) equals the total enclosed charge divided by ε₀:
+
+> ∮ **E** · d**A** = Q_enclosed / ε₀
+
+**Coulomb's Law** gives the field of a *point charge* — it's exact and always true, but calculating the field of a continuous distribution using it requires integration over every infinitesimal element, which gets messy fast.
+
+**Gauss's Law is your weapon when the charge distribution has symmetry:**
+
+| Symmetry | Gaussian Surface to choose | Example |
+|---|---|---|
+| Spherical | Concentric sphere | Solid/hollow charged sphere, point charge |
+| Cylindrical | Coaxial cylinder | Infinite line charge, long cylinder |
+| Planar | Pillbox (flat cylinder) | Infinite plane of charge |
+
+**Example — Field of an infinite line charge (linear density λ)**
+Choose a coaxial cylindrical Gaussian surface of radius r and length L.
+- E is radial and constant on the curved surface → Flux = E × 2πrL
+- Flux through flat ends = 0 (E ⊥ dA there)
+- Q_enclosed = λL
+
+Gauss's Law: E × 2πrL = λL/ε₀ → **E = λ/(2πε₀r)**
+
+Doing this with Coulomb's Law requires integrating over an infinite line — much harder.
+
+**When NOT to use Gauss's Law**: For asymmetric distributions (a finite rod, two point charges, a dipole), there's no surface where E is constant and aligned with dA. Coulomb + superposition is your only option.
+
+**JEE insight**: Inside a conducting shell, E = 0 always. This follows directly from Gauss's Law — any Gaussian surface inside has Q_enclosed = 0.`
+  },
+
+  // ── Physics: Modern Physics ─────────────────────────────────
+  {
+    userMsg: "how do I solve radioactive decay problems quickly in jee",
+    aiMsg: `Radioactive decay problems in JEE are very formulaic once you internalize two things: the decay law and the half-life shortcut.
+
+**The Decay Law**
+> N(t) = N₀ × e^(−λt)
+
+where λ is the decay constant. But for JEE, the **half-life form** is almost always faster:
+
+> N(t) = N₀ × (½)^(t / T½)
+
+**The Half-Life Shortcut (most JEE problems use this)**
+
+If time elapsed = n × T½, then:
+> N remaining = N₀ / 2ⁿ,  Activity A = A₀ / 2ⁿ,  Amount decayed = N₀(1 − 1/2ⁿ)
+
+**Quick Example**
+T½ = 30 min. After 2 hours, what fraction remains?
+→ 2 hours = 120 min = 4 half-lives → N/N₀ = (½)⁴ = **1/16**
+
+**Relation between λ and T½**
+> T½ = ln 2 / λ = 0.693 / λ
+
+**Mean life** (τ): τ = 1/λ = T½ / 0.693 = 1.44 × T½
+
+**Activity** A = λN = λN₀e^(−λt). Activity has the same time dependence as N.
+
+**JEE trap — mixing units**: Always convert time to the same unit as T½ before computing n. If T½ is in minutes, convert hours to minutes.
+
+**Two-isotope problems**: If a sample has isotopes A and B with different half-lives, treat them completely independently — their activities just add.
+
+**Carbon dating logic (occasionally tested)**: The ratio of C-14 to C-12 in a dead organism decreases with time. Given the ratio and T½ = 5730 years, use N = N₀(½)^(t/T½) to find age.`
+  },
+
+  // ── Chemistry: Equilibrium ──────────────────────────────────
+  {
+    userMsg: "can you explain le chatelier's principle with jee examples",
+    aiMsg: `Le Chatelier's Principle is at the heart of almost every equilibrium question in JEE Chemistry. The idea is simple: **a system at equilibrium will shift to oppose any change imposed on it.**
+
+**The Three Disturbances to Master**
+
+**1. Concentration change**
+Add a reactant → equilibrium shifts *forward* (to consume the added substance).
+Remove a product → equilibrium shifts *forward*.
+This is the basis of industrial processes — continuously removing product drives the reaction to completion.
+
+**2. Pressure / Volume change** *(only affects reactions with gas-phase species)*
+Increase pressure (decrease volume) → equilibrium shifts to the side with *fewer moles of gas*.
+
+Example: N₂(g) + 3H₂(g) ⇌ 2NH₃(g)
+Left side: 4 mol gas. Right side: 2 mol gas.
+→ Increasing pressure shifts equilibrium **right** (toward NH₃). This is why the Haber process uses high pressure.
+
+*If Δn_gas = 0, pressure change has no effect on equilibrium position.*
+
+**3. Temperature change**
+This is the only one that changes the value of K itself.
+- Increase T → equilibrium shifts in the **endothermic** direction → K changes
+- Decrease T → equilibrium shifts in the **exothermic** direction
+
+For N₂ + 3H₂ ⇌ 2NH₃, ΔH = −92 kJ (exothermic).
+Increasing T shifts equilibrium *left*, decreasing yield of NH₃ and decreasing K.
+
+**JEE Classic — Haber Process analysis**
+High pressure: favours NH₃ (fewer gas moles) ✓
+Low temperature: favours NH₃ (exothermic) ✓ but slows reaction rate
+Compromise: ~450°C with iron catalyst (kinetics vs thermodynamics trade-off)
+
+**Adding inert gas at constant volume**: No effect — partial pressures of reactants/products unchanged.
+**Adding inert gas at constant pressure**: Volume increases → partial pressures decrease → shifts to side with *more* gas moles.`
+  },
+
+  // ── Chemistry: Organic ──────────────────────────────────────
+  {
+    userMsg: "what's the difference between sn1 and sn2, I always mix them up",
+    aiMsg: `This comes up in JEE every year. Here's a clean way to keep them straight.
+
+**The Core Difference**
+
+SN2 is a **one-step** backside attack — the nucleophile comes in as the leaving group goes out, simultaneously.
+
+SN1 is a **two-step** process — the leaving group departs *first* to form a carbocation intermediate, *then* the nucleophile attacks.
+
+**How to decide which mechanism operates — the 4 factors:**
+
+**1. Substrate structure (most important)**
+
+| Substrate | Mechanism |
+|---|---|
+| Methyl (CH₃X) | SN2 exclusively |
+| Primary (1°) | SN2 strongly preferred |
+| Secondary (2°) | Depends on other factors |
+| Tertiary (3°) | SN1 exclusively (too bulky for backside attack) |
+
+Mnemonic: **More substituted = SN1** (stable carbocation). **Less substituted = SN2** (less steric hindrance).
+
+**2. Nucleophile strength**
+- Strong nucleophile (I⁻, CN⁻, OH⁻, RS⁻) → favours **SN2**
+- Weak nucleophile (H₂O, ROH, solvent) → favours **SN1**
+
+**3. Solvent**
+- Polar *aprotic* (DMSO, acetone, DMF) → **SN2** (dissolves cation, leaves nucleophile "naked" and reactive)
+- Polar *protic* (water, ethanol) → **SN1** (stabilises carbocation and leaving group by hydrogen bonding)
+
+**4. Stereochemistry outcome**
+- **SN2**: Complete *inversion* of configuration (Walden inversion) — one stereoisomer in, one out
+- **SN1**: *Racemisation* — carbocation is planar, attack from both faces gives ~50:50 mixture
+
+**JEE Quick Rule**
+If the question says "optically active → racemic mixture" → it's SN1.
+If "optically active → inverted product" → it's SN2.`
+  },
+
+  // ── Maths: Integration ──────────────────────────────────────
+  {
+    userMsg: "how to know which integration technique to use in jee",
+    aiMsg: `Choosing the right technique is a pattern recognition skill. Here's a decision tree that covers ~90% of JEE integrals.
+
+**Step 1 — Can you spot a direct standard form?**
+If the integrand matches something from your formula sheet directly (like ∫sin x dx, ∫1/x dx, ∫eˣ dx, ∫1/√(a²−x²) dx), just apply it. Don't overthink.
+
+**Step 2 — Is there an obvious substitution (t-substitution)?**
+Look for a function and its derivative sitting together.
+
+- ∫f(g(x)) · g'(x) dx → let t = g(x)
+- Example: ∫2x·cos(x²) dx → let t = x², dt = 2x dx → ∫cos t dt = sin t + C = sin(x²) + C
+
+**Step 3 — Is it a product of two unrelated functions?**
+Use **Integration by Parts**: ∫u dv = uv − ∫v du
+
+Choose u by **ILATE** priority:
+Inverse trig > Logarithm > Algebraic > Trigonometric > Exponential
+
+- ∫x·eˣ dx: u = x (Algebraic), dv = eˣ dx → xeˣ − eˣ + C
+
+**Step 4 — Is it a rational function (polynomial / polynomial)?**
+Use **Partial Fractions** after checking if degree of numerator ≥ denominator (do long division first).
+
+**Step 5 — Does it involve √(a²−x²), √(x²−a²), or √(a²+x²)?**
+Use **trigonometric substitution**:
+- √(a²−x²): x = a sinθ
+- √(a²+x²): x = a tanθ  
+- √(x²−a²): x = a secθ
+
+**Step 6 — Is it a definite integral with a nice limit?**
+Try **King's Property**: ∫₀ᵃ f(x)dx = ∫₀ᵃ f(a−x)dx
+
+This works beautifully when f(x) + f(a−x) = constant.
+Example: ∫₀^(π/2) sinⁿx / (sinⁿx + cosⁿx) dx = π/4, regardless of n.
+
+**JEE pattern**: If none of the above works and the integrand has eˣ, try expressing it as eˣ[f(x) + f'(x)] — then ∫eˣ[f(x)+f'(x)]dx = eˣf(x) + C directly.`
+  },
+
+  // ── Maths: Complex Numbers ───────────────────────────────────
+  {
+    userMsg: "tips for complex numbers jee advanced level",
+    aiMsg: `Complex numbers at JEE Advanced level test geometric intuition, not just algebra. Here's what actually matters.
+
+**Master the Polar Form**
+Every complex number z = a + bi can be written as z = r·e^(iθ), where r = |z| and θ = arg(z).
+
+Multiplication in polar form: multiply moduli, add arguments.
+|z₁z₂| = |z₁||z₂|, arg(z₁z₂) = arg(z₁) + arg(z₂)
+
+This means **multiplication by e^(iθ) is a rotation by θ** in the Argand plane. JEE Advanced loves this.
+
+**De Moivre's Theorem**
+(cosθ + i sinθ)ⁿ = cos(nθ) + i sin(nθ)
+
+Use it to express cos(nθ) and sin(nθ) in terms of powers of cosθ/sinθ, or to find nth roots.
+
+**The nth Roots of Unity**
+The n solutions to zⁿ = 1 are: e^(2πik/n) for k = 0, 1, ..., n−1
+
+They form a regular n-gon on the unit circle. Key property: **their sum is always 0**.
+
+For cube roots (n=3): 1 + ω + ω² = 0, ω³ = 1.
+This kills symmetric expressions: a³ + b³ + c³ − 3abc = (a+b+c)(a+ω b+ω²c)(a+ω²b+ωc)
+
+**Geometry in the Argand Plane**
+|z − z₀| = r → circle of radius r centred at z₀
+|z − a| = |z − b| → perpendicular bisector of segment joining a and b
+arg(z − z₀) = θ → ray from z₀ at angle θ
+
+**JEE Advanced favourite**: If z satisfies |z − 1| + |z + 1| = 4, what is the locus?
+This is an ellipse with foci at z = 1 and z = −1, sum of distances = 4. So a = 2, c = 1, b² = a²−c² = 3. Locus: x²/4 + y²/3 = 1.
+
+**Conjugate tricks**
+- z + z̄ = 2 Re(z)
+- z − z̄ = 2i Im(z)  
+- |z|² = z·z̄
+- If p(z) = 0 for polynomial with real coefficients, then p(z̄) = 0 too (conjugate root theorem)`
+  },
+
+  // ── Maths: Probability ───────────────────────────────────────
+  {
+    userMsg: "bayes theorem jee problems, how to approach them",
+    aiMsg: `Bayes' Theorem problems in JEE always follow the same structure — once you see it, they become straightforward.
+
+**The Setup** (always involves this structure)
+You have several *causes* (B₁, B₂, ...) that partition the sample space. An *event* A is observed. You need to find the probability that it was caused by Bᵢ.
+
+**The Formula**
+> P(Bᵢ | A) = P(Bᵢ) · P(A | Bᵢ) / Σⱼ P(Bⱼ) · P(A | Bⱼ)
+
+The denominator is just the **Total Probability** of A — so Bayes' Theorem is really: "update your prior using the evidence."
+
+**Template for solving**
+
+Step 1: Identify the *hypotheses* (causes) and their *prior probabilities* P(Bᵢ).
+Step 2: Write the *likelihoods* P(A | Bᵢ) — probability of observing A given each cause.
+Step 3: Compute P(A) using total probability: P(A) = Σ P(Bᵢ)·P(A|Bᵢ).
+Step 4: Apply Bayes: P(Bᵢ|A) = P(Bᵢ)·P(A|Bᵢ) / P(A).
+
+**Classic JEE Example**
+Bag I has 3 red, 4 black balls. Bag II has 5 red, 6 black. One bag is selected at random, and one ball drawn is red. Find the probability it came from Bag I.
+
+- P(Bag I) = P(Bag II) = ½
+- P(Red | Bag I) = 3/7, P(Red | Bag II) = 5/11
+- P(Red) = ½ · 3/7 + ½ · 5/11 = 3/14 + 5/22 = 33/154 + 35/154 = 68/154 = 34/77
+- P(Bag I | Red) = (½ · 3/7) / (34/77) = (3/14) · (77/34) = 231/476 = **33/68**
+
+**JEE tip**: Always draw a probability tree. The branches are causes → outcomes. The denominator of Bayes is the sum across all branches that reach event A.
+
+**Common variant**: Factory machines M1, M2, M3 produce x%, y%, z% of output with defect rates p, q, r. A defective item is found — which machine most likely produced it? Pure Bayes.`
+  }
+];
+
+/* ── State ── */
+let _sdConvo = null;
+
+function _sdRand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+/* ── Show / Hide ── */
+function showStudyDecoy() {
+    _sdConvo = _sdRand(JEE_CONVOS);
+
+    const msgs = document.getElementById("sdMessages");
+    if (!msgs) return;
+
+    // Render user bubble + AI bubble
+    msgs.innerHTML = `
+        <div class="message user sd-user-bubble">
+            <div class="message-content">${_sdConvo.userMsg}</div>
+        </div>
+        <div class="message bot sd-bot-bubble">
+            <div class="message-content">${_sdMarkdown(_sdConvo.aiMsg)}</div>
+        </div>
+    `;
+
+    // Scroll to bottom
+    const area = document.getElementById("sdChatArea");
+    if (area) requestAnimationFrame(() => { area.scrollTop = area.scrollHeight; });
+
+    document.getElementById("studyDecoy").style.display = "flex";
+}
+
+function hideStudyDecoy() {
+    document.getElementById("studyDecoy").style.display = "none";
+}
+
+/* ── Minimal markdown renderer (bold, inline code, blockquote, table, bullet) ── */
+function _sdMarkdown(text) {
+    return text
+        // Tables — must come before other rules
+        .replace(/^\|(.+)\|\n\|[-| :]+\|\n((?:\|.+\|\n?)+)/gm, (_, header, rows) => {
+            const th = header.split("|").filter(c => c.trim()).map(c => `<th>${c.trim()}</th>`).join("");
+            const trs = rows.trim().split("\n").map(row => {
+                const tds = row.split("|").filter(c => c.trim()).map(c => `<td>${c.trim()}</td>`).join("");
+                return `<tr>${tds}</tr>`;
+            }).join("");
+            return `<table class="sd-md-table"><thead><tr>${th}</tr></thead><tbody>${trs}</tbody></table>`;
+        })
+        // Blockquote
+        .replace(/^> (.+)$/gm, (_, content) => `<div class="sd-md-blockquote">${content}</div>`)
+        // Bold
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        // Inline code
+        .replace(/`([^`]+)`/g, '<code class="sd-md-code">$1</code>')
+        // Bullet list item
+        .replace(/^- (.+)$/gm, (_, item) => `<li>${item}</li>`)
+        // Wrap consecutive <li> in <ul>
+        .replace(/(<li>.*<\/li>\n?)+/g, match => `<ul class="sd-md-ul">${match}</ul>`)
+        // Paragraph breaks (two newlines)
+        .replace(/\n{2,}/g, "</p><p>")
+        // Single newlines within paragraphs
+        .replace(/\n/g, "<br>")
+        // Wrap whole thing in <p>
+        .replace(/^(.)/s, "<p>$1")
+        .replace(/(.)$/s, "$1</p>");
+}
+
+/* ============================================================ */
