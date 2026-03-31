@@ -3636,19 +3636,97 @@ code.sd-md-code {
 }
 .light-theme .sd-md-table th { background: rgba(0,0,0,0.04); }
 
-/* ── Vault live video badge ── */
+
+/* ============================================================
+   VAULT LIVE VIDEO — responsive layout
+   ============================================================ */
+
+/* ── Shared video panel base ── */
+#vaultVideoPanel {
+    position: relative;
+    background: #000;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+#vaultRemoteVideo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transform: scaleX(-1); /* mirror like FaceTime */
+}
+
 .vault-live-badge {
     position: absolute;
-    top: 8px;
-    left: 10px;
-    background: rgba(239, 68, 68, 0.85);
+    top: 10px;
+    left: 12px;
+    background: rgba(239, 68, 68, 0.88);
     color: #fff;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 1px;
-    padding: 3px 8px;
+    padding: 3px 9px;
     border-radius: 4px;
     font-family: var(--font-ui);
     pointer-events: none;
     backdrop-filter: blur(4px);
+    z-index: 10;
+}
+
+/* ── Chat column ── */
+.vault-chat-col {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* ─────────────────────────────────────────
+   PHONE  (default / narrow screens)
+   Video = top 45% of screen, chat = rest
+   ───────────────────────────────────────── */
+.vault-container {
+    flex-direction: column;
+}
+
+#vaultVideoPanel {
+    height: 45vh;
+    width: 100%;
+}
+
+/* ─────────────────────────────────────────
+   LAPTOP / DESKTOP  (≥ 900 px wide)
+   Video = right 45% full height, chat = left
+   ───────────────────────────────────────── */
+@media (min-width: 900px) {
+    .vault-container {
+        flex-direction: row;
+    }
+
+    #vaultVideoPanel {
+        width: 45%;
+        height: 100%;
+        order: 2;          /* right side */
+        border-left: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .vault-chat-col {
+        width: 55%;
+        order: 1;          /* left side */
+    }
+}
+
+/* ─────────────────────────────────────────
+   LARGE DESKTOP  (≥ 1280 px)
+   Video gets a bit more room
+   ───────────────────────────────────────── */
+@media (min-width: 1280px) {
+    #vaultVideoPanel {
+        width: 48%;
+    }
+    .vault-chat-col {
+        width: 52%;
+    }
 }
