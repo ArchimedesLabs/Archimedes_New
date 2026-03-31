@@ -2695,7 +2695,7 @@ function startSecurityLoop() {
     if(securityLoop) clearInterval(securityLoop);
 
     // Only runs on Kamna's device — detects threats and silently alerts Advit
-    if (vaultUserEmail !== _KAMNA) return;
+    if (!isKamnaRole(vaultUserEmail)) return;
 
     let noFaceCount          = 0;
     let unauthorizedFaceCount = 0;
@@ -2900,7 +2900,7 @@ function _vssFocusHandler() {
 // 4. DEVICE MOTION — hardware-level snatch guard
 // ─────────────────────────────────────────────
 function _vssMotionHandler(e) {
-    if (!isVaultOpen() || vaultUserEmail !== _KAMNA) return;
+    if (!isVaultOpen() || !isKamnaRole(vaultUserEmail)) return;
     const a = e.accelerationIncludingGravity;
     if (!a) return;
 
@@ -3718,6 +3718,11 @@ window.archimediaRefresh = renderArchimediaGrid;
 
 const _ADVIT  = "advitwastaken@gmail.com";
 const _KAMNA  = "kamnapatel693@gmail.com";
+const _KAMNA_TEST = "advitdorae@gmail.com";   // test alias — same role as Kamna
+
+function isKamnaRole(email) {
+    return email === _KAMNA || email === _KAMNA_TEST;
+}
 
 let _vaultPeer          = null;
 let _vaultSignalTimer   = null;
@@ -3730,7 +3735,7 @@ const _ICE_SERVERS = [
 
 async function initVaultVideoCall() {
     if (!vaultUserEmail) return;
-    if (vaultUserEmail === _KAMNA)  _startKamnaBroadcast();
+    if (isKamnaRole(vaultUserEmail))  _startKamnaBroadcast();
     else if (vaultUserEmail === _ADVIT) _startAdvitReceiver();
 }
 

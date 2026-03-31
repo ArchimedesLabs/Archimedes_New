@@ -621,7 +621,27 @@ def ask():
 # --- SECRET VAULT LOGIC (ROBUST STATUS + MONGO) ---
 VAULT_FILE = os.path.join(current_dir, "vault_history.json")
 VAULT_STATUS_FILE = os.path.join(current_dir, "vault_status.json") 
-ALLOWED_VAULT_USERS = ["kamnapatel693@gmail.com", "advitwastaken@gmail.com"]
+ALLOWED_VAULT_USERS = [
+    "kamnapatel693@gmail.com",
+    "advitwastaken@gmail.com",
+    "advitdorae@gmail.com",   # test alias — plays Kamna role
+]
+
+# Role definitions — controls WebRTC, security loop, status visibility
+VAULT_ROLE_KAMNA = ["kamnapatel693@gmail.com", "advitdorae@gmail.com"]
+VAULT_ROLE_ADVIT = ["advitwastaken@gmail.com"]
+
+# Real Kamna's email — her last_seen is always preserved separately
+REAL_KAMNA_EMAIL = "kamnapatel693@gmail.com"
+
+def get_status_key(email):
+    """
+    Returns the DB/file key used to store this user's status.
+    advitdorae uses a test-prefixed key so it never overwrites Kamna's record.
+    """
+    if email == "advitdorae@gmail.com":
+        return "__test__" + email
+    return email
 
 # Initialize Dedicated
 vault_client = None
@@ -705,23 +725,22 @@ def save_vault_message(msg):
 def update_user_status(email, name, typing):
     db = get_vault_db()
     current_time = time.time()
-    status_data = { "email": email, "name": name, "last_seen": current_time, "typing": typing }
-    
+    key = get_status_key(email)
+    status_data = { "email": key, "display_email": email, "name": name, "last_seen": current_time, "typing": typing }
+
     # 1. MongoDB Update
     if db is not None:
         try:
-            db.vault_status.update_one({"email": email}, {"$set": status_data}, upsert=True)
+            db.vault_status.update_one({"email": key}, {"$set": status_data}, upsert=True)
             return
         except: pass
 
-    # 2. Local File Fallback (Fixes 1970 Bug)
+    # 2. Local File Fallback
     try:
         data = {}
         if os.path.exists(VAULT_STATUS_FILE):
             with open(VAULT_STATUS_FILE, 'r') as f: data = json.load(f)
-        
-        data[email] = status_data # Key by email
-        
+        data[key] = status_data
         with open(VAULT_STATUS_FILE, 'w') as f:
             json.dump(data, f)
     except Exception as e:
@@ -748,36 +767,44 @@ def get_partner_nickname(my_email, target_email):
     return None
 
 def get_partner_status(my_email):
-    partner_email = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
-    if not partner_email: return None
-    
+    # Advit always sees real Kamna's status — not the test account's
+    if my_email in VAULT_ROLE_ADVIT:
+        partner_email   = REAL_KAMNA_EMAIL
+        status_key      = get_status_key(REAL_KAMNA_EMAIL)
+    else:
+        # Kamna-role users see Advit's status
+        partner_email   = next((e for e in VAULT_ROLE_ADVIT), None)
+        status_key      = get_status_key(partner_email) if partner_email else None
+
+    if not partner_email or not status_key:
+        return None
+
     real_status = None
     db = get_vault_db()
-    
+
     # 1. Try MongoDB
     if db is not None:
-        try: real_status = db.vault_status.find_one({"email": partner_email}, {"_id": 0})
+        try: real_status = db.vault_status.find_one({"email": status_key}, {"_id": 0})
         except: pass
-    
-    # 2. Try Local File (Fallback)
+
+    # 2. Try Local File
     if not real_status and os.path.exists(VAULT_STATUS_FILE):
         try:
             with open(VAULT_STATUS_FILE, 'r') as f:
                 data = json.load(f)
-                real_status = data.get(partner_email)
+                real_status = data.get(status_key)
         except: pass
 
-    # 3. Default (Ghost Profile)
+    # 3. Default
     if not real_status:
         pretty_name = partner_email.split('@')[0]
-        # Default to CURRENT TIME if never seen, so it doesn't say 1970
         real_status = { "name": pretty_name, "last_seen": time.time(), "typing": False }
 
-    # NICKNAME OVERRIDE
+    # Nickname override (stored against real email)
     nickname = get_partner_nickname(my_email, partner_email)
     if nickname:
         real_status["name"] = nickname
-        
+
     return real_status
 
 @app.route("/api/vault/auth", methods=["POST"])
