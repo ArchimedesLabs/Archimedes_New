@@ -2630,7 +2630,7 @@ async function initBiometrics() {
             modelsLoaded = true;
         }
 
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
         vid.srcObject = stream;
         vid.onloadedmetadata = () => { vid.play(); _runFakeAppleScan(); };
 
