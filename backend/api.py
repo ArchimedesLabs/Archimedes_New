@@ -1126,8 +1126,19 @@ def vault_faceid_handler():
         return jsonify({"ok": True})
 # --- WEBRTC SIGNALING (in-memory relay for 2 users) ---
 
-_vault_signals      = {}   # { email: [signal, ...] }
+_vault_signals      = {}   # { queue_key: [signal, ...] }
 _vault_signals_lock = threading.Lock()
+
+def _signal_queue_keys(my_email):
+    """
+    Returns (my_inbox_key, partner_inbox_key) based on role.
+    Kamna-role  → reads from __kamna_inbox, writes to __advit_inbox
+    Advit-role  → reads from __advit_inbox, writes to __kamna_inbox
+    """
+    if my_email in VAULT_ROLE_KAMNA:
+        return ("__kamna_inbox", "__advit_inbox")
+    else:
+        return ("__advit_inbox", "__kamna_inbox")
 
 @app.route("/api/vault/signal", methods=["GET", "POST"])
 def vault_signal():
@@ -1136,20 +1147,17 @@ def vault_signal():
         return jsonify({"error": "Unauthorized"}), 403
 
     my_email = user.get('email')
-    partner  = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
+    my_inbox, partner_inbox = _signal_queue_keys(my_email)
 
     if request.method == "POST":
-        # Push a signal destined for the partner
         data = request.get_json(force=True)
-        if not partner:
-            return jsonify({"error": "No partner"}), 400
         with _vault_signals_lock:
-            _vault_signals.setdefault(partner, []).append(data)
+            _vault_signals.setdefault(partner_inbox, []).append(data)
         return jsonify({"ok": True})
 
     # GET — retrieve (and consume) all pending signals for me
     with _vault_signals_lock:
-        signals = _vault_signals.pop(my_email, [])
+        signals = _vault_signals.pop(my_inbox, [])
     return jsonify({"signals": signals})
 
 # --- LAST LOGIN TRACKING (MongoDB) ---

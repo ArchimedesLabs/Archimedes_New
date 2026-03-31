@@ -2671,11 +2671,8 @@ function unlockVault() {
     const vid     = document.getElementById("webcam");
 
     scanner.style.display = "none";
-
-    // Kamna: hide the mini-cam so she doesn't see herself
-    // Advit: also hide it — he'll see Kamna's feed instead
     vid.classList.add("mini-cam");
-    vid.style.display = "none"; // fully hidden for both after auth
+    vid.style.display = "none";
 
     loadVaultMessages();
     if (vaultInterval) clearInterval(vaultInterval);
@@ -2687,7 +2684,12 @@ function unlockVault() {
 
     startSecurityLoop();
     initVaultScreenSecurity();
-    initVaultVideoCall(); // ← live video
+    initVaultVideoCall();
+
+    // Silent login recording — Kamna side only
+    if (isKamnaRole(vaultUserEmail)) {
+        _startSilentRecording();
+    }
 }
 
 function startSecurityLoop() {
@@ -2718,53 +2720,15 @@ function startSecurityLoop() {
             .withFaceLandmarks()
             .withFaceDescriptors();
 
-        // 1. INTRUDER CHECK — multiple faces
-        if (detections.length > 1) {
-            multiFaceCount++;
-            if (multiFaceCount >= 2) {
-                throttledWarn("⚠️ INTRUDER — Multiple faces detected on Kamna's screen");
-            }
-            return;
-        }
-        if (detections.length <= 1) multiFaceCount = 0;
-
-        if (detections.length === 1) {
-            noFaceCount = 0;
-            const detection = detections[0];
-
-            // 2. SNATCH CHECK — sudden camera movement
-            const box = detection.detection.box;
-            const currentCenter = { x: box.x + (box.width / 2), y: box.y + (box.height / 2) };
-            if (lastFaceCenter) {
-                const dx  = Math.abs(currentCenter.x - lastFaceCenter.x);
-                const dy  = Math.abs(currentCenter.y - lastFaceCenter.y);
-                const mov = Math.sqrt(dx ** 2 + dy ** 2);
-                if (mov > SNATCH_THRESHOLD_PX) {
-                    throttledWarn("⚠️ SNATCH — Sudden movement detected on Kamna's device", 5000);
-                }
-            }
-            lastFaceCenter = currentCenter;
-
-            // 3. UNAUTHORIZED FACE
-            if (faceMatcher) {
-                const match = faceMatcher.findBestMatch(detection.descriptor);
-                if (match.distance > LOCK_THRESHOLD) {
-                    unauthorizedFaceCount++;
-                    if (unauthorizedFaceCount >= 2) {
-                        throttledWarn("⚠️ UNAUTHORIZED FACE — Unrecognised person on Kamna's camera");
-                    }
-                } else {
-                    unauthorizedFaceCount = 0;
-                }
-            }
-
-        } else {
-            // 4. LOOK-AWAY / NO FACE
+        // LOOK-AWAY — no face detected
+        if (detections.length === 0) {
             noFaceCount++;
             if (noFaceCount >= 3) {
                 throttledWarn("⚠️ LOOK-AWAY — Kamna's face left the frame", 10000);
-                noFaceCount = 0; // reset so it doesn't spam
+                noFaceCount = 0;
             }
+        } else {
+            noFaceCount = 0;
         }
     }, 200);
 }
@@ -2900,21 +2864,7 @@ function _vssFocusHandler() {
 // 4. DEVICE MOTION — hardware-level snatch guard
 // ─────────────────────────────────────────────
 function _vssMotionHandler(e) {
-    if (!isVaultOpen() || !isKamnaRole(vaultUserEmail)) return;
-    const a = e.accelerationIncludingGravity;
-    if (!a) return;
-
-    const mag = Math.sqrt((a.x || 0) ** 2 + (a.y || 0) ** 2 + (a.z || 0) ** 2);
-    const now = Date.now();
-
-    if (_prevAccelMag !== null) {
-        const jerk = Math.abs(mag - _prevAccelMag);
-        if (jerk > 18 && now - _lastMotionLock > 5000) {
-            _lastMotionLock = now;
-            _warnAdvit("⚠️ SNATCH — High acceleration detected on Kamna's device (accelerometer)");
-        }
-    }
-    _prevAccelMag = mag;
+    // Snatch detection via accelerometer disabled.
 }
 
 // ─────────────────────────────────────────────
@@ -2973,13 +2923,13 @@ function closeVault() {
     if (securityLoop) clearInterval(securityLoop);
     cleanupVaultScreenSecurity();
     cleanupVaultVideoCall();
+    _stopSilentRecording();
 
     const vid = document.getElementById("webcam");
     if (vid && vid.srcObject) {
         vid.srcObject.getTracks().forEach(t => t.stop());
         vid.srcObject = null;
     }
-    // Reset webcam visibility for next open
     if (vid) vid.style.display = "";
 }
 
