@@ -3635,3 +3635,20 @@ code.sd-md-code {
     color: var(--text-main);
 }
 .light-theme .sd-md-table th { background: rgba(0,0,0,0.04); }
+
+/* ── Vault live video badge ── */
+.vault-live-badge {
+    position: absolute;
+    top: 8px;
+    left: 10px;
+    background: rgba(239, 68, 68, 0.85);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-family: var(--font-ui);
+    pointer-events: none;
+    backdrop-filter: blur(4px);
+}

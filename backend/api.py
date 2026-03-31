@@ -846,8 +846,23 @@ def mark_seen_route():
 @app.route("/api/vault/messages", methods=["GET"])
 def get_vault_messages():
     user = session.get('user')
-    if not user or user.get('email') not in ALLOWED_VAULT_USERS: return jsonify({"error": "Unauthorized"}), 403
-    return jsonify({"messages": load_vault_messages(), "partner": get_partner_status(user.get('email')), "server_time": time.time()})
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
+        return jsonify({"error": "Unauthorized"}), 403
+
+    my_email = user.get('email')
+    all_msgs = load_vault_messages()
+
+    # Filter out messages that were addressed to someone else only
+    visible = [
+        m for m in all_msgs
+        if not m.get("visibleTo") or m.get("visibleTo") == my_email
+    ]
+
+    return jsonify({
+        "messages": visible,
+        "partner":  get_partner_status(my_email),
+        "server_time": time.time()
+    })
 
 @app.route("/api/vault/send", methods=["POST"])
 def send_vault_message_route():
@@ -855,22 +870,26 @@ def send_vault_message_route():
     if not user or user.get('email') not in ALLOWED_VAULT_USERS: 
         return jsonify({"error": "Unauthorized"}), 403
     
-    data = request.get_json(force=True)
-    content = data.get("content", "").strip()
-    reply_to = data.get("replyTo") # New: Capture reply info
-    
+    data        = request.get_json(force=True)
+    content     = data.get("content", "").strip()
+    reply_to    = data.get("replyTo")
+    is_alert    = data.get("securityAlert", False)
+    target_only = data.get("targetEmail")   # if set, only that user will see this
+
     if not content: return jsonify({"error": "Empty"}), 400
-    
+
     msg_obj = {
-        "_id": str(ObjectId()),
-        "sender": user.get('email'),
-        "name": user.get('name', 'Unknown'),
-        "content": content,
-        "replyTo": reply_to, 
-        "timestamp": time.time(),
-        "seen": False
+        "_id":          str(ObjectId()),
+        "sender":       user.get('email'),
+        "name":         user.get('name', 'Unknown'),
+        "content":      content,
+        "replyTo":      reply_to,
+        "timestamp":    time.time(),
+        "seen":         False,
+        "securityAlert": is_alert,
+        "visibleTo":    target_only   # None = everyone; set = only this email
     }
-    
+
     save_vault_message(msg_obj)
     update_user_status(user.get('email'), user.get('name', 'User'), False)
     return jsonify({"ok": True})
@@ -1078,6 +1097,34 @@ def vault_faceid_handler():
     if request.method == "DELETE":
         db.vault_face_ids.delete_one({"email": email})
         return jsonify({"ok": True})
+# --- WEBRTC SIGNALING (in-memory relay for 2 users) ---
+
+_vault_signals      = {}   # { email: [signal, ...] }
+_vault_signals_lock = threading.Lock()
+
+@app.route("/api/vault/signal", methods=["GET", "POST"])
+def vault_signal():
+    user = session.get('user')
+    if not user or user.get('email') not in ALLOWED_VAULT_USERS:
+        return jsonify({"error": "Unauthorized"}), 403
+
+    my_email = user.get('email')
+    partner  = next((e for e in ALLOWED_VAULT_USERS if e != my_email), None)
+
+    if request.method == "POST":
+        # Push a signal destined for the partner
+        data = request.get_json(force=True)
+        if not partner:
+            return jsonify({"error": "No partner"}), 400
+        with _vault_signals_lock:
+            _vault_signals.setdefault(partner, []).append(data)
+        return jsonify({"ok": True})
+
+    # GET — retrieve (and consume) all pending signals for me
+    with _vault_signals_lock:
+        signals = _vault_signals.pop(my_email, [])
+    return jsonify({"signals": signals})
+
 # --- LAST LOGIN TRACKING (MongoDB) ---
 
 @app.route("/api/user/last_login", methods=["GET"])
