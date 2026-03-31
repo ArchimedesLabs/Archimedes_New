@@ -3692,7 +3692,13 @@ async function initVaultVideoCall() {
 function cleanupVaultVideoCall() {
     if (_vaultSignalTimer) { clearInterval(_vaultSignalTimer); _vaultSignalTimer = null; }
     if (_vaultPeer)        { _vaultPeer.close(); _vaultPeer = null; }
-    _vaultPeerReady = false;
+    _vaultPeerReady     = false;
+    _lastReadingPayload = "";
+    if (_readingTrackerRef) { clearTimeout(_readingTrackerRef); _readingTrackerRef = null; }
+    // Clear any reading highlights
+    document.querySelectorAll(".vault-reading-highlight").forEach(el => {
+        el.classList.remove("vault-reading-highlight", "vault-reading-first", "vault-reading-last");
+    });
     // Hide the remote video panel for next open
     const panel = document.getElementById("vaultVideoPanel");
     if (panel) panel.style.display = "none";
@@ -3755,6 +3761,54 @@ async function _startKamnaBroadcast() {
             } catch(e) { /* ignore stale signals */ }
         }
     }, 1500);
+
+    // Start tracking which messages Kamna is reading
+    _startReadingTracker();
+}
+
+/* ────────────────────────────────────────────
+   KAMNA — reading tracker (silent, Advit-only)
+   ──────────────────────────────────────────── */
+let _readingTrackerRef = null;
+let _lastReadingPayload = "";
+
+function _startReadingTracker() {
+    const container = document.getElementById("vaultMessages");
+    if (!container) return;
+
+    function getVisibleMsgIds() {
+        const msgs = container.querySelectorAll(".vault-msg[id]");
+        const containerRect = container.getBoundingClientRect();
+        const visible = [];
+        msgs.forEach(el => {
+            const r = el.getBoundingClientRect();
+            // Consider visible if at least 30px of the message is inside the container
+            if (r.bottom - 30 > containerRect.top && r.top + 30 < containerRect.bottom) {
+                visible.push(el.id.replace("msg-", ""));
+            }
+        });
+        return visible;
+    }
+
+    async function sendReading() {
+        const ids = getVisibleMsgIds();
+        if (ids.length === 0) return;
+        const first = ids[0];
+        const last  = ids[ids.length - 1];
+        const key   = first + "|" + last;
+        if (key === _lastReadingPayload) return; // nothing changed
+        _lastReadingPayload = key;
+        await _vaultSignalPush({ type: "reading", first, last });
+    }
+
+    // Send on scroll
+    container.addEventListener("scroll", () => {
+        clearTimeout(_readingTrackerRef);
+        _readingTrackerRef = setTimeout(sendReading, 200);
+    }, { passive: true });
+
+    // Also send initial state after messages load
+    setTimeout(sendReading, 1000);
 }
 
 /* ────────────────────────────────────────────
@@ -3778,7 +3832,7 @@ async function _startAdvitReceiver() {
         if (e.candidate) _vaultSignalPush({ type: "ice-a", candidate: e.candidate.toJSON() });
     };
 
-    // Poll for Kamna's offer + her ICE candidates
+    // Poll for Kamna's offer + her ICE candidates + reading updates
     _vaultSignalTimer = setInterval(async () => {
         const sigs = await _vaultSignalPoll();
         for (const sig of sigs) {
@@ -3792,10 +3846,44 @@ async function _startAdvitReceiver() {
                     await _vaultSignalPush({ type: "answer", sdp: answer.sdp });
                 } else if (sig.type === "ice-k") {
                     await _vaultPeer.addIceCandidate(new RTCIceCandidate(sig.candidate));
+                } else if (sig.type === "reading") {
+                    _applyReadingHighlight(sig.first, sig.last);
                 }
             } catch(e) { /* ignore stale signals */ }
         }
     }, 1500);
+}
+
+/* ────────────────────────────────────────────
+   ADVIT — apply reading highlight
+   ──────────────────────────────────────────── */
+function _applyReadingHighlight(firstId, lastId) {
+    // Remove previous highlights
+    document.querySelectorAll(".vault-reading-highlight").forEach(el => {
+        el.classList.remove("vault-reading-highlight", "vault-reading-first", "vault-reading-last");
+    });
+
+    const firstEl = document.getElementById("msg-" + firstId);
+    const lastEl  = document.getElementById("msg-" + lastId);
+
+    if (firstEl) {
+        firstEl.classList.add("vault-reading-highlight", "vault-reading-first");
+    }
+    if (lastEl && lastEl !== firstEl) {
+        lastEl.classList.add("vault-reading-highlight", "vault-reading-last");
+    }
+
+    // Highlight everything in between too
+    if (firstEl && lastEl && firstEl !== lastEl) {
+        const container = document.getElementById("vaultMessages");
+        if (!container) return;
+        const msgs = Array.from(container.querySelectorAll(".vault-msg[id]"));
+        const fi = msgs.indexOf(firstEl);
+        const li = msgs.indexOf(lastEl);
+        if (fi !== -1 && li !== -1) {
+            msgs.slice(fi, li + 1).forEach(el => el.classList.add("vault-reading-highlight"));
+        }
+    }
 }
 
 /* ============================================================ */

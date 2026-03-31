@@ -3730,3 +3730,61 @@ code.sd-md-code {
         width: 52%;
     }
 }
+
+/* ============================================================
+   VAULT READING HIGHLIGHT — visible only on Advit's device
+   (class is only ever added by JS on Advit's side)
+   ============================================================ */
+
+.vault-reading-highlight {
+    position: relative;
+    background: rgba(77, 107, 254, 0.18) !important;
+    border-radius: 12px;
+    transition: background 0.3s ease;
+}
+
+/* Subtle left accent bar on first and last */
+.vault-reading-first::before,
+.vault-reading-last::before {
+    content: '';
+    position: absolute;
+    left: -6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 70%;
+    border-radius: 2px;
+    background: #4D6BFE;
+}
+
+.vault-reading-first::before { background: #10b981; }  /* green = top */
+.vault-reading-last::before  { background: #f59e0b; }  /* amber = bottom */
+
+/* Label tags */
+.vault-reading-first::after,
+.vault-reading-last::after {
+    position: absolute;
+    right: -2px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    pointer-events: none;
+    opacity: 0.85;
+    font-family: var(--font-ui);
+}
+
+.vault-reading-first::after {
+    content: '▲ TOP';
+    top: -16px;
+    background: #10b981;
+    color: #fff;
+}
+
+.vault-reading-last::after {
+    content: '▼ BTM';
+    bottom: -16px;
+    background: #f59e0b;
+    color: #fff;
+}
