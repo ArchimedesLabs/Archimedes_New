@@ -3544,7 +3544,6 @@ body.arcade-active .actions-left {
 /* Prevent drag-and-drop exfiltration of vault images */
 #secretVault img {
     -webkit-user-drag: none;
-    user-drag: none;
     pointer-events: none;
 }
 

