@@ -84,6 +84,8 @@ let lastRequestParams = null;
 let isSeamlessContinue = false; 
 let lastGenerationState = 'none'; // 'completed', 'stopped', 'none'
 let isImageGenMode = false;
+let isImageEditMode = false;
+const _fileVersions = {}; // Tracks last-seen code per filename for diff computation
 
 // --- SPEECH RECOGNITION STATE ---
 let isRecording = false;
@@ -138,6 +140,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadMainGreeting();
     
     if (promptInput) promptInput.focus();
+
+    // --- PROMPT CHIPS BAR ---
+    const chipsBar = document.getElementById('promptChipsBar');
+    if (chipsBar) {
+        // Chip click → populate input and focus
+        chipsBar.addEventListener('click', (e) => {
+            const chip = e.target.closest('.prompt-chip');
+            if (!chip || !promptInput) return;
+            promptInput.value = chip.dataset.prompt || '';
+            promptInput.dispatchEvent(new Event('input'));
+            promptInput.focus();
+            // Move cursor to end
+            promptInput.selectionStart = promptInput.selectionEnd = promptInput.value.length;
+        });
+    }
+    // Helper: sync chip visibility with empty state
+    window._syncChipsBar = function(isEmpty) {
+        const bar = document.getElementById('promptChipsBar');
+        if (!bar) return;
+        if (isEmpty) { bar.classList.remove('hidden'); }
+        else { bar.classList.add('hidden'); }
+    };
+    window._syncChipsBar(true); // Start visible
+    // ------------------------------------
 
     // --- REMOVE ICONS (User Request) ---
     const modeOptionIcons = document.querySelectorAll('.mode-option-icon');
@@ -295,12 +321,42 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (imageGenBtn) {
         imageGenBtn.addEventListener("click", () => {
             isImageGenMode = !isImageGenMode;
+            // Mutually exclusive: turn off edit mode
+            if (isImageGenMode) {
+                isImageEditMode = false;
+                const imgEditBtn = document.getElementById("imageEditBtn");
+                if (imgEditBtn) imgEditBtn.classList.remove("active");
+            }
             imageGenBtn.classList.toggle("active", isImageGenMode);
             if (promptInput) {
                 promptInput.placeholder = isImageGenMode ? "Describe an image…" : "Ask Archimedes";
                 promptInput.focus();
             }
-            // Close the tools menu
+            const toolsMenu = document.getElementById("toolsMenu");
+            if (toolsMenu) toolsMenu.classList.remove("show");
+        });
+    }
+
+    const imageEditBtn = document.getElementById("imageEditBtn");
+    if (imageEditBtn) {
+        imageEditBtn.addEventListener("click", () => {
+            isImageEditMode = !isImageEditMode;
+            // Mutually exclusive: turn off gen mode
+            if (isImageEditMode) {
+                isImageGenMode = false;
+                const imgGenBtn = document.getElementById("imageGenBtn");
+                if (imgGenBtn) imgGenBtn.classList.remove("active");
+            }
+            imageEditBtn.classList.toggle("active", isImageEditMode);
+            if (promptInput) {
+                promptInput.placeholder = isImageEditMode ? "Describe your edits… (attach an image)" : "Ask Archimedes";
+                promptInput.focus();
+            }
+            // Auto-open file picker so user immediately selects their image
+            if (isImageEditMode) {
+                const fi = document.getElementById("fileInput");
+                if (fi) fi.click();
+            }
             const toolsMenu = document.getElementById("toolsMenu");
             if (toolsMenu) toolsMenu.classList.remove("show");
         });
@@ -738,6 +794,7 @@ async function loadConversation(chatId) {
         if(messagesEl) {
             messagesEl.innerHTML = "";
             messagesEl.classList.remove("empty");
+            if (window._syncChipsBar) window._syncChipsBar(false);
             // PASS SOURCES TO APPEND MESSAGE
             chatHistory.forEach(msg => { appendMessage(msg.content, msg.role, true, msg.sources); });
             scrollToBottom();
@@ -763,6 +820,7 @@ if(newBtn) {
         textBuffer = ""; renderedIndex = 0; activeSources = [];
         
         currentChatId = generateUUID(); currentChatTitle = "New Chat"; 
+        Object.keys(_fileVersions).forEach(k => delete _fileVersions[k]);
         refreshCodeCanvas(); 
         if(promptInput) promptInput.focus();
         loadSidebar();
@@ -1094,6 +1152,15 @@ async function onSubmit(e){
   promptInput.style.height = "auto"; 
   attachedFiles = [];
   renderAttachments();
+  // Capture image edit flag BEFORE resetting, so the fetch receives the correct value
+  const wasImageEditMode = isImageEditMode;
+  // Reset image edit mode after sending
+  if (isImageEditMode) {
+      isImageEditMode = false;
+      const imgEditBtn = document.getElementById("imageEditBtn");
+      if (imgEditBtn) imgEditBtn.classList.remove("active");
+      promptInput.placeholder = "Ask Archimedes";
+  }
   
   // RESET SMOOTH TYPING BUFFER
   textBuffer = "";
@@ -1119,7 +1186,7 @@ async function onSubmit(e){
     const response = await fetch(apiBase + "/api/ask", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload }),
+      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload, image_edit: wasImageEditMode }),
       signal: abortController.signal
     });
 
@@ -1345,9 +1412,18 @@ async function onSubmit(e){
     if(rollingTextInterval) {
         cancelAnimationFrame(rollingTextInterval);
         rollingTextInterval = null;
-        // Ensure final state is rendered if loop stopped early
-        if (selectedMode !== 'game-mode' && renderedIndex < textBuffer.length) {
-             const streamContainer = document.getElementById("current-stream-container"); 
+    }
+    // CRITICAL FIX: Always do a final complete render when the stream ends.
+    // The smooth reader catches up incrementally, but if it gets cancelled before
+    // finishing (which is always the case), the remaining buffer never hits the DOM.
+    // This guarantees the full reply is always visible — not just on reload.
+    if (selectedMode !== 'game-mode') {
+        const streamContainer = document.getElementById("current-stream-container");
+        if (streamContainer && textBuffer.length > 0) {
+            streamContainer.innerHTML = "";
+            streamContainer.appendChild(renderMessageContent(textBuffer, activeSources));
+            scrollToBottom();
+            refreshCodeCanvas(textBuffer);
         }
     }
     
@@ -1394,9 +1470,57 @@ function showEmptyState(show = true){
   if (!messagesEl) return;
   if(show){
     messagesEl.classList.add("empty");
-    messagesEl.innerHTML = `<div class="empty-state animate"><div class="logo-glow-container"><img src="logo-plus.png" alt="" class="empty-logo" draggable="false" /></div><h2 id="mainGreeting">&nbsp;</h2><p class="empty-subtext">Ask anything. Code, research, ideas.</p></div>`;
+    if (window._syncChipsBar) window._syncChipsBar(true);
+    messagesEl.innerHTML = `<div class="empty-state animate">
+      <div class="logo-glow-container">
+        <div class="logo-mark" id="logoMark">
+          <svg viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="bgGrad2" x1="0" y1="0" x2="88" y2="88" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#1a1e3a"/><stop offset="100%" stop-color="#0d0f1e"/>
+              </linearGradient>
+              <linearGradient id="accentGrad2" x1="22" y1="54" x2="66" y2="54" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#7c9bff"/><stop offset="100%" stop-color="#4D6BFE"/>
+              </linearGradient>
+              <filter id="glow2" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3" result="blur"/>
+                <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+            </defs>
+            <rect width="88" height="88" rx="22" fill="url(#bgGrad2)"/>
+            <rect x="1" y="1" width="86" height="42" rx="21" fill="white" fill-opacity="0.03"/>
+            <line x1="16" y1="68" x2="44" y2="18" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.92"/>
+            <line x1="44" y1="18" x2="72" y2="68" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.92"/>
+            <line x1="28" y1="51" x2="60" y2="51" stroke="url(#accentGrad2)" stroke-width="4.5" stroke-linecap="round" filter="url(#glow2)"/>
+            <path d="M41 58 L44 64 L47 58 Z" fill="url(#accentGrad2)" opacity="0.85"/>
+            <circle cx="44" cy="18" r="3.5" fill="url(#accentGrad2)" filter="url(#glow2)"/>
+          </svg>
+        </div>
+        <img class="empty-logo" src="logo-plus.png" alt="" draggable="false" />
+      </div>
+      <div class="empty-wordmark">Archimedes</div>
+      <h2 id="mainGreeting">&nbsp;</h2>
+      <p class="empty-subtext">Ask anything. Code, research, ideas.</p>
+      <div class="suggestion-chips">
+        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Explain how this works: ';i.dispatchEvent(new Event('input'));i.focus();})()">
+          <div class="chip-title">Explain a concept</div><div class="chip-desc">Break down any topic simply</div>
+        </button>
+        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Write a Python script that ';i.dispatchEvent(new Event('input'));i.focus();})()">
+          <div class="chip-title">Write &amp; debug code</div><div class="chip-desc">Python, JS, HTML and more</div>
+        </button>
+        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Research and summarize: ';i.dispatchEvent(new Event('input'));i.focus();})()">
+          <div class="chip-title">Deep research</div><div class="chip-desc">Analysis backed by sources</div>
+        </button>
+        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Generate an image of ';i.dispatchEvent(new Event('input'));i.focus();})()">
+          <div class="chip-title">Create an image</div><div class="chip-desc">Describe it, Archimedes draws it</div>
+        </button>
+      </div>
+    </div>`;
     setTimeout(loadMainGreeting, 100);
-  } else { messagesEl.classList.remove("empty"); }
+  } else {
+    messagesEl.classList.remove("empty");
+    if (window._syncChipsBar) window._syncChipsBar(false);
+  }
 }
 
 function formatText(text, sources) {
@@ -1477,6 +1601,90 @@ function formatText(text, sources) {
     return formatted;
 }
 
+// ── Diff helpers ────────────────────────────────────────────────
+function computeLineDiff(oldCode, newCode) {
+    if (!oldCode) {
+        const added = newCode ? newCode.split('\n').filter(l => l.trim() !== '').length : 0;
+        return { added, deleted: 0 };
+    }
+    const oldLines = new Set(oldCode.split('\n'));
+    const newLines = new Set(newCode.split('\n'));
+    let added = 0, deleted = 0;
+    newLines.forEach(l => { if (!oldLines.has(l)) added++; });
+    oldLines.forEach(l => { if (!newLines.has(l)) deleted++; });
+    return { added, deleted };
+}
+
+function createInlineFileCard(infoString, code) {
+    const parts = infoString ? infoString.trim().split(/\s+/) : [];
+    const rawLang = parts[0] || '';
+    let filename = infoString || 'snippet';
+    if (parts.length > 1) { const fp = parts.find(p => p.includes('.')); if (fp) filename = fp; }
+
+    const extMap = { js:'JavaScript', py:'Python', html:'HTML', css:'CSS', ts:'TypeScript',
+        jsx:'React', tsx:'React', json:'JSON', sh:'Shell', bash:'Bash', sql:'SQL',
+        md:'Markdown', cpp:'C++', c:'C', java:'Java', rs:'Rust', go:'Go', rb:'Ruby',
+        php:'PHP', swift:'Swift', kt:'Kotlin', cs:'C#' };
+    const ext = filename.includes('.') ? filename.split('.').pop().toLowerCase() : rawLang.toLowerCase();
+    const langDisplay = extMap[ext] || extMap[rawLang.toLowerCase()] || rawLang || 'Code';
+
+    const prevCode = _fileVersions[filename] || null;
+    const { added, deleted } = computeLineDiff(prevCode, code);
+    _fileVersions[filename] = code;
+
+    const card = document.createElement('div');
+    card.className = 'file-card-inline';
+
+    // Header
+    const header = document.createElement('div');
+    header.className = 'file-card-header';
+    header.title = 'View in Code Canvas';
+    header.onclick = () => { if (codeCanvas && codeCanvas.classList.contains('collapsed')) { if (openCodeCanvasBtn) openCodeCanvasBtn.click(); } };
+
+    const left = document.createElement('div');
+    left.className = 'file-card-left';
+    left.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg><span class="file-card-name">${escapeHtml(filename)}</span><span class="file-card-lang">${escapeHtml(langDisplay)}</span>`;
+
+    const right = document.createElement('div');
+    right.className = 'file-card-right';
+    if (added > 0) { const s = document.createElement('span'); s.className = 'diff-added'; s.textContent = `+${added}`; right.appendChild(s); }
+    if (deleted > 0) { const s = document.createElement('span'); s.className = 'diff-deleted'; s.textContent = `-${deleted}`; right.appendChild(s); }
+
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'file-card-copy-btn';
+    copyBtn.title = 'Copy code';
+    copyBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+    copyBtn.onclick = async (ev) => {
+        ev.stopPropagation();
+        try { await navigator.clipboard.writeText(code); } catch(ex) {}
+        copyBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+        copyBtn.style.color = '#4ade80';
+        setTimeout(() => {
+            copyBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+            copyBtn.style.color = '';
+        }, 2000);
+    };
+    right.appendChild(copyBtn);
+    header.appendChild(left);
+    header.appendChild(right);
+
+    // Code body
+    const body = document.createElement('div');
+    body.className = 'file-card-body';
+    const pre = document.createElement('pre');
+    const codeEl = document.createElement('code');
+    const lcMap = { js:'javascript', py:'python', html:'xml', ts:'typescript', jsx:'javascript', tsx:'javascript', sh:'bash', rb:'ruby', cs:'csharp', kt:'kotlin' };
+    codeEl.className = `language-${lcMap[ext] || ext || 'plaintext'}`;
+    codeEl.textContent = code;
+    pre.appendChild(codeEl);
+    body.appendChild(pre);
+    if (window.hljs) { try { hljs.highlightElement(codeEl); } catch(e) {} }
+
+    card.appendChild(header);
+    card.appendChild(body);
+    return card;
+}
+// ────────────────────────────────────────────────────────────────
 function renderMessageContent(text, sources) {
   const frag = document.createDocumentFragment();
 
@@ -1513,11 +1721,8 @@ function renderMessageContent(text, sources) {
     const before = text.slice(lastIndex, match.index);
     if (before) { const div = document.createElement("div"); div.innerHTML = formatText(before, sources); frag.appendChild(div); }
     const infoString = match[1] ? match[1].trim() : 'Code Snippet';
-    const placeholder = document.createElement("div");
-    placeholder.className = "code-placeholder-in-chat";
-    placeholder.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg><span>${escapeHtml(infoString)} moved to Code Canvas</span>`;
-    placeholder.onclick = () => { if (codeCanvas && codeCanvas.classList.contains("collapsed")) { if(openCodeCanvasBtn) openCodeCanvasBtn.click(); } };
-    frag.appendChild(placeholder);
+    const code = match[2] ? match[2].trim() : '';
+    frag.appendChild(createInlineFileCard(infoString, code));
     lastIndex = completeBlockRegex.lastIndex;
   }
   const remainder = text.slice(lastIndex);
@@ -1531,7 +1736,7 @@ function renderMessageContent(text, sources) {
 function appendMessage(text, role = "bot", autoScroll = true, sources = null){
   const targetEl = messagesEl;
   if (!targetEl) return null;
-  if(targetEl.classList.contains("empty")){ targetEl.innerHTML = ""; targetEl.classList.remove("empty"); }
+  if(targetEl.classList.contains("empty")){ targetEl.innerHTML = ""; targetEl.classList.remove("empty"); if (window._syncChipsBar) window._syncChipsBar(false); }
   const div = document.createElement("div");
   div.className = `message ${role === "user" ? "user" : "bot"}`;
   if(!text) { targetEl.appendChild(div); return div; }
@@ -1541,8 +1746,49 @@ function appendMessage(text, role = "bot", autoScroll = true, sources = null){
       msgContent.appendChild(renderMessageContent(text, sources));
       div.appendChild(msgContent);
       setTimeout(() => addCopyButton(div), 0);
-  } else { div.innerHTML = text; }
+  } else {
+      // Keep bubble exactly as-is — just set innerHTML
+      div.innerHTML = text;
+  }
   targetEl.appendChild(div);
+
+  // For user messages, append a meta row (time + copy) as a SIBLING — not inside the bubble
+  if (role === 'user') {
+      const ICON_COPY_USER = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+      const ICON_TICK_USER = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+      const userMeta = document.createElement('div');
+      userMeta.className = 'user-bubble-meta';
+
+      const timeEl = document.createElement('span');
+      timeEl.className = 'user-bubble-time';
+      timeEl.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      userMeta.appendChild(timeEl);
+
+      const copyUserBtn = document.createElement('button');
+      copyUserBtn.className = 'user-bubble-copy';
+      copyUserBtn.title = 'Copy prompt';
+      copyUserBtn.innerHTML = ICON_COPY_USER;
+      copyUserBtn.addEventListener('click', async () => {
+          const rawText = div.innerText;
+          let ok = false;
+          try { await navigator.clipboard.writeText(rawText); ok = true; }
+          catch(e) {
+              const ta = document.createElement('textarea');
+              ta.value = rawText;
+              ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+              document.body.appendChild(ta); ta.focus(); ta.select();
+              ok = document.execCommand('copy');
+              document.body.removeChild(ta);
+          }
+          copyUserBtn.innerHTML = ok ? ICON_TICK_USER : ICON_COPY_USER;
+          if (ok) copyUserBtn.style.color = '#4ade80';
+          setTimeout(() => { copyUserBtn.innerHTML = ICON_COPY_USER; copyUserBtn.style.color = ''; }, 1500);
+      });
+      userMeta.appendChild(copyUserBtn);
+      targetEl.appendChild(userMeta);
+  }
+
   if (autoScroll) scrollToBottom();
   return div;
 }
@@ -1551,6 +1797,13 @@ function addCopyButton(botMsgDiv) {
 
     const bar = document.createElement('div');
     bar.className = 'msg-actions-bar';
+
+    // ── 0. TIMESTAMP ─────────────────────────────────────────
+    const botTimeEl = document.createElement('span');
+    botTimeEl.className = 'msg-action-time';
+    const _now = new Date();
+    botTimeEl.textContent = _now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    bar.appendChild(botTimeEl);
 
     // ── 1. COPY ──────────────────────────────────────────────
     const copyBtn = document.createElement('button');
@@ -1854,12 +2107,17 @@ async function loadMainGreeting() {
 
                 // --- CMO FROOTI EASTER EGG ---
                 const emptyLogo = document.querySelector(".empty-logo");
+                const logoMark = document.querySelector(".logo-mark");
                 if (data.greeting === "MR. CMO" && emptyLogo) {
                     emptyLogo.src = "frooti.png";
-                    emptyLogo.style.borderRadius = "12px";
+                    emptyLogo.style.borderRadius = "22px";
+                    emptyLogo.classList.add("visible"); // show the img
+                    if (logoMark) logoMark.style.display = "none"; // hide SVG
                 } else if (emptyLogo) {
                     emptyLogo.src = "logo-plus.png";
                     emptyLogo.style.borderRadius = "";
+                    emptyLogo.classList.remove("visible"); // keep img hidden
+                    if (logoMark) logoMark.style.display = "flex"; // show SVG
                 }
                 // ------------------------------------
 
@@ -1973,41 +2231,209 @@ function refreshCodeCanvas(streamingContent = null) {
     if (!codeCanvasList) return;
     
     // --- ARCADE MODE FIX: DISABLE CODE CANVAS CLEARING ---
-    // If in game mode, we allow renderArcadeGame to manage the sidebar content.
-    // We just prevent this function from overwriting it.
     if (currentMode === 'game-mode') {
         return; 
     }
 
-    codeCanvasList.innerHTML = "";
+    // ── 1. Collect all code blocks ──────────────────────────────────
     const blocks = [];
     const codeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
     chatHistory.forEach(msg => { if (msg.role === 'bot') { let match; codeBlockRegex.lastIndex = 0; while ((match = codeBlockRegex.exec(msg.content)) !== null) { parseAndPushBlock(match, blocks); } } });
     if (streamingContent) { let match; codeBlockRegex.lastIndex = 0; while ((match = codeBlockRegex.exec(streamingContent)) !== null) { parseAndPushBlock(match, blocks); } }
-    if (blocks.length === 0) { codeCanvasList.innerHTML = `<div style="padding:10px; color:#6b7280; font-size:12px; font-style:italic;">No code generated yet.</div>`; return; }
-    if (codeCanvas && codeCanvas.classList.contains("collapsed") && blocks.length > 0) { if (window.innerWidth > 768 && openCodeCanvasBtn) openCodeCanvasBtn.click(); }
-    blocks.forEach((block) => {
-        const fileWrap = document.createElement('div'); fileWrap.className = 'code-file';
-        const header = document.createElement('div'); header.className = 'file-header';
-        const name = document.createElement('div'); name.className = 'file-name'; name.textContent = block.name;
-        const actions = document.createElement('div'); actions.className = 'file-actions';
-        const viewBtn = document.createElement('button'); viewBtn.className = 'btn subtle small'; viewBtn.textContent = 'View'; viewBtn.onclick = () => openFileModal(block.name, block.code);
-        const copyBtn = document.createElement('button'); copyBtn.className = 'btn subtle small'; copyBtn.textContent = 'Copy'; copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(block.code); copyBtn.textContent = "Copied"; setTimeout(() => copyBtn.textContent = "Copy", 2000); } catch(e) {} };
-        actions.appendChild(viewBtn); actions.appendChild(copyBtn);
-        header.appendChild(name); header.appendChild(actions);
-        const snippet = document.createElement('div'); snippet.className = 'code-snippet';
+
+    const tabsEl  = document.getElementById('ccTabs');
+    const ccFilename = document.getElementById('ccFilename');
+    const ccLangBadge = document.getElementById('ccLangBadge');
+    const ccViewToggle = document.getElementById('ccViewToggle');
+    const ccCodeViewBtn = document.getElementById('ccCodeViewBtn');
+    const ccPreviewViewBtn = document.getElementById('ccPreviewViewBtn');
+    const ccCopyBtn = document.getElementById('ccCopyBtn');
+    const ccDownloadBtn = document.getElementById('ccDownloadBtn');
+    const ccCloseBtn = document.getElementById('ccCloseBtn');
+
+    // Wire close button (idempotent)
+    if (ccCloseBtn && !ccCloseBtn._wired) {
+        ccCloseBtn._wired = true;
+        ccCloseBtn.addEventListener('click', () => {
+            if (codeCanvas) codeCanvas.classList.add('collapsed');
+            if (openCodeCanvasBtn) openCodeCanvasBtn.classList.remove('active');
+        });
+    }
+
+    // ── 2. Empty state ────────────────────────────────────────────────
+    if (blocks.length === 0) {
+        if (tabsEl) tabsEl.innerHTML = '';
+        if (ccFilename) ccFilename.textContent = 'Code Canvas';
+        if (ccLangBadge) { ccLangBadge.textContent = ''; ccLangBadge.style.display = 'none'; }
+        if (ccViewToggle) ccViewToggle.style.display = 'none';
+        codeCanvasList.innerHTML = `
+          <div class="cc-empty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+            <p>No code generated yet</p>
+          </div>`;
+        return;
+    }
+
+    // Open canvas if not already open
+    if (codeCanvas && codeCanvas.classList.contains("collapsed") && blocks.length > 0) {
+        if (window.innerWidth > 768 && openCodeCanvasBtn) openCodeCanvasBtn.click();
+    }
+
+    // ── 3. Determine active tab (persist across refreshes) ───────────
+    const prevActive = codeCanvasList._activeTabName;
+    const activeBlock = blocks.find(b => b.name === prevActive) || blocks[blocks.length - 1];
+    codeCanvasList._activeTabName = activeBlock.name;
+
+    // ── 4. Build tabs ─────────────────────────────────────────────────
+    if (tabsEl) {
+        tabsEl.innerHTML = '';
+        if (blocks.length > 1) {
+            blocks.forEach(block => {
+                const tab = document.createElement('button');
+                tab.className = 'cc-tab' + (block.name === activeBlock.name ? ' active' : '');
+                tab.innerHTML = `<span class="cc-tab-dot"></span>${escapeHtml(block.name)}`;
+                tab.addEventListener('click', () => {
+                    codeCanvasList._activeTabName = block.name;
+                    renderActivePane(block);
+                    tabsEl.querySelectorAll('.cc-tab').forEach(t => t.classList.toggle('active', t === tab));
+                });
+                tabsEl.appendChild(tab);
+            });
+        }
+    }
+
+    // ── 5. Helper: render the active pane ────────────────────────────
+    function renderActivePane(block) {
+        const isHtml = /html?/i.test(block.lang) || /\.html?$/i.test(block.name);
+        const langLabel = getLangLabel(block.lang, block.name);
+
+        // Update header meta
+        if (ccFilename) ccFilename.textContent = block.name;
+        if (ccLangBadge) { ccLangBadge.textContent = langLabel; ccLangBadge.style.display = ''; }
+
+        // Toggle preview button visibility
+        if (ccViewToggle) ccViewToggle.style.display = isHtml ? '' : 'none';
+
+        // Diff stats
+        const prevCode = _fileVersions[block.name] || null;
+        const { added: cAdded, deleted: cDeleted } = computeLineDiff(prevCode, block.code);
+        _fileVersions[block.name] = block.code;
+
+        // Wire copy button
+        if (ccCopyBtn) {
+            ccCopyBtn.onclick = async () => {
+                try { await navigator.clipboard.writeText(block.code); } catch(e) {}
+                ccCopyBtn.classList.add('copied');
+                const origSvg = ccCopyBtn.innerHTML;
+                ccCopyBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span class="cc-tooltip">Copied!</span>`;
+                setTimeout(() => { ccCopyBtn.innerHTML = origSvg; ccCopyBtn.classList.remove('copied'); }, 2000);
+            };
+        }
+
+        // Wire download button
+        if (ccDownloadBtn) {
+            ccDownloadBtn.onclick = () => {
+                const blob = new Blob([block.code], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = block.name;
+                document.body.appendChild(a); a.click();
+                document.body.removeChild(a); URL.revokeObjectURL(url);
+            };
+        }
+
+        // Render pane
+        codeCanvasList.innerHTML = '';
+        const pane = document.createElement('div');
+        pane.className = 'cc-pane active';
+
+        // ── Code view ────────────────────────────────────────────────
+        const codeView = document.createElement('div');
+        codeView.className = 'cc-code-view';
+
+        // Line numbers
+        const lineNums = document.createElement('div');
+        lineNums.className = 'cc-line-nums';
+        const lines = block.code.split('\n');
+        lines.forEach((_, i) => {
+            const s = document.createElement('span');
+            s.textContent = i + 1;
+            lineNums.appendChild(s);
+        });
+
+        // Code
+        const codeInner = document.createElement('div');
+        codeInner.className = 'cc-code-inner';
         const pre = document.createElement('pre');
         const codeEl = document.createElement('code');
         let langClass = 'plaintext';
         if (block.lang && block.lang !== 'txt') langClass = block.lang.toLowerCase();
-        else if (block.name && block.name.includes('.')) { const ext = block.name.split('.').pop().toLowerCase(); const langMap = { 'js': 'javascript', 'py': 'python', 'html': 'xml', 'css': 'css', 'txt': 'plaintext' }; langClass = langMap[ext] || ext; }
+        else if (block.name && block.name.includes('.')) {
+            const ext = block.name.split('.').pop().toLowerCase();
+            const langMap = { 'js': 'javascript', 'py': 'python', 'html': 'xml', 'css': 'css', 'ts': 'typescript', 'tsx': 'typescript', 'jsx': 'javascript', 'sh': 'bash', 'json': 'json', 'md': 'markdown', 'txt': 'plaintext' };
+            langClass = langMap[ext] || ext;
+        }
         codeEl.className = `language-${langClass}`;
-        const previewContent = block.code.split('\n').slice(0, 50).join('\n');
-        codeEl.textContent = previewContent;
-        pre.appendChild(codeEl); snippet.appendChild(pre);
-        if (window.hljs) try { hljs.highlightElement(codeEl); } catch (e) {}
-        fileWrap.appendChild(header); fileWrap.appendChild(snippet); codeCanvasList.appendChild(fileWrap);
-    });
+        codeEl.textContent = block.code;
+        pre.appendChild(codeEl);
+        codeInner.appendChild(pre);
+        if (window.hljs) try { hljs.highlightElement(codeEl); } catch(e) {}
+
+        codeView.appendChild(lineNums);
+        codeView.appendChild(codeInner);
+        pane.appendChild(codeView);
+
+        // ── Preview view (HTML only) ──────────────────────────────────
+        if (isHtml) {
+            const previewView = document.createElement('div');
+            previewView.className = 'cc-preview-view';
+            previewView.style.display = 'none';
+
+            const iframe = document.createElement('iframe');
+            iframe.sandbox = 'allow-scripts allow-same-origin';
+            iframe.srcdoc = block.code;
+            previewView.appendChild(iframe);
+
+            const previewBar = document.createElement('div');
+            previewBar.className = 'cc-preview-bar';
+            previewBar.innerHTML = `<span class="cc-preview-label">Live Preview</span>`;
+            const refreshBtn = document.createElement('button');
+            refreshBtn.className = 'cc-refresh-btn';
+            refreshBtn.title = 'Refresh preview';
+            refreshBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>`;
+            refreshBtn.onclick = () => { iframe.srcdoc = ''; setTimeout(() => iframe.srcdoc = block.code, 50); };
+            previewBar.appendChild(refreshBtn);
+            previewView.appendChild(previewBar);
+            pane.appendChild(previewView);
+
+            // View toggle logic
+            let showingPreview = false;
+            const syncToggle = () => {
+                codeView.style.display = showingPreview ? 'none' : '';
+                previewView.style.display = showingPreview ? '' : 'none';
+                if (ccCodeViewBtn) ccCodeViewBtn.classList.toggle('active', !showingPreview);
+                if (ccPreviewViewBtn) ccPreviewViewBtn.classList.toggle('active', showingPreview);
+            };
+            if (ccCodeViewBtn) ccCodeViewBtn.onclick = () => { showingPreview = false; syncToggle(); };
+            if (ccPreviewViewBtn) ccPreviewViewBtn.onclick = () => { showingPreview = true; syncToggle(); };
+        }
+
+        codeCanvasList.appendChild(pane);
+    }
+
+    renderActivePane(activeBlock);
+}
+
+// Returns a display-friendly language label
+function getLangLabel(lang, name) {
+    const map = { 'js': 'JavaScript', 'javascript': 'JavaScript', 'ts': 'TypeScript', 'typescript': 'TypeScript', 'py': 'Python', 'python': 'Python', 'html': 'HTML', 'xml': 'HTML', 'css': 'CSS', 'json': 'JSON', 'bash': 'Bash', 'sh': 'Shell', 'md': 'Markdown', 'jsx': 'React JSX', 'tsx': 'React TSX', 'sql': 'SQL', 'go': 'Go', 'rs': 'Rust', 'rust': 'Rust', 'c': 'C', 'cpp': 'C++', 'java': 'Java', 'rb': 'Ruby', 'ruby': 'Ruby', 'php': 'PHP', 'swift': 'Swift', 'kt': 'Kotlin', 'plaintext': 'Text', 'txt': 'Text' };
+    const key = (lang || '').toLowerCase();
+    if (map[key]) return map[key];
+    if (name && name.includes('.')) { const ext = name.split('.').pop().toLowerCase(); if (map[ext]) return map[ext]; }
+    return lang || 'Code';
 }
 function parseAndPushBlock(match, blocksArray) {
     const infoLine = match[1] ? match[1].trim() : "Snippet";
@@ -3434,14 +3860,14 @@ async function renderArchimediaGrid() {
     if (images.length === 0) {
         grid.innerHTML = `<div class="archimedia-empty">
             <div class="archimedia-empty-icon">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2.5"/>
                     <circle cx="8.5" cy="8.5" r="1.5"/>
                     <polyline points="21 15 16 10 5 21"/>
                 </svg>
             </div>
             <div class="archimedia-empty-title">No saved images</div>
-            <div class="archimedia-empty-sub">Hover any image in chat<br>and tap the save icon</div>
+            <div class="archimedia-empty-sub">Hover an image in chat<br>and tap the save icon</div>
         </div>`;
         return;
     }
@@ -3524,6 +3950,11 @@ function openArchimediaLightbox(src) {
 // Attach "Save to Archimedia" button to any <img> rendered in chat
 function attachArchimediaSaveButton(imgEl) {
     if (imgEl.dataset.archimediaAttached) return;
+
+    // Guard: only images that live inside an actual chat message bubble.
+    // This prevents the logo, avatars, and other UI images from getting the button.
+    if (!imgEl.closest('.message')) return;
+
     imgEl.dataset.archimediaAttached = '1';
 
     // Helper that does the actual wrapping once we know the image is real
@@ -3580,11 +4011,13 @@ function attachArchimediaSaveButton(imgEl) {
 
 // Observe the chat area for newly added images
 function initArchimediaObserver() {
-    const chatArea = document.getElementById('chatArea') || document.getElementById('messages');
-    if (!chatArea) return;
+    // Observe only #messages (actual chat bubbles), NOT the full #chatArea
+    // which also contains the logo and other UI images.
+    const messages = document.getElementById('messages');
+    if (!messages) return;
 
     // Scan any images already in the DOM
-    chatArea.querySelectorAll('img').forEach(attachArchimediaSaveButton);
+    messages.querySelectorAll('img').forEach(attachArchimediaSaveButton);
 
     const observer = new MutationObserver((mutations) => {
         mutations.forEach(m => {
@@ -3599,7 +4032,7 @@ function initArchimediaObserver() {
         });
     });
 
-    observer.observe(chatArea, { childList: true, subtree: true });
+    observer.observe(messages, { childList: true, subtree: true });
 }
 
 // Collapse/expand Archimedia panel

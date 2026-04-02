@@ -73,9 +73,57 @@ class ArchimedesEngine:
             # Arcee Trinity Mini: 26B total / 3B active MoE — ultra-fast, confirmed live free
             "creative": "arcee-ai/trinity-mini:free",
 
-            # The Specialist: Vision
-            "vision": "amazon/nova-2-lite-v1:free"
+            # The Specialist: Vision (primary key — actual model resolved via fallback chain)
+            "vision": "qwen/qwen2.5-vl-72b-instruct:free"
         }
+
+        # --- VISION FALLBACK CHAIN (tried in order until one responds) ---
+        self.vision_fallbacks = [
+            "qwen/qwen2.5-vl-72b-instruct:free",
+            "qwen/qwen2.5-vl-32b-instruct:free",
+            "nvidia/nemotron-nano-2-vl-12b:free",
+            "moonshotai/kimi-vl-a3b-thinking:free",
+            "mistralai/mistral-small-3.1-24b-instruct:free",
+            "google/gemma-3-27b-it:free",
+            "meta-llama/llama-3.2-11b-vision-instruct:free",
+        ]
+
+    def _invoke_vision(self, messages, temperature=0.4):
+        """
+        Directly invokes a vision model with automatic fallback.
+        Tries each model in self.vision_fallbacks in order.
+        Skips on 404 (dead endpoint) and raises only if ALL fail.
+        """
+        api_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
+        last_error = None
+        for model_id in self.vision_fallbacks:
+            try:
+                llm = ChatOpenAI(
+                    model=model_id,
+                    openai_api_key=api_key,
+                    openai_api_base="https://openrouter.ai/api/v1",
+                    temperature=temperature,
+                    max_tokens=4096,
+                    streaming=False,
+                    default_headers={
+                        "HTTP-Referer": "https://archimedes.ai",
+                        "X-Title": "Archimedes"
+                    }
+                )
+                response = llm.invoke(messages)
+                print(f">> [Vision] Success with: {model_id}")
+                self.models["vision"] = model_id  # Cache working model
+                return response
+            except Exception as e:
+                err_str = str(e)
+                if "404" in err_str or "No endpoints" in err_str:
+                    print(f">> [Vision] {model_id} — dead endpoint, trying next...")
+                    last_error = e
+                    continue
+                else:
+                    # Non-404 error (auth, timeout, etc.) — raise immediately
+                    raise
+        raise RuntimeError(f"All vision models unavailable. Last error: {last_error}")
 
     def _get_llm(self, model_id, temperature=0.7, api_key=None, base_url=None):
         """Returns a configured ChatOpenAI instance. Supports OpenRouter."""
@@ -128,40 +176,54 @@ class ArchimedesEngine:
         time_triggers = [
             "latest", "current", "today", "now", "recently", "recent",
             "2024", "2025", "2026", "live", "update", "new", "brand new",
-            "upcoming", "roadmap", "forecast", "trend", "future", "yesterday", "tomorrow"
+            "upcoming", "roadmap", "forecast", "trend", "future", "yesterday", "tomorrow",
+            "this year", "this month", "this week", "last year", "last month",
+            "right now", "at the moment", "currently"
         ]
         
         # 2. DATA/FACT RETRIEVAL (Strong Signal)
         data_triggers = [
             "price", "stock", "weather", "news", "score", "match", "stats", 
-            "schedule", "release date", "prediction", "odds", "rank", "leaderboard",
+            "schedule", "release date", "prediction", "predict", "odds", "rank", "leaderboard",
             "review", "specs", "features", "benchmark", "sota", "state of the art",
-            "population", "net worth", "salary"
+            "population", "net worth", "salary", "who won", "who will win", "who leads"
         ]
 
-        # 3. MEDIA/ENTERTAINMENT (Specific)
+        # 3. SPORTS (High-Confidence — always needs real-time info)
+        sports_triggers = [
+            "ucl", "champions league", "premier league", "la liga", "serie a",
+            "bundesliga", "world cup", "euro", "copa", "nba", "nfl", "mlb", "nhl",
+            "ipl", "cricket", "f1", "formula 1", "grand prix", "wimbledon",
+            "olympics", "tournament", "championship", "league", "cup final", "final",
+            "winner", "champion", "title", "trophy", "qualify", "knockout", "semifinal",
+            "playoff", "standings", "table", "fixture", "transfer", "signing"
+        ]
+
+        # 4. MEDIA/ENTERTAINMENT (Specific)
         media_triggers = [
             "trailer", "teaser", "premiere", "streaming", "watch", "season", 
             "episode", "leak", "rumor", "confirmed", "announced", "launch", 
             "cast", "plot", "box office", "metacritic", "rotten tomatoes", "gameplay"
         ]
 
-        # 4. TECH/DOCS (Specific)
+        # 5. TECH/DOCS (Specific)
         tech_triggers = [
             "documentation", "docs", "library", "install", "error", "fix", 
             "issue", "release note", "changelog", "version", "patch"
         ]
 
         # Combine
-        all_triggers = time_triggers + data_triggers + media_triggers + tech_triggers
+        all_triggers = time_triggers + data_triggers + sports_triggers + media_triggers + tech_triggers
         
         # Check triggers
         if any(t in query_lc for t in all_triggers):
             return True
 
         # Fallback: Check for specific interrogatives ONLY if they imply current status
-        # e.g. "Who won", "Where is" (often current), vs "Who is" (often generic)
-        specific_questions = ["who won", "who is winning", "where is", "when is", "why is everyone"]
+        specific_questions = [
+            "who won", "who is winning", "where is", "when is", "why is everyone",
+            "who will", "what will", "how will", "will they", "can they"
+        ]
         if any(q in query_lc for q in specific_questions):
             return True
 
@@ -185,8 +247,25 @@ class ArchimedesEngine:
     ]
 
     def _is_image_request(self, prompt):
-        """Detect if the user wants to generate an image."""
+        """Detect if the user wants to generate an image.
+        Only call this with the raw user query — NOT the full prompt with file blocks.
+        """
         p = prompt.lower().strip()
+
+        # Hard reject: coding / file-improvement intent clearly overrides image triggers.
+        # These phrases mean the user wants code work, not image generation.
+        code_override_keywords = [
+            "look better", "looks better", "make it better", "make this better",
+            "improve the", "improve this", "fix the", "fix this", "update the",
+            "update this", "edit the", "edit this", "change the", "change this",
+            "make the code", "make the ui", "make the css", "make the html",
+            "redesign", "refactor", "rewrite", "style the", "style this",
+            "make the app", "make the website", "make the page",
+            "make the interface", "make the design", "make the layout",
+        ]
+        if any(kw in p for kw in code_override_keywords):
+            return False
+
         return any(trigger in p for trigger in self.IMAGE_GEN_TRIGGERS)
 
     def _build_image_url(self, prompt):
@@ -277,7 +356,7 @@ class ArchimedesEngine:
             print(f">> [Freepik] API error: {e}")
             return None
 
-    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None):
+    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False):
         """
         Main generator function that streams the AI response with FAILOVER support.
         """
@@ -291,10 +370,15 @@ class ArchimedesEngine:
             perform_search = False
 
             # --- IMAGE GENERATION INTERCEPT ---
-            if not images and self._is_image_request(user_prompt):
+            # IMPORTANT: Only scan the user's raw typed query (the part BEFORE any
+            # appended file blocks) for image intent. Scanning the full prompt would
+            # cause false positives when the user attaches code files that happen to
+            # contain image-related strings (e.g. uploading Archimedes.py itself).
+            raw_query_for_detection = user_prompt.split("\n\nFile:")[0].strip()
+            if not images and self._is_image_request(raw_query_for_detection):
                 yield json.dumps({"status": "Painting Pixels"}) + "\n"
                 # Strip common prefixes to extract the core image description
-                clean_prompt = user_prompt.strip()
+                clean_prompt = raw_query_for_detection.strip()
                 for pfx in ["generate an image of", "generate image of", "create an image of",
                              "create image of", "draw an image of", "draw a picture of",
                              "make an image of", "make a picture of", "show me an image of",
@@ -328,6 +412,67 @@ class ArchimedesEngine:
                         )
                         if hasattr(generated_title, 'content'):
                             yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
+                    except Exception as e:
+                        print(f"Title Gen Error: {e}")
+                return  # Done — no LLM call needed
+
+            # --- IMAGE EDIT INTERCEPT ---
+            if image_edit and images:
+                yield json.dumps({"status": "Analysing Your Image"}) + "\n"
+                # Step 1: Use vision model to produce a detailed gen-prompt incorporating edits
+                # Build a vision message with the image
+                import base64, re as _re
+                img_messages = []
+                for img_b64 in images[:1]:  # Use the first attached image
+                    # Strip data-URI prefix if present
+                    raw = _re.sub(r"^data:image/[^;]+;base64,", "", img_b64)
+                    img_messages.append({
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/jpeg;base64,{raw}"}
+                    })
+
+                edit_instruction = user_prompt.strip() if user_prompt.strip() else "Enhance this image."
+                img_messages.append({
+                    "type": "text",
+                    "text": (
+                        "You are an expert image prompt engineer. "
+                        "Look at this image very carefully and describe every detail: "
+                        "subjects, colors, lighting, style, background, composition, textures, and mood. "
+                        f"Then incorporate the following edit request into your description: \"{edit_instruction}\". "
+                        "Output ONLY a single, richly detailed image generation prompt (2-4 sentences) "
+                        "that describes the final result with the edit applied. "
+                        "Do NOT include any preamble, explanation, or labels — just the prompt text."
+                    )
+                })
+
+                try:
+                    vision_response = self._invoke_vision([HumanMessage(content=img_messages)], temperature=0.4)
+                    gen_prompt = vision_response.content.strip() if hasattr(vision_response, "content") else str(vision_response).strip()
+                except Exception as ve:
+                    print(f">> [ImageEdit] Vision step failed: {ve}")
+                    gen_prompt = edit_instruction  # Fallback: use raw user prompt
+
+                yield json.dumps({"status": "Applying Edits & Rendering"}) + "\n"
+
+                # Step 2: Generate the edited image
+                if os.environ.get("FREEPIK_API_KEY"):
+                    image_url = self._generate_freepik_image(gen_prompt)
+                    if not image_url:
+                        image_url = self._build_image_url(gen_prompt)
+                else:
+                    image_url = self._build_image_url(gen_prompt)
+
+                yield json.dumps({"image_url": image_url, "image_prompt": gen_prompt}) + "\n"
+
+                # Generate title for new chats
+                if not raw_history:
+                    try:
+                        title_llm = self._get_llm(self.models["default"], temperature=0.7)
+                        generated_title = title_llm.invoke(
+                            f"Generate a 3-5 word title for this image editing chat. Reply with ONLY the title, no quotes or punctuation: {edit_instruction[:200]}"
+                        )
+                        if hasattr(generated_title, "content"):
+                            yield json.dumps({"title": generated_title.content.strip().replace('"', "")}) + "\n"
                     except Exception as e:
                         print(f"Title Gen Error: {e}")
                 return  # Done — no LLM call needed
@@ -386,8 +531,6 @@ class ArchimedesEngine:
                     # === PATH A: THE INVESTIGATOR (Visual Debugging) ===
                     yield json.dumps({"status": "Deciphering Stack Trace"}) + "\n"
                     try:
-                        vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
-                        
                         investigator_prompt = (
                             "You are a Senior QA Engineer. Analyze this screenshot of a code error/traceback. "
                             "Extract the following details precisely:\n"
@@ -401,7 +544,7 @@ class ArchimedesEngine:
                         for img_data in images:
                             content_blocks.append({"type": "image_url", "image_url": {"url": img_data}})
                         
-                        error_report_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
+                        error_report_msg = self._invoke_vision([HumanMessage(content=content_blocks)], temperature=0.1)
                         error_report = error_report_msg.content
                         
                         yield json.dumps({"status": "Synthesizing Fix"}) + "\n"
@@ -425,8 +568,6 @@ class ArchimedesEngine:
                     # === PATH B: THE ARCHITECT (Visual Replication) ===
                     yield json.dumps({"status": "Deconstructing Pixel Matrix"}) + "\n"
                     try:
-                        vision_llm = self._get_llm(self.models["vision"], temperature=0.1)
-                        
                         architect_prompt = (
                             "Act as a UI/UX Designer. Analyze this image and write a technical spec for a developer. "
                             "Focus on: Layout (Flex/Grid), Colors (Hex), Typography, Spacing, and Components. "
@@ -437,7 +578,7 @@ class ArchimedesEngine:
                         for img_data in images:
                             content_blocks.append({"type": "image_url", "image_url": {"url": img_data}})
                         
-                        design_spec_msg = vision_llm.invoke([HumanMessage(content=content_blocks)])
+                        design_spec_msg = self._invoke_vision([HumanMessage(content=content_blocks)], temperature=0.1)
                         design_spec = design_spec_msg.content
                         
                         yield json.dumps({"status": "Compiling Blueprint"}) + "\n"
@@ -555,13 +696,21 @@ class ArchimedesEngine:
                 else:
                     perform_search = self._should_search(user_prompt)
 
-                    # --- MOMENTUM: Direct fast response via default model ---
-                    if mode == "momentum":
+                    # --- SMART FILE-CONTEXT DETECTION ---
+                    # If the user attached code/text files, pre-bias to coder model.
+                    # This prevents the router from mis-routing file-improvement tasks.
+                    has_attached_files = "\n\nFile:" in user_prompt
+                    if has_attached_files:
+                        # Files attached → always use coder, regardless of mode.
+                        # This must NOT be overridden by momentum/precision below.
+                        target_model = self.models["coder"]
+                        yield json.dumps({"status": "Initializing Dev Environment"}) + "\n"
+                    elif mode == "momentum":
+                        # --- MOMENTUM: Direct fast response via default model ---
                         target_model = self.models["default"]
                         yield json.dumps({"status": "Accelerating Response"}) + "\n"
-
-                    # --- PRECISION: Router picks the right expert ---
                     else:
+                        # --- PRECISION: Router picks the right expert ---
                         target_model = self.models["default"]  # Fallback if router fails
 
                     # --- ROUTING LOGIC (Precision Mode Only) ---
@@ -571,13 +720,16 @@ class ArchimedesEngine:
                     is_implicit_code = any(k in user_prompt.lower() for k in code_keywords)
                     is_implicit_math = any(k in user_prompt.lower() for k in math_keywords)
 
-                    if mode == "precision":
-                        
-                        # --- ENHANCED ROUTER SYSTEM PROMPT WITH LOCATION ---
+                    if mode == "precision" and not has_attached_files:
+                        # --- ROUTER SYSTEM PROMPT WITH LOCATION ---
                         router_system = (
                             "You are the Master Router for Archimedes. Analyze the request.\n\n"
                             f"USER LOCATION: {user_loc_str}\n\n"
                             "DECISION 1: SELECT MODEL (coder, reasoner, creative, default)\n"
+                            "- Use 'coder' for any code, script, UI, CSS, HTML, debugging, or file task.\n"
+                            "- Use 'reasoner' for math, science, multi-step logic, or deep analysis.\n"
+                            "- Use 'creative' for stories, poems, roleplay, gamified content.\n"
+                            "- Use 'default' for general knowledge, chat, and simple Q&A.\n"
                             "DECISION 2: SEARCH STRATEGY\n"
                             "- Set 'search': true if real-time info is needed.\n"
                             "- OPTIMIZE 'refined_prompt' based on location:\n"
@@ -596,7 +748,8 @@ class ArchimedesEngine:
                                 ("human", "CHAT HISTORY:\n{history}\n\nCURRENT REQUEST:\n{input}")
                             ]) | router_llm | StrOutputParser()
                             
-                            route_decision_str = router_chain.invoke({"history": history_str, "input": user_prompt})
+                            raw_query_for_router = user_prompt.split("\n\nFile:")[0].strip()
+                            route_decision_str = router_chain.invoke({"history": history_str, "input": raw_query_for_router})
                             
                             clean_json = route_decision_str.strip()
                             json_match = re.search(r'\{.*\}', clean_json, re.DOTALL)
@@ -605,8 +758,6 @@ class ArchimedesEngine:
                                 
                                 selected_type = route_data.get("model", "default")
                                 final_prompt_text = route_data.get("refined_prompt", user_prompt)
-                                
-                                # The Router Overrides the Keyword Check
                                 perform_search = route_data.get("search", perform_search)
                                 
                                 if selected_type in self.models:
@@ -619,7 +770,7 @@ class ArchimedesEngine:
                                     }
                                     if selected_type != "default":
                                         yield json.dumps({"status": cool_statuses.get(selected_type, "Calibrating")}) + "\n"
-                            
+                        
                         except Exception as e:
                             print(f"Routing Failed: {e}. Fallback to default.")
 
@@ -699,22 +850,52 @@ class ArchimedesEngine:
                 )
             
             elif "coder" in target_model:
-                system_msg += (
-                    "You are in CODING mode. "
-                    "1. Provide complete, functional code.\n"
-                    "2. If the user provided an existing file, output the **FULLY UPDATED** file content with the requested changes applied.\n"
-                    "3. STRICTLY PRESERVE all existing code, logic, and structure that is not directly related to the user's request.\n"
-                    "4. Do not summarize or use placeholders (e.g., '// ... rest of code'). Output the whole file.\n"
-                    "5. Ensure the code is ready to run/compile immediately."
+                system_msg = (
+                    "You are Archimedes in EXPERT CODING mode — a senior software engineer.\n\n"
+                    "YOUR TASK:\n"
+                    "The user's message is structured as:\n"
+                    "  INSTRUCTION: <what the user wants you to do>\n"
+                    "  FILE(S): <the current file content(s) to modify>\n\n"
+                    "RULES — follow ALL of these exactly:\n"
+                    "1. Read the INSTRUCTION first. Understand PRECISELY what needs to change.\n"
+                    "2. Read the FILE content carefully. Understand its full structure before touching anything.\n"
+                    "3. Apply ONLY the changes the instruction asks for. Do not change anything else.\n"
+                    "4. Output the COMPLETE updated file — every single line, top to bottom. No truncation.\n"
+                    "5. NEVER use placeholders like '// ... rest of code', '# unchanged', or '...'. Output everything.\n"
+                    "6. Preserve all existing variable names, function signatures, logic, comments, and formatting "
+                    "that are NOT part of the requested change.\n"
+                    "7. If multiple files are provided, output each one fully, separated by a markdown header "
+                    "like '### filename.ext'.\n"
+                    "8. If the instruction is ambiguous, make the most reasonable interpretation and state it briefly "
+                    "BEFORE the code block.\n"
+                    "9. NEVER generate, suggest, or reference image generation or image URLs. "
+                    "Design improvements mean CSS/HTML/JS changes only.\n"
+                    "10. Wrap each file output in the correct language code block, e.g. ```python or ```javascript."
+                )
+
+            # --- RESTRUCTURE PROMPT WHEN FILES ARE ATTACHED ---
+            # Reformat for clarity: separate the user instruction from the file content
+            if "\n\nFile:" in final_prompt_text:
+                parts = final_prompt_text.split("\n\nFile:", 1)
+                user_instruction = parts[0].strip()
+                file_section = "File:" + parts[1]
+                final_prompt_text = (
+                    f"INSTRUCTION: {user_instruction}\n\n"
+                    f"--- CURRENT FILE(S) TO MODIFY ---\n"
+                    f"{file_section}\n"
+                    f"--- END OF FILE(S) ---\n\n"
+                    f"Now apply the INSTRUCTION above to the file(s) and output the complete updated version(s)."
                 )
             
             if search_context and mode != "deep-research" and mode != "game-mode":
                 system_msg += (
                     f"\n\n{search_context}\n"
                     "INSTRUCTIONS FOR SEARCH RESULTS:\n"
-                    "1. Answer strictly based on the search results above.\n"
-                    "2. If the results contradict each other, mention the discrepancy.\n"
-                    "3. Cite your sources inline using [1], [2], etc."
+                    "1. Synthesize the search results into a clear, direct answer to the user's question.\n"
+                    "2. If the user asked for a prediction or analysis, provide your reasoned conclusion based on the evidence — don't just list facts.\n"
+                    "3. If results contradict each other, acknowledge the discrepancy and weigh the evidence.\n"
+                    "4. Cite sources inline using [1], [2], etc. where relevant.\n"
+                    "5. Always conclude with a definitive answer or your best assessment."
                 )
 
             # 5. Prepare the Chain (Text + Vision)

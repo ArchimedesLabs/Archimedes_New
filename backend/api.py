@@ -581,6 +581,7 @@ def ask():
     mode = data.get("mode", "momentum")
     
     images = data.get("images", [])
+    image_edit = data.get("image_edit", False)
 
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
     
@@ -607,7 +608,8 @@ def ask():
                 mode, 
                 images, 
                 raw_history=history,
-                location_data=location_data  # <--- NEW
+                location_data=location_data,
+                image_edit=image_edit
             ):
                 if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"
