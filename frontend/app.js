@@ -132,12 +132,46 @@ function scrollToBottom() {
 document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
     await checkLoginStatus();
-    currentChatId = generateUUID();
-    currentChatTitle = "New Chat"; 
+
+    // --- URL ROUTING: load chat from URL if present ---
+    const urlMatch = window.location.pathname.match(/^\/chat\/([a-zA-Z0-9\-]+)$/);
+    if (urlMatch) {
+        currentChatId = urlMatch[1];
+        currentChatTitle = "New Chat";
+    } else {
+        currentChatId = generateUUID();
+        currentChatTitle = "New Chat";
+    }
     
     if (historyListEl) loadSidebar();
-    
-    loadMainGreeting();
+
+    // Try to restore chat from URL
+    if (urlMatch) {
+        let data = null;
+        try {
+            if (isLoggedIn) { const res = await fetch(`/api/history/${currentChatId}`); if (res.ok) data = await res.json(); }
+            else { const chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]"); data = chats.find(c => c.chatId === currentChatId); }
+        } catch(e) {}
+        if (data) {
+            chatHistory = data.history || [];
+            currentChatTitle = data.title || "New Chat";
+            if (messagesEl) {
+                messagesEl.innerHTML = "";
+                messagesEl.classList.remove("empty");
+                if (window._syncChipsBar) window._syncChipsBar(false);
+                chatHistory.forEach(msg => appendMessage(msg.content, msg.role, true, msg.sources));
+                scrollToBottom();
+            }
+            refreshCodeCanvas();
+        } else {
+            // Chat ID in URL not found — reset to fresh chat
+            currentChatId = generateUUID();
+            history.replaceState(null, '', '/');
+            loadMainGreeting();
+        }
+    } else {
+        loadMainGreeting();
+    }
     
     if (promptInput) promptInput.focus();
 
@@ -367,17 +401,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     function toggleArcadeUI(isActive) {
         if (isActive) {
-            // Note: We are NOT adding a body class here anymore to preserve the layout/background.
             if(promptInput) promptInput.placeholder = "Enter answer or move (e.g. 'A', '3', 'True')...";
         } else {
-            // Reset UI
             if (gameModeBtn) gameModeBtn.classList.remove("active");
             if (promptInput) promptInput.placeholder = "Ask Archimedes";
-            // Reset Global Mode
             currentMode = "momentum"; 
-            
-            // --- NEW: ENSURE WE REMOVE THE BODY CLASS ON DEACTIVATION ---
             document.body.classList.remove("arcade-active");
+            // Restore code canvas UI elements hidden by arcade mode
+            const ccHeader = document.getElementById("ccHeader"); if (ccHeader) ccHeader.style.display = '';
+            const codeCanvasList = document.getElementById("codeCanvasList"); if (codeCanvasList) codeCanvasList.style.display = 'none';
         }
     }
 
@@ -495,6 +527,8 @@ if (confirmDeleteBtn) {
 
             currentChatId = generateUUID();
             currentChatTitle = "New Chat";
+            document.title = "Archimedes";
+            history.replaceState(null, '', '/');
             lastGenerationState = 'none'; 
             isGenerating = false; 
             updateButtonState('idle'); 
@@ -738,7 +772,10 @@ async function loadSidebar() {
 
 async function saveCurrentChat(newTitle = null) {
     if(!currentChatId) return;
-    if (newTitle) currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim();
+    if (newTitle) {
+        currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim();
+        document.title = currentChatTitle;
+    }
     // Retrieve existing chat to preserve 'pinned' status if it exists
     let pinnedStatus = false;
     if (!isLoggedIn) {
@@ -786,10 +823,14 @@ async function loadConversation(chatId) {
         currentChatId = chatId;
         chatHistory = data.history || [];
         currentChatTitle = data.title || "New Chat";
+        document.title = currentChatTitle === "New Chat" ? "Archimedes" : currentChatTitle;
         attachedFiles = []; renderAttachments();
         
         // RESET BUFFER
         textBuffer = ""; renderedIndex = 0; activeSources = [];
+
+        // --- UPDATE URL ---
+        history.pushState(null, '', `/chat/${chatId}`);
 
         if(messagesEl) {
             messagesEl.innerHTML = "";
@@ -820,7 +861,9 @@ if(newBtn) {
         textBuffer = ""; renderedIndex = 0; activeSources = [];
         
         currentChatId = generateUUID(); currentChatTitle = "New Chat"; 
+        document.title = "Archimedes";
         Object.keys(_fileVersions).forEach(k => delete _fileVersions[k]);
+        history.pushState(null, '', '/');
         refreshCodeCanvas(); 
         if(promptInput) promptInput.focus();
         loadSidebar();
@@ -969,7 +1012,8 @@ function startSmoothReader() {
             
             // Render logic
             // Only update DOM if we are NOT in Game Mode (Game Mode handles its own rendering)
-            if (currentMode !== 'game-mode') {
+            // Also skip if buffer contains an image — the image was already rendered live during streaming.
+            if (currentMode !== 'game-mode' && !textToRender.includes('__IMG__:')) {
                 const streamContainer = document.getElementById("current-stream-container");
                 if (streamContainer) {
                     streamContainer.innerHTML = "";
@@ -1106,7 +1150,16 @@ async function onSubmit(e){
   } 
   else {
       let userDisplay = rawInput || (imageFiles.length > 0 ? "Analyze this image." : "Analyze the attached files.");
-      if (attachedFiles.length > 0) { const attNames = attachedFiles.map(f => f.name).join(', '); userDisplay += ` <br><span style="font-size:11px; opacity:0.7;">[Attached: ${attNames}]</span>`; }
+      if (attachedFiles.length > 0) {
+          const fileCardsHtml = attachedFiles.map(f => {
+              if (f.type === 'image' && f.content) {
+                  return `<div class="msg-file-card msg-file-image"><img src="${f.content}" alt="${f.name}"><span class="msg-file-name">${f.name}</span></div>`;
+              }
+              const ext = f.name.includes('.') ? f.name.split('.').pop().toUpperCase().slice(0, 4) : 'FILE';
+              return `<div class="msg-file-card msg-file-doc"><div class="msg-file-ext">${ext}</div><span class="msg-file-name">${f.name}</span></div>`;
+          }).join('');
+          userDisplay += `<div class="msg-file-cards">${fileCardsHtml}</div>`;
+      }
 
       // 1. ONLY show the user bubble if NOT in Game Mode
 // 1. If in Game Mode, CLEAR previous screen and DO NOT show user bubble
@@ -1118,8 +1171,22 @@ async function onSubmit(e){
           appendMessage(userDisplay, "user", false);
       }
       
-      chatHistory.push({ role: "user", content: enhancedPrompt });
+      chatHistory.push({ 
+          role: "user", 
+          // Store only the clean instruction + a note about attached files.
+          // The full file content is sent to the API as `prompt` but should NOT
+          // be stored in history — it bloats storage, breaks the display on reload,
+          // and needlessly re-sends thousands of tokens to the API on every subsequent turn.
+          content: rawInput 
+              ? rawInput + (textFiles.length > 0 ? `\n[Files: ${textFiles.map(f => f.name).join(', ')}]` : '')
+              : (imageFiles.length > 0 ? "Analyze the attached image." : "Analyze the attached files.")
+      });
       showEmptyState(false);
+
+      // --- UPDATE URL TO /chat/{id} ON FIRST MESSAGE ---
+      if (chatHistory.length === 1 && window.location.pathname === '/') {
+          history.replaceState(null, '', `/chat/${currentChatId}`);
+      }
 
       // Create Empty Bot Message
       botMsgDiv = appendMessage("", "bot", false);
@@ -1359,10 +1426,6 @@ async function onSubmit(e){
         }
     }
 
-    // Cleanup ID
-    const streamContainer = document.getElementById("current-stream-container");
-    if(streamContainer) streamContainer.removeAttribute("id");
-
     // Save History
     if (botMsgDiv) {
         if (isContinueCmd) {
@@ -1419,11 +1482,17 @@ async function onSubmit(e){
     // This guarantees the full reply is always visible — not just on reload.
     if (selectedMode !== 'game-mode') {
         const streamContainer = document.getElementById("current-stream-container");
-        if (streamContainer && textBuffer.length > 0) {
-            streamContainer.innerHTML = "";
-            streamContainer.appendChild(renderMessageContent(textBuffer, activeSources));
-            scrollToBottom();
-            refreshCodeCanvas(textBuffer);
+        if (streamContainer) {
+            if (textBuffer.length > 0 && !textBuffer.includes('__IMG__:')) {
+                streamContainer.innerHTML = "";
+                streamContainer.appendChild(renderMessageContent(textBuffer, activeSources));
+                scrollToBottom();
+                refreshCodeCanvas(textBuffer);
+            }
+            // Remove the ID here, AFTER the final render, so the element is
+            // always findable when needed. (Previously this was done inside the
+            // try block BEFORE finally ran, so the final render could never find it.)
+            streamContainer.removeAttribute("id");
         }
     }
     
@@ -1728,7 +1797,15 @@ function renderMessageContent(text, sources) {
   const remainder = text.slice(lastIndex);
   if (remainder) {
       const openBlockMatch = remainder.match(/```([^\n]*)\n?([\s\S]*)/);
-      if (openBlockMatch) { const beforeOpen = remainder.slice(0, openBlockMatch.index); if (beforeOpen) { const div = document.createElement("div"); div.innerHTML = formatText(beforeOpen, sources); frag.appendChild(div); } } 
+      if (openBlockMatch) {
+          // There's an opening ``` with no closing fence.
+          // Render any text before it normally, then render the code as a card.
+          const beforeOpen = remainder.slice(0, openBlockMatch.index);
+          if (beforeOpen.trim()) { const div = document.createElement("div"); div.innerHTML = formatText(beforeOpen, sources); frag.appendChild(div); }
+          const infoString = openBlockMatch[1] ? openBlockMatch[1].trim() : 'Code Snippet';
+          const code = openBlockMatch[2] ? openBlockMatch[2].trim() : '';
+          if (code) frag.appendChild(createInlineFileCard(infoString, code));
+      } 
       else { const div = document.createElement("div"); div.innerHTML = formatText(remainder, sources); frag.appendChild(div); }
   }
   return frag;
@@ -1952,50 +2029,127 @@ function addCopyButton(botMsgDiv) {
     });
     bar.appendChild(readBtn);
 
-    // ── 5. DOWNLOAD (image or text) ──────────────────────────
+    // ── 5. SHARE (dropdown: Export PDF, Copy Link, Download TXT, Download Image) ──
+    const shareWrapper = document.createElement('div');
+    shareWrapper.className = 'msg-share-wrapper';
+
     const shareBtn = document.createElement('button');
     shareBtn.className = 'msg-action-btn';
-    shareBtn.title = 'Download';
-    shareBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Download</span>`;
-    shareBtn.addEventListener('click', async () => {
+    shareBtn.title = 'Share';
+    shareBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="12 3 12 15"/><polyline points="8 7 12 3 16 7"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg><span>Share</span>`;
+
+    const shareDropdown = document.createElement('div');
+    shareDropdown.className = 'msg-share-dropdown';
+
+    const hasImage = () => {
         const img = botMsgDiv.querySelector('.message-content img[src]');
-        if (img && img.src && img.style.display !== 'none') {
-            // Download actual image via canvas → PNG blob → force-download
-            try {
-                const canvas = document.createElement('canvas');
-                canvas.width = img.naturalWidth || img.width;
-                canvas.height = img.naturalHeight || img.height;
-                canvas.getContext('2d').drawImage(img, 0, 0);
-                canvas.toBlob((blob) => {
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'archimedes-image.png';
-                    a.click();
-                    URL.revokeObjectURL(url);
-                }, 'image/png');
-            } catch (e) {
-                // Canvas cross-origin fallback — direct link download
-                const a = document.createElement('a');
-                a.href = img.src;
-                a.download = 'archimedes-image.png';
-                a.target = '_blank';
-                a.click();
-            }
-        } else {
-            // No image — download reply as .txt
-            const msgContent = botMsgDiv.querySelector('.message-content');
-            const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
-            const blob = new Blob([text], { type: 'text/plain' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'archimedes-reply.txt';
-            a.click();
-            URL.revokeObjectURL(url);
+        return img && img.src && img.style.display !== 'none' ? img : null;
+    };
+
+    // ── Option 1: Export to PDF ──
+    const pdfItem = document.createElement('button');
+    pdfItem.className = 'msg-share-item';
+    pdfItem.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg><span>Export to PDF</span>`;
+    pdfItem.addEventListener('click', () => {
+        shareDropdown.classList.remove('open');
+        const msgContent = botMsgDiv.querySelector('.message-content');
+        const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
+        const printWin = window.open('', '_blank', 'width=800,height=600');
+        if (!printWin) return;
+        printWin.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Archimedes Reply</title><style>body{font-family:Georgia,serif;max-width:700px;margin:40px auto;line-height:1.7;color:#1a1a1a;font-size:15px;}h1{font-size:18px;color:#4d6bfe;border-bottom:2px solid #4d6bfe;padding-bottom:8px;margin-bottom:20px;}pre{background:#f4f4f4;padding:12px;border-radius:6px;white-space:pre-wrap;word-break:break-word;}@media print{body{margin:20px;}}</style></head><body><h1>Archimedes</h1><pre>${text.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</pre></body></html>`);
+        printWin.document.close();
+        printWin.focus();
+        setTimeout(() => { printWin.print(); printWin.close(); }, 400);
+    });
+
+    // ── Option 2: Copy Share Link ──
+    const linkItem = document.createElement('button');
+    linkItem.className = 'msg-share-item';
+    linkItem.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>Copy Chat Link</span>`;
+    linkItem.addEventListener('click', async () => {
+        shareDropdown.classList.remove('open');
+        const url = window.location.href;
+        try {
+            await navigator.clipboard.writeText(url);
+            linkItem.querySelector('span').textContent = 'Link Copied!';
+            setTimeout(() => { linkItem.querySelector('span').textContent = 'Copy Chat Link'; }, 2000);
+        } catch (e) {
+            prompt('Copy this link:', url);
         }
     });
-    bar.appendChild(shareBtn);
+
+    // ── Option 3: Download as TXT ──
+    const txtItem = document.createElement('button');
+    txtItem.className = 'msg-share-item';
+    txtItem.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Download as .txt</span>`;
+    txtItem.addEventListener('click', () => {
+        shareDropdown.classList.remove('open');
+        const msgContent = botMsgDiv.querySelector('.message-content');
+        const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
+        const blob = new Blob([text], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'archimedes-reply.txt';
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+
+    // ── Option 4: Download Image (only shown when image is present) ──
+    const imgItem = document.createElement('button');
+    imgItem.className = 'msg-share-item msg-share-img-item';
+    imgItem.style.display = 'none';
+    imgItem.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>Download Image</span>`;
+    imgItem.addEventListener('click', async () => {
+        shareDropdown.classList.remove('open');
+        const img = hasImage();
+        if (!img) return;
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            canvas.getContext('2d').drawImage(img, 0, 0);
+            canvas.toBlob((blob) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'archimedes-image.png';
+                a.click();
+                URL.revokeObjectURL(url);
+            }, 'image/png');
+        } catch (e) {
+            const a = document.createElement('a');
+            a.href = img.src;
+            a.download = 'archimedes-image.png';
+            a.target = '_blank';
+            a.click();
+        }
+    });
+
+    shareDropdown.appendChild(pdfItem);
+    shareDropdown.appendChild(linkItem);
+    shareDropdown.appendChild(txtItem);
+    shareDropdown.appendChild(imgItem);
+
+    // Toggle dropdown on button click
+    shareBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // Show/hide image download option dynamically
+        const img = hasImage();
+        imgItem.style.display = img ? 'flex' : 'none';
+        // Close any other open share dropdowns
+        document.querySelectorAll('.msg-share-dropdown.open').forEach(d => { if (d !== shareDropdown) d.classList.remove('open'); });
+        shareDropdown.classList.toggle('open');
+    });
+
+    // Close on outside click
+    document.addEventListener('click', (e) => {
+        if (!shareWrapper.contains(e.target)) shareDropdown.classList.remove('open');
+    });
+
+    shareWrapper.appendChild(shareBtn);
+    shareWrapper.appendChild(shareDropdown);
+    bar.appendChild(shareWrapper);
 
     botMsgDiv.appendChild(bar);
 }
@@ -2227,214 +2381,215 @@ if (fixBtn) {
         }, 1600);
     });
 }
-function refreshCodeCanvas(streamingContent = null) {
-    if (!codeCanvasList) return;
-    
-    // --- ARCADE MODE FIX: DISABLE CODE CANVAS CLEARING ---
-    if (currentMode === 'game-mode') {
-        return; 
-    }
+// ─────────────────────────────────────────────────────────
+// CODE CANVAS — Claude-style artifact panel
+// ─────────────────────────────────────────────────────────
+let _ccBlocks = [];       // parsed file blocks for current session
+let _ccActiveIdx = 0;     // which tab is showing
+let _ccIsPreview = false; // preview vs code mode
 
-    // ── 1. Collect all code blocks ──────────────────────────────────
+const LANG_LABEL = {
+    javascript:'JavaScript', js:'JavaScript', ts:'TypeScript', typescript:'TypeScript',
+    python:'Python', py:'Python', html:'HTML', css:'CSS', json:'JSON',
+    bash:'Bash', sh:'Shell', sql:'SQL', java:'Java', cpp:'C++', c:'C',
+    go:'Go', rust:'Rust', ruby:'Ruby', php:'PHP', swift:'Swift', kotlin:'Kotlin',
+    txt:'Plain text', plaintext:'Plain text', xml:'XML', yaml:'YAML', md:'Markdown'
+};
+
+const EXT_LANG = {
+    js:'javascript', ts:'typescript', py:'python', html:'html', css:'css',
+    json:'json', sh:'bash', bash:'bash', sql:'sql', java:'java', cpp:'cpp',
+    go:'go', rs:'rust', rb:'ruby', php:'php', swift:'swift', kt:'kotlin',
+    xml:'xml', yaml:'yaml', yml:'yaml', md:'md', txt:'plaintext'
+};
+
+function _ccGetLang(block) {
+    if (block.lang && block.lang !== 'txt' && block.lang !== 'plaintext') return block.lang.toLowerCase();
+    if (block.name && block.name.includes('.')) {
+        const ext = block.name.split('.').pop().toLowerCase();
+        return EXT_LANG[ext] || ext;
+    }
+    return 'plaintext';
+}
+
+function _ccMakeLineNums(code) {
+    const lines = code.split('\n');
+    return lines.map((_, i) => `<span>${i + 1}</span>`).join('');
+}
+
+function _ccRenderActive() {
+    const block = _ccBlocks[_ccActiveIdx];
+    if (!block) return;
+
+    const lang = _ccGetLang(block);
+    const isHtml = lang === 'html';
+    const label = LANG_LABEL[lang] || lang.charAt(0).toUpperCase() + lang.slice(1);
+
+    // Update lang badge
+    const badge = document.getElementById('ccLangBadge');
+    if (badge) badge.textContent = label;
+
+    // Show / hide preview toggle
+    const prevToggle = document.getElementById('ccPreviewToggle');
+    if (prevToggle) prevToggle.style.display = isHtml ? 'flex' : 'none';
+
+    // Show footer
+    const footer = document.getElementById('ccFooter');
+    if (footer) footer.style.display = 'flex';
+
+    // Hide empty state
+    const empty = document.getElementById('ccEmpty');
+    if (empty) empty.style.display = 'none';
+
+    if (_ccIsPreview && isHtml) {
+        // Show iframe preview
+        const frame = document.getElementById('ccPreviewFrame');
+        const wrap = document.getElementById('ccCodeWrap');
+        if (wrap) wrap.style.display = 'none';
+        if (frame) {
+            frame.style.display = 'block';
+            frame.srcdoc = block.code;
+        }
+    } else {
+        // Show code
+        const frame = document.getElementById('ccPreviewFrame');
+        const wrap = document.getElementById('ccCodeWrap');
+        if (frame) frame.style.display = 'none';
+        if (wrap) wrap.style.display = 'flex';
+
+        const codeEl = document.getElementById('ccCode');
+        const lineNums = document.getElementById('ccLineNums');
+        const pre = document.getElementById('ccPre');
+
+        if (codeEl && lineNums) {
+            codeEl.className = `language-${lang}`;
+            codeEl.textContent = block.code;
+            lineNums.innerHTML = _ccMakeLineNums(block.code);
+            if (window.hljs) { try { hljs.highlightElement(codeEl); } catch(e) {} }
+        }
+    }
+}
+
+function _ccRenderTabs() {
+    const tabBar = document.getElementById('ccTabs');
+    if (!tabBar) return;
+    tabBar.innerHTML = '';
+    _ccBlocks.forEach((block, i) => {
+        const tab = document.createElement('div');
+        const lang = _ccGetLang(block);
+        tab.className = `cc-tab lang-${lang}${i === _ccActiveIdx ? ' active' : ''}`;
+        tab.innerHTML = `<span class="cc-tab-dot"></span>${block.name}`;
+        tab.onclick = () => { _ccActiveIdx = i; _ccIsPreview = false; _ccRenderTabs(); _ccRenderActive(); _ccUpdatePreviewBtn(); };
+        tabBar.appendChild(tab);
+    });
+}
+
+function _ccUpdatePreviewBtn() {
+    const btn = document.getElementById('ccPreviewToggle');
+    if (!btn) return;
+    const block = _ccBlocks[_ccActiveIdx];
+    const lang = block ? _ccGetLang(block) : '';
+    btn.style.display = lang === 'html' ? 'flex' : 'none';
+    btn.classList.toggle('active', _ccIsPreview);
+    const label = btn.querySelector('span');
+    if (label) label.textContent = _ccIsPreview ? 'Code' : 'Preview';
+}
+
+function refreshCodeCanvas(streamingContent = null) {
+    if (!document.getElementById('ccBody')) return;
+    if (currentMode === 'game-mode') return;
+
     const blocks = [];
     const codeBlockRegex = /```([^\n]*)\n?([\s\S]*?)```/g;
-    chatHistory.forEach(msg => { if (msg.role === 'bot') { let match; codeBlockRegex.lastIndex = 0; while ((match = codeBlockRegex.exec(msg.content)) !== null) { parseAndPushBlock(match, blocks); } } });
-    if (streamingContent) { let match; codeBlockRegex.lastIndex = 0; while ((match = codeBlockRegex.exec(streamingContent)) !== null) { parseAndPushBlock(match, blocks); } }
-
-    const tabsEl  = document.getElementById('ccTabs');
-    const ccFilename = document.getElementById('ccFilename');
-    const ccLangBadge = document.getElementById('ccLangBadge');
-    const ccViewToggle = document.getElementById('ccViewToggle');
-    const ccCodeViewBtn = document.getElementById('ccCodeViewBtn');
-    const ccPreviewViewBtn = document.getElementById('ccPreviewViewBtn');
-    const ccCopyBtn = document.getElementById('ccCopyBtn');
-    const ccDownloadBtn = document.getElementById('ccDownloadBtn');
-    const ccCloseBtn = document.getElementById('ccCloseBtn');
-
-    // Wire close button (idempotent)
-    if (ccCloseBtn && !ccCloseBtn._wired) {
-        ccCloseBtn._wired = true;
-        ccCloseBtn.addEventListener('click', () => {
-            if (codeCanvas) codeCanvas.classList.add('collapsed');
-            if (openCodeCanvasBtn) openCodeCanvasBtn.classList.remove('active');
-        });
+    chatHistory.forEach(msg => {
+        if (msg.role === 'bot') {
+            let match; codeBlockRegex.lastIndex = 0;
+            while ((match = codeBlockRegex.exec(msg.content)) !== null) parseAndPushBlock(match, blocks);
+        }
+    });
+    if (streamingContent) {
+        let match; codeBlockRegex.lastIndex = 0;
+        while ((match = codeBlockRegex.exec(streamingContent)) !== null) parseAndPushBlock(match, blocks);
     }
 
-    // ── 2. Empty state ────────────────────────────────────────────────
     if (blocks.length === 0) {
-        if (tabsEl) tabsEl.innerHTML = '';
-        if (ccFilename) ccFilename.textContent = 'Code Canvas';
-        if (ccLangBadge) { ccLangBadge.textContent = ''; ccLangBadge.style.display = 'none'; }
-        if (ccViewToggle) ccViewToggle.style.display = 'none';
-        codeCanvasList.innerHTML = `
-          <div class="cc-empty">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="16 18 22 12 16 6"></polyline>
-              <polyline points="8 6 2 12 8 18"></polyline>
-            </svg>
-            <p>No code generated yet</p>
-          </div>`;
+        // Reset to empty state
+        _ccBlocks = [];
+        const tabBar = document.getElementById('ccTabs'); if (tabBar) tabBar.innerHTML = '';
+        const empty = document.getElementById('ccEmpty'); if (empty) empty.style.display = 'flex';
+        const wrap = document.getElementById('ccCodeWrap'); if (wrap) wrap.style.display = 'none';
+        const frame = document.getElementById('ccPreviewFrame'); if (frame) frame.style.display = 'none';
+        const footer = document.getElementById('ccFooter'); if (footer) footer.style.display = 'none';
+        const prevToggle = document.getElementById('ccPreviewToggle'); if (prevToggle) prevToggle.style.display = 'none';
         return;
     }
 
-    // Open canvas if not already open
-    if (codeCanvas && codeCanvas.classList.contains("collapsed") && blocks.length > 0) {
+    // Auto-open panel when code first appears
+    if (codeCanvas && codeCanvas.classList.contains('collapsed') && blocks.length > 0) {
         if (window.innerWidth > 768 && openCodeCanvasBtn) openCodeCanvasBtn.click();
     }
 
-    // ── 3. Determine active tab (persist across refreshes) ───────────
-    const prevActive = codeCanvasList._activeTabName;
-    const activeBlock = blocks.find(b => b.name === prevActive) || blocks[blocks.length - 1];
-    codeCanvasList._activeTabName = activeBlock.name;
+    // If the active file still exists, keep it; otherwise reset to last block
+    const prevName = _ccBlocks[_ccActiveIdx]?.name;
+    _ccBlocks = blocks;
+    const sameIdx = blocks.findIndex(b => b.name === prevName);
+    _ccActiveIdx = sameIdx >= 0 ? sameIdx : blocks.length - 1;
 
-    // ── 4. Build tabs ─────────────────────────────────────────────────
-    if (tabsEl) {
-        tabsEl.innerHTML = '';
-        if (blocks.length > 1) {
-            blocks.forEach(block => {
-                const tab = document.createElement('button');
-                tab.className = 'cc-tab' + (block.name === activeBlock.name ? ' active' : '');
-                tab.innerHTML = `<span class="cc-tab-dot"></span>${escapeHtml(block.name)}`;
-                tab.addEventListener('click', () => {
-                    codeCanvasList._activeTabName = block.name;
-                    renderActivePane(block);
-                    tabsEl.querySelectorAll('.cc-tab').forEach(t => t.classList.toggle('active', t === tab));
-                });
-                tabsEl.appendChild(tab);
-            });
-        }
-    }
+    _ccRenderTabs();
+    _ccRenderActive();
+    _ccUpdatePreviewBtn();
+}
 
-    // ── 5. Helper: render the active pane ────────────────────────────
-    function renderActivePane(block) {
-        const isHtml = /html?/i.test(block.lang) || /\.html?$/i.test(block.name);
-        const langLabel = getLangLabel(block.lang, block.name);
-
-        // Update header meta
-        if (ccFilename) ccFilename.textContent = block.name;
-        if (ccLangBadge) { ccLangBadge.textContent = langLabel; ccLangBadge.style.display = ''; }
-
-        // Toggle preview button visibility
-        if (ccViewToggle) ccViewToggle.style.display = isHtml ? '' : 'none';
-
-        // Diff stats
-        const prevCode = _fileVersions[block.name] || null;
-        const { added: cAdded, deleted: cDeleted } = computeLineDiff(prevCode, block.code);
-        _fileVersions[block.name] = block.code;
-
-        // Wire copy button
-        if (ccCopyBtn) {
-            ccCopyBtn.onclick = async () => {
-                try { await navigator.clipboard.writeText(block.code); } catch(e) {}
-                ccCopyBtn.classList.add('copied');
-                const origSvg = ccCopyBtn.innerHTML;
-                ccCopyBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span class="cc-tooltip">Copied!</span>`;
-                setTimeout(() => { ccCopyBtn.innerHTML = origSvg; ccCopyBtn.classList.remove('copied'); }, 2000);
-            };
-        }
-
-        // Wire download button
-        if (ccDownloadBtn) {
-            ccDownloadBtn.onclick = () => {
-                const blob = new Blob([block.code], { type: 'text/plain' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url; a.download = block.name;
-                document.body.appendChild(a); a.click();
-                document.body.removeChild(a); URL.revokeObjectURL(url);
-            };
-        }
-
-        // Render pane
-        codeCanvasList.innerHTML = '';
-        const pane = document.createElement('div');
-        pane.className = 'cc-pane active';
-
-        // ── Code view ────────────────────────────────────────────────
-        const codeView = document.createElement('div');
-        codeView.className = 'cc-code-view';
-
-        // Line numbers
-        const lineNums = document.createElement('div');
-        lineNums.className = 'cc-line-nums';
-        const lines = block.code.split('\n');
-        lines.forEach((_, i) => {
-            const s = document.createElement('span');
-            s.textContent = i + 1;
-            lineNums.appendChild(s);
+// ── Wire up close, preview toggle, copy, download ──
+document.addEventListener('DOMContentLoaded', () => {
+    // Close button
+    const closeBtn = document.getElementById('ccCloseBtn');
+    if (closeBtn && openCodeCanvasBtn) {
+        closeBtn.addEventListener('click', () => {
+            if (!codeCanvas.classList.contains('collapsed')) openCodeCanvasBtn.click();
         });
-
-        // Code
-        const codeInner = document.createElement('div');
-        codeInner.className = 'cc-code-inner';
-        const pre = document.createElement('pre');
-        const codeEl = document.createElement('code');
-        let langClass = 'plaintext';
-        if (block.lang && block.lang !== 'txt') langClass = block.lang.toLowerCase();
-        else if (block.name && block.name.includes('.')) {
-            const ext = block.name.split('.').pop().toLowerCase();
-            const langMap = { 'js': 'javascript', 'py': 'python', 'html': 'xml', 'css': 'css', 'ts': 'typescript', 'tsx': 'typescript', 'jsx': 'javascript', 'sh': 'bash', 'json': 'json', 'md': 'markdown', 'txt': 'plaintext' };
-            langClass = langMap[ext] || ext;
-        }
-        codeEl.className = `language-${langClass}`;
-        codeEl.textContent = block.code;
-        pre.appendChild(codeEl);
-        codeInner.appendChild(pre);
-        if (window.hljs) try { hljs.highlightElement(codeEl); } catch(e) {}
-
-        codeView.appendChild(lineNums);
-        codeView.appendChild(codeInner);
-        pane.appendChild(codeView);
-
-        // ── Preview view (HTML only) ──────────────────────────────────
-        if (isHtml) {
-            const previewView = document.createElement('div');
-            previewView.className = 'cc-preview-view';
-            previewView.style.display = 'none';
-
-            const iframe = document.createElement('iframe');
-            iframe.sandbox = 'allow-scripts allow-same-origin';
-            iframe.srcdoc = block.code;
-            previewView.appendChild(iframe);
-
-            const previewBar = document.createElement('div');
-            previewBar.className = 'cc-preview-bar';
-            previewBar.innerHTML = `<span class="cc-preview-label">Live Preview</span>`;
-            const refreshBtn = document.createElement('button');
-            refreshBtn.className = 'cc-refresh-btn';
-            refreshBtn.title = 'Refresh preview';
-            refreshBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>`;
-            refreshBtn.onclick = () => { iframe.srcdoc = ''; setTimeout(() => iframe.srcdoc = block.code, 50); };
-            previewBar.appendChild(refreshBtn);
-            previewView.appendChild(previewBar);
-            pane.appendChild(previewView);
-
-            // View toggle logic
-            let showingPreview = false;
-            const syncToggle = () => {
-                codeView.style.display = showingPreview ? 'none' : '';
-                previewView.style.display = showingPreview ? '' : 'none';
-                if (ccCodeViewBtn) ccCodeViewBtn.classList.toggle('active', !showingPreview);
-                if (ccPreviewViewBtn) ccPreviewViewBtn.classList.toggle('active', showingPreview);
-            };
-            if (ccCodeViewBtn) ccCodeViewBtn.onclick = () => { showingPreview = false; syncToggle(); };
-            if (ccPreviewViewBtn) ccPreviewViewBtn.onclick = () => { showingPreview = true; syncToggle(); };
-        }
-
-        codeCanvasList.appendChild(pane);
     }
 
-    renderActivePane(activeBlock);
-}
+    // Preview toggle
+    const prevToggle = document.getElementById('ccPreviewToggle');
+    if (prevToggle) {
+        prevToggle.addEventListener('click', () => {
+            _ccIsPreview = !_ccIsPreview;
+            _ccRenderActive();
+            _ccUpdatePreviewBtn();
+        });
+    }
 
-// Returns a display-friendly language label
-function getLangLabel(lang, name) {
-    const map = { 'js': 'JavaScript', 'javascript': 'JavaScript', 'ts': 'TypeScript', 'typescript': 'TypeScript', 'py': 'Python', 'python': 'Python', 'html': 'HTML', 'xml': 'HTML', 'css': 'CSS', 'json': 'JSON', 'bash': 'Bash', 'sh': 'Shell', 'md': 'Markdown', 'jsx': 'React JSX', 'tsx': 'React TSX', 'sql': 'SQL', 'go': 'Go', 'rs': 'Rust', 'rust': 'Rust', 'c': 'C', 'cpp': 'C++', 'java': 'Java', 'rb': 'Ruby', 'ruby': 'Ruby', 'php': 'PHP', 'swift': 'Swift', 'kt': 'Kotlin', 'plaintext': 'Text', 'txt': 'Text' };
-    const key = (lang || '').toLowerCase();
-    if (map[key]) return map[key];
-    if (name && name.includes('.')) { const ext = name.split('.').pop().toLowerCase(); if (map[ext]) return map[ext]; }
-    return lang || 'Code';
-}
+    // Copy button
+    const copyBtn = document.getElementById('ccCopyBtn');
+    if (copyBtn) {
+        copyBtn.addEventListener('click', async () => {
+            const block = _ccBlocks[_ccActiveIdx];
+            if (!block) return;
+            try {
+                await navigator.clipboard.writeText(block.code);
+                copyBtn.classList.add('copied');
+                const orig = copyBtn.innerHTML;
+                copyBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Copied!`;
+                setTimeout(() => { copyBtn.classList.remove('copied'); copyBtn.innerHTML = orig; }, 2000);
+            } catch(e) {}
+        });
+    }
+
+    // Download button
+    const dlBtn = document.getElementById('ccDownloadBtn');
+    if (dlBtn) {
+        dlBtn.addEventListener('click', () => {
+            const block = _ccBlocks[_ccActiveIdx];
+            if (!block) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([block.code], { type: 'text/plain' }));
+            a.download = block.name.includes('.') ? block.name : block.name + '.txt';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        });
+    }
+});
 function parseAndPushBlock(match, blocksArray) {
     const infoLine = match[1] ? match[1].trim() : "Snippet";
     const code = match[2];
@@ -2588,7 +2743,10 @@ async function renameChat(chat, newTitle) {
         }
     }
     
-    if (currentChatId === chat.chatId) currentChatTitle = newTitle;
+    if (currentChatId === chat.chatId) {
+        currentChatTitle = newTitle;
+        document.title = newTitle;
+    }
     loadSidebar();
 }
 
@@ -2624,9 +2782,19 @@ function renderArcadeGame(data, container) {
 
   // 3. CLEAR PREVIOUS CONTENTS
   container.innerHTML = ""; 
+  // For arcade mode, we take over the entire cc-body and hide the code UI
+  const ccBody = document.getElementById("ccBody");
+  const ccHeader = document.getElementById("ccHeader");
+  const ccFooter = document.getElementById("ccFooter");
   const rightSidebarContent = document.getElementById("codeCanvasList");
-  // Only clear right sidebar if we are NOT performing an optimistic update
-  if (rightSidebarContent && !data._isOptimistic) rightSidebarContent.innerHTML = ""; 
+  if (ccBody && !data._isOptimistic) {
+      // Hide normal code UI, show legacy list for arcade
+      const ccEmpty = document.getElementById("ccEmpty"); if (ccEmpty) ccEmpty.style.display = 'none';
+      const ccWrap = document.getElementById("ccCodeWrap"); if (ccWrap) ccWrap.style.display = 'none';
+      if (rightSidebarContent) { rightSidebarContent.style.display = 'block'; rightSidebarContent.innerHTML = ""; }
+      if (ccFooter) ccFooter.style.display = 'none';
+      if (ccHeader) ccHeader.style.display = 'none';
+  }
 
   hideThinkingBlock();
 
@@ -4691,4 +4859,249 @@ function _sdMarkdown(text) {
         .replace(/(.)$/s, "$1</p>");
 }
 
+/* ============================================================ */
+
+/* ============================================================
+   CONTENT CREATOR WIZARD
+   Self-contained wizard that collects platform, channel/niche info
+   and fires a content-creator mode request to Archimedes.
+   ============================================================ */
+
+(function () {
+    // --- DOM refs ---
+    const wizardOverlay      = document.getElementById('contentWizard');
+    const cwCloseBtn         = document.getElementById('cwCloseBtn');
+    const cwStep0            = document.getElementById('cwStep0');
+    const cwStep1            = document.getElementById('cwStep1');
+    const cwStep2a           = document.getElementById('cwStep2a');
+    const cwStep2b           = document.getElementById('cwStep2b');
+    const cwStep3            = document.getElementById('cwStep3');
+    const cwPickYouTube      = document.getElementById('cwPickYouTube');
+    const cwPickInstagram    = document.getElementById('cwPickInstagram');
+    const cwBackFromStep1    = document.getElementById('cwBackFromStep1');
+    const cwHasChannel       = document.getElementById('cwHasChannel');
+    const cwNoChannel        = document.getElementById('cwNoChannel');
+    const cwBackFromLink     = document.getElementById('cwBackFromLink');
+    const cwBackFromNiche    = document.getElementById('cwBackFromNiche');
+    const cwBackFromFormat   = document.getElementById('cwBackFromFormat');
+    const cwChannelUrl       = document.getElementById('cwChannelUrl');
+    const cwNicheInput       = document.getElementById('cwNicheInput');
+    const cwNextFromChannel  = document.getElementById('cwNextFromChannel');
+    const cwNextFromNiche    = document.getElementById('cwNextFromNiche');
+    const cwFormatCustom     = document.getElementById('cwFormatCustom');
+    const cwGenCustomFormat  = document.getElementById('cwGenerateCustomFormat');
+    const cwFormatGrid       = document.getElementById('cwFormatGrid');
+    const contentChip        = document.getElementById('contentIdeasChip');
+
+    if (!wizardOverlay) return;
+
+    // Platform state
+    let _platform = 'youtube'; // 'youtube' | 'instagram'
+    // Tracks which step preceded Step 3 (for back navigation)
+    let _prevStep3 = cwStep2b;
+
+    // --- Platform format chip definitions ---
+    const FORMAT_CHIPS = {
+        youtube: [
+            { icon: '🩳', label: 'Shorts',     dur: '5 – 60 sec',  format: 'YouTube Shorts (5–60 seconds) — hook + single punchy point + instant CTA, vertical format' },
+            { icon: '📱', label: 'Short-form',  dur: '1 – 5 min',   format: 'short-form YouTube video (1–5 minutes) — quick tip or story, tight editing, fast pace' },
+            { icon: '🎬', label: 'Standard',    dur: '5 – 20 min',  format: 'standard YouTube video (5–20 minutes) — intro, 3-5 main sections, outro' },
+            { icon: '📺', label: 'Long-form',   dur: '20 – 60 min', format: 'long-form YouTube video (20–60 minutes) — deep storytelling, multiple chapters, strong retention arc' },
+            { icon: '🎙️', label: 'Deep-dive',  dur: '60+ min',     format: 'deep-dive / documentary-style YouTube video (60+ minutes) — exhaustive coverage, multi-act structure, super fans' },
+        ],
+        instagram: [
+            { icon: '⚡', label: 'Reel',        dur: '7 – 30 sec',  format: 'Instagram Reel (7–30 seconds) — fast hook, single idea, trending audio, vertical format' },
+            { icon: '🎞️', label: 'Long Reel',  dur: '30 – 90 sec', format: 'Instagram Reel (30–90 seconds) — story arc, B-roll montage, strong CTA at end' },
+            { icon: '🖼️', label: 'Carousel',   dur: '5 – 10 slides', format: 'Instagram Carousel post (5–10 slides) — edu-tainment format, swipe-worthy hook slide, save-worthy value' },
+            { icon: '📸', label: 'Single Post', dur: '1 image',     format: 'Instagram single-image post — bold visual, punchy caption, hashtag strategy' },
+            { icon: '📡', label: 'Story Series', dur: '3 – 7 frames', format: 'Instagram Story series (3–7 frames) — interactive polls/quizzes, behind-the-scenes, link-in-bio CTA' },
+        ],
+    };
+
+    // --- Render format chips for active platform ---
+    function renderFormatChips() {
+        if (!cwFormatGrid) return;
+        cwFormatGrid.innerHTML = '';
+        const chips = FORMAT_CHIPS[_platform] || FORMAT_CHIPS.youtube;
+        chips.forEach(({ icon, label, dur, format }) => {
+            const btn = document.createElement('button');
+            btn.className = 'cw-format-chip';
+            btn.dataset.format = format;
+            btn.innerHTML = `<span class="cw-fmt-icon">${icon}</span><span class="cw-fmt-label">${label}</span><span class="cw-fmt-dur">${dur}</span>`;
+            btn.addEventListener('click', () => {
+                cwFormatGrid.querySelectorAll('.cw-format-chip').forEach(c => c.classList.remove('selected'));
+                btn.classList.add('selected');
+                setTimeout(() => fireRequest(btn.dataset.format), 180);
+            });
+            cwFormatGrid.appendChild(btn);
+        });
+    }
+
+    // --- Update UI text for chosen platform ---
+    function applyPlatformUI() {
+        const isIG = _platform === 'instagram';
+        // Step 1
+        const step1Q = document.getElementById('cwStep1Question');
+        if (step1Q) step1Q.textContent = isIG
+            ? 'Do you already have an Instagram account?'
+            : 'Do you already have a YouTube channel?';
+        const step1Sub = document.getElementById('cwStep1Subtitle');
+        if (step1Sub) step1Sub.textContent = isIG
+            ? 'Archimedes can tailor ideas to your existing posts'
+            : 'Archimedes can tailor ideas to your existing content';
+        // Step 2a
+        const s2aTitle = document.getElementById('cwStep2aTitle');
+        if (s2aTitle) s2aTitle.textContent = isIG ? 'Your Instagram' : 'Your Channel';
+        const s2aSub = document.getElementById('cwStep2aSubtitle');
+        if (s2aSub) s2aSub.textContent = isIG
+            ? 'Archimedes will analyse your top posts & match them with what\'s trending right now'
+            : 'Archimedes will analyse your top videos & match them with what\'s trending right now';
+        if (cwChannelUrl) {
+            cwChannelUrl.placeholder = isIG
+                ? 'https://instagram.com/yourusername'
+                : 'https://youtube.com/@YourChannel';
+            cwChannelUrl.type = isIG ? 'text' : 'url';
+        }
+        // Step 3
+        const s3Title = document.getElementById('cwStep3Title');
+        if (s3Title) s3Title.textContent = isIG ? 'Content Format' : 'Video Format';
+        const s3Sub = document.getElementById('cwStep3Subtitle');
+        if (s3Sub) s3Sub.textContent = isIG
+            ? 'Pick your format — Archimedes will shape the entire idea around it'
+            : 'Pick your typical length — Archimedes will shape the entire idea around it';
+        if (cwFormatCustom) cwFormatCustom.placeholder = isIG
+            ? 'e.g. "15 sec Reel", "5-slide carousel"…'
+            : 'e.g. "5-10 seconds", "8 minutes"…';
+        renderFormatChips();
+    }
+
+    // --- Open / Close ---
+    function openWizard() {
+        showStep(cwStep0);
+        _prevStep3 = cwStep2b;
+        _platform = 'youtube';
+        wizardOverlay.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+        if (cwFormatCustom) cwFormatCustom.value = '';
+        if (cwChannelUrl) cwChannelUrl.value = '';
+        if (cwNicheInput) cwNicheInput.value = '';
+    }
+    function closeWizard() {
+        wizardOverlay.style.display = 'none';
+        document.body.style.overflow = '';
+        if (cwChannelUrl) cwChannelUrl.value = '';
+        if (cwNicheInput)  cwNicheInput.value  = '';
+        if (cwFormatCustom) cwFormatCustom.value = '';
+        if (cwFormatGrid) cwFormatGrid.querySelectorAll('.cw-format-chip').forEach(c => c.classList.remove('selected'));
+    }
+
+    function showStep(step) {
+        [cwStep0, cwStep1, cwStep2a, cwStep2b, cwStep3].forEach(s => { if (s) s.style.display = 'none'; });
+        if (step) step.style.display = 'flex';
+    }
+
+    // --- Chip click → open wizard ---
+    if (contentChip) {
+        contentChip.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openWizard();
+        });
+    }
+
+    const chipsBar = document.getElementById('promptChipsBar');
+    if (chipsBar) {
+        chipsBar.addEventListener('click', (e) => {
+            const chip = e.target.closest('#contentIdeasChip');
+            if (chip) { e.stopImmediatePropagation(); openWizard(); }
+        }, true);
+    }
+
+    // Close on overlay click / X / Escape
+    if (cwCloseBtn) cwCloseBtn.addEventListener('click', closeWizard);
+    wizardOverlay.addEventListener('click', (e) => { if (e.target === wizardOverlay) closeWizard(); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && wizardOverlay.style.display === 'flex') closeWizard();
+    });
+
+    // --- Step 0: Platform selection ---
+    if (cwPickYouTube) cwPickYouTube.addEventListener('click', () => {
+        _platform = 'youtube';
+        applyPlatformUI();
+        showStep(cwStep1);
+    });
+    if (cwPickInstagram) cwPickInstagram.addEventListener('click', () => {
+        _platform = 'instagram';
+        applyPlatformUI();
+        showStep(cwStep1);
+    });
+
+    // --- Step 1 navigation ---
+    if (cwBackFromStep1) cwBackFromStep1.addEventListener('click', () => showStep(cwStep0));
+    if (cwHasChannel) cwHasChannel.addEventListener('click', () => showStep(cwStep2a));
+    if (cwNoChannel)  cwNoChannel.addEventListener('click',  () => showStep(cwStep2b));
+
+    // --- Step 2a navigation ---
+    if (cwBackFromLink) cwBackFromLink.addEventListener('click', () => showStep(cwStep1));
+    if (cwChannelUrl)   cwChannelUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') cwNextFromChannel && cwNextFromChannel.click(); });
+    if (cwNextFromChannel) {
+        cwNextFromChannel.addEventListener('click', () => {
+            if (!cwChannelUrl || !cwChannelUrl.value.trim()) { cwChannelUrl && cwChannelUrl.focus(); return; }
+            _prevStep3 = cwStep2a;
+            renderFormatChips();
+            showStep(cwStep3);
+        });
+    }
+
+    // --- Step 2b navigation ---
+    if (cwBackFromNiche) cwBackFromNiche.addEventListener('click', () => showStep(cwStep1));
+    if (cwNicheInput)    cwNicheInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') cwNextFromNiche && cwNextFromNiche.click(); });
+    if (cwNextFromNiche) {
+        cwNextFromNiche.addEventListener('click', () => {
+            if (!cwNicheInput || !cwNicheInput.value.trim()) { cwNicheInput && cwNicheInput.focus(); return; }
+            _prevStep3 = cwStep2b;
+            renderFormatChips();
+            showStep(cwStep3);
+        });
+    }
+
+    // --- Step 3 back ---
+    if (cwBackFromFormat) cwBackFromFormat.addEventListener('click', () => showStep(_prevStep3));
+
+    // --- Custom format input → generate ---
+    if (cwFormatCustom)   cwFormatCustom.addEventListener('keydown', (e) => { if (e.key === 'Enter') cwGenCustomFormat && cwGenCustomFormat.click(); });
+    if (cwGenCustomFormat) {
+        cwGenCustomFormat.addEventListener('click', () => {
+            const customVal = cwFormatCustom ? cwFormatCustom.value.trim() : '';
+            if (!customVal) { cwFormatCustom && cwFormatCustom.focus(); return; }
+            fireRequest(customVal);
+        });
+    }
+
+    // --- Build & fire the request ---
+    function fireRequest(format) {
+        const channelUrl = cwChannelUrl ? cwChannelUrl.value.trim() : '';
+        const niche      = cwNicheInput  ? cwNicheInput.value.trim()  : '';
+        const platformLabel = _platform === 'instagram' ? 'Instagram' : 'YouTube';
+
+        let wizardPrompt = '';
+        if (channelUrl) {
+            wizardPrompt = `[CONTENT_CREATOR] platform="${platformLabel}" channel_url="${channelUrl}" format="${format}"`;
+        } else {
+            wizardPrompt = `[CONTENT_CREATOR] platform="${platformLabel}" niche="${niche}" format="${format}"`;
+        }
+
+        closeWizard();
+        if (!promptInput || !promptForm) return;
+
+        promptInput.value = wizardPrompt;
+        promptInput.dispatchEvent(new Event('input'));
+
+        const modeInput = document.getElementById('modeSelector');
+        const prevMode  = modeInput ? modeInput.value : 'momentum';
+        if (modeInput) modeInput.value = 'content-creator';
+
+        promptForm.dispatchEvent(new Event('submit', { cancelable: true }));
+        setTimeout(() => { if (modeInput) modeInput.value = prevMode; }, 100);
+    }
+})();
 /* ============================================================ */

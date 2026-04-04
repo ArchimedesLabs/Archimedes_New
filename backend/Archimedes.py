@@ -56,32 +56,47 @@ class ArchimedesEngine:
         else:
              print(">> Search Module: Import Failed. Check library installation.")
 
-        # --- MODEL FLEET ---
+        # --- MODEL FLEET (Updated April 2026 — all confirmed live & free on OpenRouter) ---
         self.models = {
-            # ⚡ FAST default for routing, title generation & general chat (OpenRouter)
-            # StepFun Step 3.5 Flash: #1 most-used free model (March 2026), MoE with only
-            # 11B active params — confirmed live, extremely low latency.
+            # ⚡ FAST default for routing, title generation & general chat
+            # StepFun Step 3.5 Flash: #1 most-used free model, 196B total / 11B active MoE,
+            # 256K context, confirmed live. Unchanged — still unbeatable for speed.
             "default": "stepfun/step-3.5-flash:free",
 
-            # The Specialist: Coding (Qwen 2.5 Coder 32B)
-            "coder": "qwen/qwen-2.5-coder-32b-instruct:free",
+            # The Specialist: Coding
+            # Qwen 3.6 Plus: Released Apr 2 2026, #3 programming on free tier,
+            # 78.8 SWE-bench Verified, 1M context, agentic coding & front-end dev.
+            "coder": "qwen/qwen3.6-plus:free",
 
             # The Specialist: Deep Research / Reasoning
-            "reasoner": "deepseek/deepseek-r1:free",
+            # NVIDIA Nemotron 3 Super: 120B total / 12B active MoE, April 2026 #1 free reasoner,
+            # AIME 2025 & SWE-Bench top performer, 262K context, multi-agent workflows.
+            "reasoner": "nvidia/nemotron-3-super-120b-a12b:free",
 
             # The Specialist: Creative Writing & Gamified Learning
-            # Arcee Trinity Mini: 26B total / 3B active MoE — ultra-fast, confirmed live free
-            "creative": "arcee-ai/trinity-mini:free",
+            # Arcee Trinity Large Preview: 400B total / 13B active, 128K context — upgraded
+            # from Trinity Mini. Excels at creative writing, roleplay, and agentic tasks.
+            "creative": "arcee-ai/trinity-large-preview:free",
 
             # The Specialist: Vision (primary key — actual model resolved via fallback chain)
             "vision": "qwen/qwen2.5-vl-72b-instruct:free"
         }
 
+        # --- REASONER FALLBACK CHAIN (tried in order on 404/dead endpoint) ---
+        self.reasoner_fallbacks = [
+            "nvidia/nemotron-3-super-120b-a12b:free",   # Primary — April 2026 top free reasoner
+            "deepseek/deepseek-r1-0528:free",           # R1 May 2025 update — 8 providers, high uptime
+            "tngtech/deepseek-r1t-chimera:free",        # R1+V3 merge — confirmed live
+            "qwen/qwen3.6-plus:free",                   # Strong reasoning + coding fallback
+            "z-ai/glm-4.5-air:free",                    # GLM thinking mode fallback
+            "qwen/qwen3.6-plus-preview:free",           # Preview variant fallback
+        ]
+
         # --- VISION FALLBACK CHAIN (tried in order until one responds) ---
         self.vision_fallbacks = [
             "qwen/qwen2.5-vl-72b-instruct:free",
             "qwen/qwen2.5-vl-32b-instruct:free",
-            "nvidia/nemotron-nano-2-vl-12b:free",
+            "nvidia/nemotron-nano-12b-v2-vl:free",      # Updated v2 (replaces nemotron-nano-2-vl-12b)
             "moonshotai/kimi-vl-a3b-thinking:free",
             "mistralai/mistral-small-3.1-24b-instruct:free",
             "google/gemma-3-27b-it:free",
@@ -125,6 +140,43 @@ class ArchimedesEngine:
                     raise
         raise RuntimeError(f"All vision models unavailable. Last error: {last_error}")
 
+    def _invoke_reasoner(self, messages, temperature=0.6):
+        """
+        Directly invokes a reasoner model with automatic fallback.
+        Tries each model in self.reasoner_fallbacks in order.
+        Skips on 404 (dead endpoint) and raises only if ALL fail.
+        Used for non-streaming calls (planner, router synthesis, etc.)
+        """
+        api_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
+        last_error = None
+        for model_id in self.reasoner_fallbacks:
+            try:
+                llm = ChatOpenAI(
+                    model=model_id,
+                    openai_api_key=api_key,
+                    openai_api_base="https://openrouter.ai/api/v1",
+                    temperature=temperature,
+                    max_tokens=8192,
+                    streaming=False,
+                    default_headers={
+                        "HTTP-Referer": "https://archimedes.ai",
+                        "X-Title": "Archimedes"
+                    }
+                )
+                response = llm.invoke(messages)
+                print(f">> [Reasoner] Success with: {model_id}")
+                self.models["reasoner"] = model_id  # Cache working model
+                return response
+            except Exception as e:
+                err_str = str(e)
+                if "404" in err_str or "No endpoints" in err_str:
+                    print(f">> [Reasoner] {model_id} — dead endpoint, trying next...")
+                    last_error = e
+                    continue
+                else:
+                    raise
+        raise RuntimeError(f"All reasoner models unavailable. Last error: {last_error}")
+
     def _get_llm(self, model_id, temperature=0.7, api_key=None, base_url=None):
         """Returns a configured ChatOpenAI instance. Supports OpenRouter."""
 
@@ -136,17 +188,20 @@ class ArchimedesEngine:
 
         # Dynamic Temperature Adjustment
         final_temp = temperature
-        if "coder" in model_id or "qwen" in model_id:
+        if "coder" in model_id:
             final_temp = 0.1  # Code needs extreme precision to avoid hallucinating changes
-        elif "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id:
+        elif "qwen3" in model_id or "qwen/qwen3" in model_id:
+            final_temp = 0.1  # Qwen 3.x — precision first (handles coding + reasoning)
+        elif "qwen" in model_id:
+            final_temp = 0.1  # Older Qwen — same precision treatment
+        elif "nemotron" in model_id or "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id or "glm" in model_id:
             final_temp = 0.6  # Reasoning/Agentic models perform best with slightly focused temp
         elif "mistral" in model_id or "llama-3.1-8b" in model_id:
             final_temp = 0.8  # General creativity
 
-        # Adjust max tokens
-        # DeepSeek/Chimera models support large context, allowing ample room for <think> blocks
+        # Adjust max tokens — reasoning models need space for <think> blocks
         max_toks = 4096
-        if "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id:
+        if "nemotron-3-super" in model_id or "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id or "qwen3" in model_id or "glm" in model_id:
             max_toks = 8192
 
         return ChatOpenAI(
@@ -606,11 +661,10 @@ class ArchimedesEngine:
                 # Text-Only Flow
                 if mode == "deep-research" and self.search_tool:
                     # === DEEP RESEARCH AGENT (ITERATIVE) ===
-                    target_model = self.models["reasoner"] # Chimera Model for Synthesis
+                    target_model = self.models["reasoner"] # Use best available reasoner
                     
                     # Step 1: Planning
                     yield json.dumps({"status": "Strategizing Information Vector"}) + "\n"
-                    planner_llm = self._get_llm(self.models["reasoner"], temperature=0.5)
                     
                     # --- UPDATED PLANNER PROMPT WITH LOCATION ---
                     plan_prompt = (
@@ -623,7 +677,8 @@ class ArchimedesEngine:
                     )
                     
                     try:
-                        plan_response = planner_llm.invoke(plan_prompt).content
+                        plan_response_msg = self._invoke_reasoner([HumanMessage(content=plan_prompt)], temperature=0.5)
+                        plan_response = plan_response_msg.content if hasattr(plan_response_msg, 'content') else str(plan_response_msg)
                         # Extract list from response
                         clean_plan = re.search(r'\[.*\]', plan_response, re.DOTALL)
                         if clean_plan:
@@ -693,6 +748,179 @@ class ArchimedesEngine:
                         "}\n"
                         "If the user hasn't picked a game, set 'game' to 'menu' and list options in 'options'."
                     )   
+                # --- CONTENT CREATOR MODE ---
+                elif mode == "content-creator":
+                    target_model = self.models["reasoner"]
+                    yield json.dumps({"status": "Scanning Your Creative Space"}) + "\n"
+
+                    # Parse wizard payload
+                    channel_url = None
+                    niche = None
+                    video_format = None
+
+                    import re as _re2
+                    url_match    = _re2.search(r'channel_url="([^"]+)"', user_prompt)
+                    niche_match  = _re2.search(r'niche="([^"]+)"',       user_prompt)
+                    format_match = _re2.search(r'format="([^"]+)"',      user_prompt)
+
+                    if url_match:    channel_url  = url_match.group(1).strip()
+                    if niche_match:  niche        = niche_match.group(1).strip()
+                    if format_match: video_format = format_match.group(1).strip()
+
+                    # ── Classify the format for structural decisions ──
+                    fmt_lower = (video_format or "").lower()
+                    is_shorts   = any(k in fmt_lower for k in ["short", "sec", "second", "vertical", "reel", "tiktok"])
+                    is_longform = any(k in fmt_lower for k in ["long", "deep", "documentary", "hour", "60+", "60 min"])
+
+                    # ── Derive channel handle / niche for searches ──
+                    if channel_url:
+                        handle_match   = _re2.search(r'youtube\.com/(?:@|channel/|c/|user/)?([\w\-]+)', channel_url)
+                        channel_handle = handle_match.group(1) if handle_match else channel_url
+                        search_niche   = channel_handle
+                    else:
+                        channel_handle = None
+                        search_niche   = niche or "general YouTube content"
+
+                    all_sources    = []
+                    research_chunks = []
+
+                    # ── Search 1: Channel's top/popular videos (only if URL given) ──
+                    if channel_url and self.search_tool:
+                        q1 = f"site:youtube.com {channel_handle} most popular videos"
+                        yield json.dumps({"status": f"Analysing Channel: {channel_handle}"}) + "\n"
+                        try:
+                            res1 = self.search_tool.invoke(q1)
+                            if isinstance(res1, list):
+                                for item in res1:
+                                    research_chunks.append(f"CHANNEL ANALYSIS:\n{item.get('content','')}")
+                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q1})
+                        except Exception as e:
+                            print(f"[ContentCreator] Channel search error: {e}")
+
+                        q1b = f"{channel_handle} YouTube channel niche content style"
+                        try:
+                            res1b = self.search_tool.invoke(q1b)
+                            if isinstance(res1b, list):
+                                for item in res1b:
+                                    research_chunks.append(f"CHANNEL STYLE:\n{item.get('content','')}")
+                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q1b})
+                        except Exception as e:
+                            print(f"[ContentCreator] Channel style search error: {e}")
+
+                    # ── Search 2: Trending topics — scope to the format ──
+                    fmt_search_tag = "shorts" if is_shorts else ("long form" if is_longform else "")
+                    q2 = f"trending YouTube {fmt_search_tag} {search_niche} 2025 viral video ideas".strip()
+                    yield json.dumps({"status": "Hunting Trending Topics"}) + "\n"
+                    if self.search_tool:
+                        try:
+                            res2 = self.search_tool.invoke(q2)
+                            if isinstance(res2, list):
+                                for item in res2:
+                                    research_chunks.append(f"TRENDING TOPICS:\n{item.get('content','')}")
+                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q2})
+                        except Exception as e:
+                            print(f"[ContentCreator] Trending search error: {e}")
+
+                    # ── Search 3: Top performing videos in niche right now ──
+                    q3 = f"most viewed YouTube videos {search_niche} this month"
+                    yield json.dumps({"status": "Benchmarking Top Performers"}) + "\n"
+                    if self.search_tool:
+                        try:
+                            res3 = self.search_tool.invoke(q3)
+                            if isinstance(res3, list):
+                                for item in res3:
+                                    research_chunks.append(f"TOP VIDEOS NOW:\n{item.get('content','')}")
+                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q3})
+                        except Exception as e:
+                            print(f"[ContentCreator] Top videos search error: {e}")
+
+                    # Emit sources to UI
+                    unique_sources = list({v["url"]: v for v in all_sources if v.get("url")}.values())
+                    if unique_sources:
+                        yield json.dumps({"sources": unique_sources}) + "\n"
+
+                    yield json.dumps({"status": "Synthesizing The Perfect Idea"}) + "\n"
+
+                    research_block = "\n\n".join(research_chunks) if research_chunks else "No external data available — rely on your training knowledge."
+
+                    # ── Context line ──
+                    if channel_url:
+                        context_line = (
+                            f"The creator's YouTube channel is: {channel_url} (handle: {channel_handle}).\n"
+                            "Using the CHANNEL ANALYSIS and CHANNEL STYLE data, understand:\n"
+                            "  - The topics they cover\n"
+                            "  - Their typical tone and audience\n"
+                            "  - Which of their videos performed best and WHY\n"
+                        )
+                    else:
+                        context_line = f"The creator is NEW to YouTube and wants to start a channel in the niche: **{niche}**.\n"
+
+                    # ── Format constraint block — this is the key driver ──
+                    format_label = video_format if video_format else "standard YouTube video"
+
+                    if is_shorts:
+                        format_instruction = (
+                            f"FORMAT CONSTRAINT — HARD RULE: The creator makes **{format_label}**.\n"
+                            "This is an ultra-short vertical video. Every part of your idea MUST fit this format:\n"
+                            "  - The hook must land in the FIRST 1–2 SECONDS (no long intros, no slow builds)\n"
+                            "  - The entire concept must be deliverable in the stated duration\n"
+                            "  - NO multi-section outlines — instead give a tight 3-beat structure: Hook → Core Point → CTA\n"
+                            "  - Title should be optimised for Shorts discovery (< 60 characters, curiosity-driven)\n"
+                            "  - Thumbnail is the COVER FRAME — describe the exact first frame that will auto-display\n"
+                            "  - DO NOT suggest long-form structures, chapters, or multiple talking points\n"
+                            "  - Every word in the hook/script must count — no filler\n"
+                        )
+                        outline_label    = "3-Beat Structure (Shorts)"
+                        outline_desc     = "Beat 1 — Hook (0–2 sec): [Exact opening line or visual action]\nBeat 2 — Core Point (3 sec – end): [The one thing the viewer takes away]\nBeat 3 — CTA (last 1–2 sec): [What to do next — follow, comment, watch another]"
+                        hook_label       = f"Hook Script (first 2 seconds)"
+                        thumbnail_label  = "Cover Frame (first frame shown as thumbnail)"
+                    elif is_longform:
+                        format_instruction = (
+                            f"FORMAT CONSTRAINT: The creator makes **{format_label}**.\n"
+                            "This is a deep, long-form video. Structure must support extended watch time:\n"
+                            "  - Hook must create a strong OPEN LOOP that keeps viewers watching\n"
+                            "  - Outline should have 6–10 sections with clear chapter breaks\n"
+                            "  - Include retention techniques: callbacks, cliffhangers, pattern interrupts\n"
+                            "  - Title should include power words that promise depth and completeness\n"
+                        )
+                        outline_label    = "Chapter Outline (6–10 sections)"
+                        outline_desc     = "[Chapter 1: Setup / Context] → [Chapter 2–8: Core Content] → [Final Chapter: Payoff + CTA]"
+                        hook_label       = "Hook (first 60 seconds)"
+                        thumbnail_label  = "Thumbnail Concept"
+                    else:
+                        format_instruction = (
+                            f"FORMAT CONSTRAINT: The creator makes **{format_label}**.\n"
+                            "Structure the idea to fit this specific duration. Don't over-pack or under-deliver.\n"
+                        )
+                        outline_label    = "Video Outline"
+                        outline_desc     = "[4–6 key sections/segments proportional to the stated duration]"
+                        hook_label       = "Hook (first 30 seconds)"
+                        thumbnail_label  = "Thumbnail Concept"
+
+                    final_prompt_text = (
+                        f"{context_line}\n"
+                        f"{format_instruction}\n"
+                        f"--- RESEARCH DATA ---\n{research_block}\n--- END DATA ---\n\n"
+                        "TASK: Using the research data and the format constraint above, generate ONE highly specific, actionable content idea.\n\n"
+                        "Your response MUST follow this exact structure:\n\n"
+                        "## 🎬 Your Content Idea\n"
+                        "**Title:** [A punchy, SEO-optimised title perfectly sized for this format]\n\n"
+                        "**Why This Will Work:**\n"
+                        "[2–3 sentences: why it's timely, why it fits this creator's style, what audience need it hits]\n\n"
+                        f"**{outline_label}:**\n"
+                        f"{outline_desc}\n\n"
+                        f"**{hook_label}:**\n"
+                        "[Exact words/actions — write it as a script snippet, not a description]\n\n"
+                        f"**{thumbnail_label}:**\n"
+                        "[What's in it, colors, text overlay, the emotion it triggers]\n\n"
+                        "**SEO Tags:**\n"
+                        "[8–12 relevant tags, comma-separated]\n\n"
+                        "**Bonus Variations:**\n"
+                        "[2 alternative angles on the same topic, each staying within the same format constraint]\n\n"
+                        "Be ruthlessly specific to this creator's style and format. DO NOT suggest ideas that don't fit the stated duration."
+                    )
+                    perform_search = False  # Handled manually above
+
                 else:
                     perform_search = self._should_search(user_prompt)
 
@@ -776,7 +1004,7 @@ class ArchimedesEngine:
 
             # --- EXECUTE SEARCH (If needed and not already done in Deep Mode) ---
             search_context = ""
-            if perform_search and self.search_tool and mode != "deep-research" and mode != "game-mode":
+            if perform_search and self.search_tool and mode != "deep-research" and mode != "game-mode" and mode != "content-creator":
                 yield json.dumps({"status": "Scanning Global Network"}) + "\n"
                 try:
                     raw_results = self.search_tool.invoke(final_prompt_text)
@@ -839,10 +1067,25 @@ class ArchimedesEngine:
                     "If the user hasn't picked a game, set 'game' to 'menu' and list options in 'options'."
                 )
 
+            elif mode == "content-creator":
+                system_msg = (
+                    "You are Archimedes in CONTENT STRATEGIST mode — a world-class YouTube consultant "
+                    "who has helped channels grow from 0 to millions of subscribers.\n\n"
+                    "Your #1 rule: **The FORMAT CONSTRAINT is law.** If the creator makes 5-second Shorts, "
+                    "every single part of your idea — the hook, the structure, the script, the title — must "
+                    "fit inside that duration. Never suggest long-form structures for short content or vice versa.\n\n"
+                    "Your job is to synthesise ONE killer idea that is:\n"
+                    "  1. Strictly within the creator's stated video format and duration\n"
+                    "  2. Perfectly matched to their existing content style and niche\n"
+                    "  3. Aligned with what's currently trending and getting views\n"
+                    "  4. Unique enough to stand out — not a copycat\n\n"
+                    "Write with energy and specificity. Use Markdown for clear structure."
+                )
+
             elif "vision" in target_model and images:
                 system_msg += "You are in Vision Mode. Analyze the provided image with high precision."
             
-            elif "deepseek" in target_model or "reasoner" in target_model:
+            elif "nemotron" in target_model or "deepseek" in target_model or "chimera" in target_model or "nex-n1" in target_model or "glm" in target_model:
                 system_msg += (
                     "You are in DEEP THOUGHT mode. "
                     "You MUST output your internal reasoning process within <think> and </think> tags before your final answer. "
@@ -920,23 +1163,31 @@ class ArchimedesEngine:
             # --- EXECUTION LOOP ---
             max_retries = len(api_keys_pool)
             if max_retries == 0: max_retries = 1
-            max_retries = min(max_retries, 5) 
-            
+            max_retries = min(max_retries, 5)
+
+            # Build a model fallback queue for this request (reasoner gets its own chain)
+            _model_fallback_queue = list(self.reasoner_fallbacks) if target_model in self.reasoner_fallbacks else []
+            _model_fallback_idx = 0
+            # Advance past the primary (it's about to be tried first)
+            while _model_fallback_queue and _model_fallback_queue[0] != target_model:
+                _model_fallback_queue.pop(0)
+            if _model_fallback_queue:
+                _model_fallback_queue.pop(0)  # Remove the primary we're trying now
+
             success = False
             
-            for attempt in range(max_retries):
+            for attempt in range(max_retries + len(_model_fallback_queue)):
                 current_key = random.choice(api_keys_pool) if api_keys_pool else None
                 try:
                     llm = self._get_llm(
                         target_model, 
-                        # Pass prompt-specific temp logic handled in _get_llm
                         api_key=current_key, 
                         base_url=current_api_base
                     )
                     
                     stream_generator = llm.stream(messages)
                     
-                    # --- NEW: STREAM PARSING FOR THOUGHTS ---
+                    # --- STREAM PARSING FOR THOUGHTS ---
                     buffer = ""
                     in_thought_block = False
                     
@@ -953,34 +1204,24 @@ class ArchimedesEngine:
                         while True:
                             if in_thought_block:
                                 if "</think>" in buffer:
-                                    # End of thought found
                                     thought_part, rest = buffer.split("</think>", 1)
                                     if thought_part:
                                         yield json.dumps({"thought_chunk": thought_part}) + "\n"
-                                    
                                     in_thought_block = False
                                     buffer = rest
                                 else:
-                                    # Still inside thought, yield everything
                                     yield json.dumps({"thought_chunk": buffer}) + "\n"
                                     buffer = ""
                                     break
                             else:
                                 if "<think>" in buffer:
-                                    # Start of thought found
                                     pre_thought, rest = buffer.split("<think>", 1)
                                     if pre_thought:
                                         yield json.dumps({"chunk": pre_thought}) + "\n"
-                                    
-                                    # Switch UI to reasoning mode
                                     yield json.dumps({"status": "Archimedes Reasoning..."}) + "\n"
                                     in_thought_block = True
                                     buffer = rest
                                 else:
-                                    # Normal text, just stream it
-                                    # Optimization: Wait if buffer ends in partial tag?
-                                    # For simplicity/speed, we assume typical tokenization won't split <think> too awkwardly
-                                    # or we accept minor artifacts.
                                     yield json.dumps({"chunk": buffer}) + "\n"
                                     buffer = ""
                                     break
@@ -994,12 +1235,19 @@ class ArchimedesEngine:
                     
                 except Exception as e:
                     error_msg = str(e).lower()
-                    print(f"Attempt {attempt+1} Failed: {error_msg}")
-                    if "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg:
-                         if "openrouter" in current_api_base and current_key in api_keys_pool:
+                    print(f"Attempt {attempt+1} Failed [{target_model}]: {error_msg}")
+                    if "404" in error_msg or "no endpoints" in error_msg:
+                        # Dead model endpoint — try next model from fallback queue
+                        if _model_fallback_queue:
+                            target_model = _model_fallback_queue.pop(0)
+                            print(f">> [Reasoner] Switching to fallback: {target_model}")
+                            yield json.dumps({"status": f"Switching Model..."}) + "\n"
+                            continue
+                    elif "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg:
+                        if "openrouter" in current_api_base and current_key in api_keys_pool:
                             api_keys_pool.remove(current_key)
-                    if attempt == max_retries - 1:
-                        raise e 
+                    if attempt >= max_retries + len(_model_fallback_queue) - 1:
+                        raise e
             
             if success:
                 try:

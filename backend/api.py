@@ -359,6 +359,10 @@ def get_user_identifier():
 def index():
     return app.send_static_file('index.html')
 
+@app.route("/chat/<chat_id>")
+def chat_by_id(chat_id):
+    return app.send_static_file('index.html')
+
 @app.route("/api/health", methods=["GET"])
 def health():
     ok = arch_engine is not None

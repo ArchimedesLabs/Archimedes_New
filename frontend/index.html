@@ -223,6 +223,10 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             Create image
           </button>
+          <button type="button" class="prompt-chip content-ideas-chip" id="contentIdeasChip" data-action="content-ideas">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+            Content Ideas
+          </button>
         </div>
 
         <form id="promptForm" class="composer" autocomplete="off" onsubmit="return false;">
@@ -468,6 +472,93 @@
         </div>
     </div>
 
+  </div>
+
+  <!-- CONTENT CREATOR WIZARD MODAL -->
+  <div id="contentWizard" class="cw-overlay" style="display:none;">
+    <div class="cw-box">
+      <button id="cwCloseBtn" class="cw-close-btn">&times;</button>
+
+      <!-- Step 0: Platform Selection -->
+      <div id="cwStep0" class="cw-step">
+        <div class="cw-emoji">✨</div>
+        <h3 class="cw-title">Content Idea Generator</h3>
+        <p class="cw-subtitle">Let Archimedes craft a viral-ready idea tailored just for you</p>
+        <p class="cw-question">Which platform are you creating for?</p>
+        <div class="cw-choice-row">
+          <button id="cwPickYouTube" class="cw-choice yes">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.5 31.5 0 0 0 0 12a31.5 31.5 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.5 31.5 0 0 0 24 12a31.5 31.5 0 0 0-.5-5.8zM9.7 15.5V8.5l6.3 3.5-6.3 3.5z"/></svg>
+            YouTube
+          </button>
+          <button id="cwPickInstagram" class="cw-choice no">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+            Instagram
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 1: Has Channel/Account? -->
+      <div id="cwStep1" class="cw-step" style="display:none;">
+        <button id="cwBackFromStep1" class="cw-back-btn">← Back</button>
+        <div class="cw-emoji">🎬</div>
+        <h3 class="cw-title" id="cwStep1Title">Do you have a channel?</h3>
+        <p class="cw-subtitle" id="cwStep1Subtitle">Archimedes can tailor ideas to your existing content</p>
+        <p class="cw-question" id="cwStep1Question">Do you already have a YouTube channel?</p>
+        <div class="cw-choice-row">
+          <button id="cwHasChannel" class="cw-choice yes">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            Yes, I have one
+          </button>
+          <button id="cwNoChannel" class="cw-choice no">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Starting fresh
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 2a: Channel / Profile Link -->
+      <div id="cwStep2a" class="cw-step" style="display:none;">
+        <button id="cwBackFromLink" class="cw-back-btn">← Back</button>
+        <div class="cw-emoji">🔗</div>
+        <h3 class="cw-title" id="cwStep2aTitle">Your Channel</h3>
+        <p class="cw-subtitle" id="cwStep2aSubtitle">Archimedes will analyse your top videos &amp; match them with what's trending right now</p>
+        <input id="cwChannelUrl" class="cw-input" type="url" placeholder="https://youtube.com/@YourChannel" autocomplete="off" spellcheck="false" />
+        <button id="cwNextFromChannel" class="cw-generate-btn">
+          Next →
+        </button>
+      </div>
+
+      <!-- Step 2b: Niche -->
+      <div id="cwStep2b" class="cw-step" style="display:none;">
+        <button id="cwBackFromNiche" class="cw-back-btn">← Back</button>
+        <div class="cw-emoji">🎯</div>
+        <h3 class="cw-title">Your Niche</h3>
+        <p class="cw-subtitle" id="cwStep2bSubtitle">Tell Archimedes what you want to create content about</p>
+        <input id="cwNicheInput" class="cw-input" type="text" placeholder="e.g. tech reviews, cooking, fitness, gaming…" autocomplete="off" spellcheck="false" />
+        <button id="cwNextFromNiche" class="cw-generate-btn">
+          Next →
+        </button>
+      </div>
+
+      <!-- Step 3: Format -->
+      <div id="cwStep3" class="cw-step" style="display:none;">
+        <button id="cwBackFromFormat" class="cw-back-btn">← Back</button>
+        <div class="cw-emoji">⏱️</div>
+        <h3 class="cw-title" id="cwStep3Title">Video Format</h3>
+        <p class="cw-subtitle" id="cwStep3Subtitle">Pick your typical length — Archimedes will shape the entire idea around it</p>
+        <div class="cw-format-grid" id="cwFormatGrid">
+          <!-- Chips injected dynamically by JS based on platform -->
+        </div>
+        <p class="cw-or-label">or type your exact format</p>
+        <div class="cw-format-custom-row">
+          <input id="cwFormatCustom" class="cw-input" style="margin-bottom:0;" type="text" placeholder='e.g. "5-10 seconds", "8 minutes"…' autocomplete="off" spellcheck="false" />
+          <button id="cwGenerateCustomFormat" class="cw-generate-btn" style="margin-top:10px;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Generate My Idea
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- JEE STUDY DECOY — looks like normal Archimedes chat -->
