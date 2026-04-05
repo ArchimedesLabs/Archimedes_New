@@ -624,7 +624,6 @@ function showOnboardingModal() {
     });
 
     modal.style.display = 'flex';
-    goToStep(0, null);
 
     // ── Option selection ──
     modal.querySelectorAll('#obsGenderList .obs-option').forEach(btn => {
@@ -663,6 +662,9 @@ function showOnboardingModal() {
 
     if (nextBtn) nextBtn.onclick = advance;
     if (backBtn) backBtn.onclick = retreat;
+
+    // Start on step 0 — AFTER nextBtn/backBtn are defined so goToStep can reference them
+    goToStep(0, null);
 
     function advance() {
         if (!validate(currentStep)) return;
