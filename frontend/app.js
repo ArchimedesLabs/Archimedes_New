@@ -133,13 +133,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
     await checkLoginStatus();
 
-    // --- ONBOARDING: show profile wizard on first login ---
+    // --- ONBOARDING: show profile wizard on first login OR incomplete profile ---
     if (isLoggedIn) {
         try {
             const profRes = await fetch('/api/user/profile');
             if (profRes.ok) {
                 const profData = await profRes.json();
-                if (!profData.profile) {
+                const p = profData.profile;
+                const isIncomplete = !p || !p.preferred_name || !p.gender || !p.use_case;
+                if (isIncomplete) {
                     showOnboardingModal();
                 }
             }
@@ -580,7 +582,13 @@ async function checkLoginStatus() {
                     const name = data.user.name || data.user.email || "User";
                     if(topDisplayName) topDisplayName.textContent = name;
                     if(userAvatar) userAvatar.src = data.user.picture || "https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=random";
+                    // Store email for profile modal
+                    const emailEl = document.getElementById('top-user-email');
+                    if(emailEl) emailEl.textContent = data.user.email || '';
                 }
+                // Show "My Profile" in sidebar settings for logged-in users
+                const pfSidebarBtn = document.getElementById('openProfileSidebarBtn');
+                if(pfSidebarBtn) pfSidebarBtn.style.display = 'flex';
             } else {
                 if(openAuthBtn) openAuthBtn.style.display = 'flex';
                 if(userTopProfile) userTopProfile.style.display = 'none';
@@ -660,6 +668,159 @@ function showOnboardingModal() {
         });
     }
 }
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ─── PROFILE PAGE MODAL ──────────────────────────────────────────────────────
+async function showProfileModal() {
+    const modal = document.getElementById('profileModal');
+    if (!modal) return;
+
+    // Close any open dropdown/settings
+    const dd = document.querySelector('.user-dropdown');
+    if (dd) dd.classList.remove('show');
+    const sm = document.getElementById('settingsMenu');
+    if (sm) sm.classList.remove('show');
+
+    // Populate hero section from already-loaded data
+    const heroName = document.getElementById('pfHeroName');
+    const heroEmail = document.getElementById('pfHeroEmail');
+    const pfAvatarEl = document.getElementById('pfAvatar');
+    const nameEl = document.getElementById('top-display-name');
+    const emailEl = document.getElementById('top-user-email');
+    const avatarEl = document.getElementById('user-avatar');
+
+    if (heroName && nameEl) heroName.textContent = nameEl.textContent.trim() || '–';
+    if (heroEmail && emailEl) heroEmail.textContent = emailEl.textContent.trim() || '–';
+    if (pfAvatarEl && avatarEl) pfAvatarEl.src = avatarEl.src || '';
+
+    // Reset pill selections
+    modal.querySelectorAll('.ob-gender-btn').forEach(b => b.classList.remove('selected'));
+    modal.querySelectorAll('.ob-usecase-btn').forEach(b => b.classList.remove('selected'));
+    const pfNameInput = document.getElementById('pfName');
+    const pfGenderHidden = document.getElementById('pfGender');
+    const pfUseCaseHidden = document.getElementById('pfUseCase');
+    const pfErrorEl = document.getElementById('pfError');
+    const pfSaveConfirm = document.getElementById('pfSaveConfirm');
+    const pfSaveBtn = document.getElementById('pfSaveBtn');
+
+    if (pfErrorEl) pfErrorEl.style.display = 'none';
+    if (pfSaveConfirm) pfSaveConfirm.style.display = 'none';
+    if (pfSaveBtn) { pfSaveBtn.disabled = false; pfSaveBtn.innerHTML = 'Save changes <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'; }
+
+    // Load existing profile from server
+    try {
+        const res = await fetch('/api/user/profile');
+        if (res.ok) {
+            const data = await res.json();
+            const p = data.profile;
+            if (p) {
+                if (pfNameInput) pfNameInput.value = p.preferred_name || '';
+                if (pfGenderHidden) pfGenderHidden.value = p.gender || '';
+                if (pfUseCaseHidden) pfUseCaseHidden.value = p.use_case || '';
+                // Highlight saved gender pill
+                if (p.gender) {
+                    const gBtn = modal.querySelector(`#pfGenderRow .ob-gender-btn[data-value="${p.gender}"]`);
+                    if (gBtn) gBtn.classList.add('selected');
+                }
+                // Highlight saved use-case pill
+                if (p.use_case) {
+                    const ucBtn = modal.querySelector(`#pfUseCaseGrid .ob-usecase-btn[data-value="${p.use_case}"]`);
+                    if (ucBtn) ucBtn.classList.add('selected');
+                }
+            } else {
+                // No profile yet — pre-fill name from display
+                if (pfNameInput && nameEl) {
+                    const raw = nameEl.textContent.trim();
+                    if (raw && raw !== 'User') pfNameInput.value = raw;
+                }
+            }
+        }
+    } catch(e) {}
+
+    modal.style.display = 'flex';
+
+    // Pill events — gender
+    modal.querySelectorAll('#pfGenderRow .ob-gender-btn').forEach(btn => {
+        btn.onclick = () => {
+            modal.querySelectorAll('#pfGenderRow .ob-gender-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            if (pfGenderHidden) pfGenderHidden.value = btn.dataset.value;
+        };
+    });
+
+    // Pill events — use case
+    modal.querySelectorAll('#pfUseCaseGrid .ob-usecase-btn').forEach(btn => {
+        btn.onclick = () => {
+            modal.querySelectorAll('#pfUseCaseGrid .ob-usecase-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            if (pfUseCaseHidden) pfUseCaseHidden.value = btn.dataset.value;
+        };
+    });
+
+    // Close button
+    const closeBtn = document.getElementById('pfCloseBtn');
+    if (closeBtn) closeBtn.onclick = () => { modal.style.display = 'none'; };
+
+    // Close on overlay click
+    modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+
+    // Save
+    if (pfSaveBtn) {
+        pfSaveBtn.onclick = async () => {
+            const preferred_name = (pfNameInput?.value || '').trim();
+            const gender = (pfGenderHidden?.value || '').trim();
+            const use_case = (pfUseCaseHidden?.value || '').trim();
+
+            if (!preferred_name || !gender || !use_case) {
+                if (pfErrorEl) pfErrorEl.style.display = 'block';
+                return;
+            }
+            if (pfErrorEl) pfErrorEl.style.display = 'none';
+
+            pfSaveBtn.disabled = true;
+            pfSaveBtn.textContent = 'Saving…';
+
+            try {
+                await fetch('/api/user/profile', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ preferred_name, gender, use_case })
+                });
+            } catch(e) {}
+
+            // Update displayed name everywhere
+            if (preferred_name) {
+                const topName = document.getElementById('top-display-name');
+                if (topName) topName.textContent = preferred_name;
+                if (heroName) heroName.textContent = preferred_name;
+            }
+
+            pfSaveBtn.style.display = 'none';
+            if (pfSaveConfirm) pfSaveConfirm.style.display = 'flex';
+
+            // Re-show save button after 2s
+            setTimeout(() => {
+                pfSaveBtn.disabled = false;
+                pfSaveBtn.innerHTML = 'Save changes <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+                pfSaveBtn.style.display = 'flex';
+                if (pfSaveConfirm) pfSaveConfirm.style.display = 'none';
+            }, 2000);
+        };
+    }
+}
+
+// Wire up "My Profile" entry points once DOM is ready
+document.addEventListener('DOMContentLoaded', () => {
+    const openProfileBtn = document.getElementById('openProfileBtn');
+    if (openProfileBtn) openProfileBtn.addEventListener('click', () => showProfileModal());
+
+    const openProfileSidebarBtn = document.getElementById('openProfileSidebarBtn');
+    if (openProfileSidebarBtn) openProfileSidebarBtn.addEventListener('click', () => {
+        const sm = document.getElementById('settingsMenu');
+        if (sm) sm.classList.remove('show');
+        showProfileModal();
+    });
+});
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function handleFiles(files) {

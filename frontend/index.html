@@ -111,6 +111,10 @@
         </button>
 
         <div id="settingsMenu" class="settings-menu">
+            <div class="settings-item" id="openProfileSidebarBtn" style="display:none;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>My Profile</span>
+            </div>
             <div class="settings-item" id="toggleThemeBtn">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="5"></circle>
@@ -178,8 +182,17 @@
             <img id="user-avatar" src="" alt="User" class="user-avatar" />
             <div class="user-dropdown">
                 <div id="top-display-name" class="user-dropdown-name">User</div>
+                <div id="top-user-email" class="user-dropdown-email"></div>
                 <div class="user-dropdown-divider"></div>
-                <a href="/logout" class="user-dropdown-link">Sign out</a>
+                <div class="user-dropdown-link" id="openProfileBtn" style="cursor:pointer; display:flex; align-items:center; gap:8px;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                  My Profile
+                </div>
+                <div class="user-dropdown-divider"></div>
+                <a href="/logout" class="user-dropdown-link" style="display:flex; align-items:center; gap:8px;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                  Sign out
+                </a>
             </div>
         </div>
       </div>
@@ -604,6 +617,92 @@
       <div class="disclaimer">AI can make mistakes. Verify important information.</div>
     </div>
 
+  </div>
+
+  <!-- PROFILE PAGE MODAL -->
+  <div id="profileModal" class="pf-overlay" style="display:none;" aria-modal="true" role="dialog" aria-labelledby="pfTitle">
+    <div class="pf-box">
+      <button id="pfCloseBtn" class="pf-close-btn" title="Close">&times;</button>
+
+      <!-- Hero: avatar + name + email -->
+      <div class="pf-hero">
+        <div class="pf-avatar-wrap">
+          <img id="pfAvatar" src="" alt="Avatar" class="pf-avatar" />
+          <div class="pf-avatar-ring"></div>
+        </div>
+        <div class="pf-hero-text">
+          <div class="pf-hero-name" id="pfHeroName">–</div>
+          <div class="pf-hero-email" id="pfHeroEmail">–</div>
+        </div>
+      </div>
+
+      <div class="pf-divider"></div>
+
+      <h2 class="pf-section-title" id="pfTitle">Edit Profile</h2>
+
+      <!-- Preferred name -->
+      <div class="ob-field">
+        <label class="ob-label" for="pfName">What should Archimedes call you?</label>
+        <input id="pfName" class="ob-input" type="text" maxlength="40" placeholder="Your name or nickname" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <!-- Gender -->
+      <div class="ob-field">
+        <label class="ob-label">Your gender</label>
+        <div class="ob-gender-row" id="pfGenderRow">
+          <button type="button" class="ob-gender-btn" data-value="male">Male</button>
+          <button type="button" class="ob-gender-btn" data-value="female">Female</button>
+          <button type="button" class="ob-gender-btn" data-value="non-binary">Non-binary</button>
+          <button type="button" class="ob-gender-btn" data-value="prefer-not">Prefer not to say</button>
+        </div>
+        <input id="pfGender" type="hidden" value="" />
+      </div>
+
+      <!-- Use case -->
+      <div class="ob-field">
+        <label class="ob-label">What do you mainly use Archimedes for?</label>
+        <div class="ob-usecase-grid" id="pfUseCaseGrid">
+          <button type="button" class="ob-usecase-btn" data-value="coding">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>Coding
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="writing">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>Writing
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="research">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Research
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="studying">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Studying
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="creative">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Creative ideas
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="work">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>Work
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="images">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>Images
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="other">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>Other
+          </button>
+        </div>
+        <input id="pfUseCase" type="hidden" value="" />
+      </div>
+
+      <p class="ob-error" id="pfError" style="display:none;">Please fill in all fields before saving.</p>
+
+      <div class="pf-actions">
+        <button id="pfSaveBtn" class="ob-save-btn" type="button">
+          Save changes
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        </button>
+        <div class="pf-save-confirm" id="pfSaveConfirm" style="display:none;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          Saved!
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- ONBOARDING PROFILE MODAL -->
