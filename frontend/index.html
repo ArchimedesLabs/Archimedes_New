@@ -705,82 +705,127 @@
     </div>
   </div>
 
-  <!-- ONBOARDING PROFILE MODAL -->
-  <div id="onboardingModal" class="ob-overlay" style="display:none;" aria-modal="true" role="dialog" aria-labelledby="obTitle">
-    <div class="ob-box">
-      <!-- Avatar / Logo -->
-      <div class="ob-logo-wrap">
-        <img src="logo-plus.png" alt="Archimedes" class="ob-logo" draggable="false" />
+  <!-- ONBOARDING PROFILE MODAL (Step-based) -->
+  <div id="onboardingModal" class="obs-overlay" style="display:none;" aria-modal="true" role="dialog">
+
+    <div class="obs-card">
+
+      <!-- Progress dots -->
+      <div class="obs-progress">
+        <span class="obs-dot active" data-step="0"></span>
+        <span class="obs-dot" data-step="1"></span>
+        <span class="obs-dot" data-step="2"></span>
       </div>
 
-      <h2 class="ob-title" id="obTitle">Before we begin…</h2>
-      <p class="ob-subtitle">Help Archimedes get to know you so it can personalise every response.</p>
+      <!-- Viewport that clips steps -->
+      <div class="obs-viewport">
 
-      <!-- Preferred name -->
-      <div class="ob-field">
-        <label class="ob-label" for="obName">What should Archimedes call you?</label>
-        <input id="obName" class="ob-input" type="text" maxlength="40" placeholder="Your name or nickname" autocomplete="off" spellcheck="false" />
-      </div>
-
-      <!-- Gender -->
-      <div class="ob-field">
-        <label class="ob-label">Your gender</label>
-        <div class="ob-gender-row">
-          <button type="button" class="ob-gender-btn" data-value="male">Male</button>
-          <button type="button" class="ob-gender-btn" data-value="female">Female</button>
-          <button type="button" class="ob-gender-btn" data-value="non-binary">Non-binary</button>
-          <button type="button" class="ob-gender-btn" data-value="prefer-not">Prefer not to say</button>
+        <!-- ── Step 0: Name ─────────────────────────────── -->
+        <div class="obs-step active" id="obsStep0">
+          <img src="logo-plus.png" alt="" class="obs-logo" draggable="false" />
+          <h2 class="obs-heading">What should Archimedes<br>call you?</h2>
+          <p class="obs-hint">This is how Archimedes will address you in every conversation.</p>
+          <input id="obName" class="obs-input" type="text" maxlength="40"
+                 placeholder="Your first name or nickname"
+                 autocomplete="off" spellcheck="false" />
+          <p class="obs-field-error" id="obsErr0" style="display:none;">Please enter your name to continue.</p>
         </div>
-        <input id="obGender" type="hidden" value="" />
-      </div>
 
-      <!-- Use-case -->
-      <div class="ob-field">
-        <label class="ob-label" for="obUseCase">What will you mainly use Archimedes for?</label>
-        <div class="ob-usecase-grid" id="obUseCaseGrid">
-          <button type="button" class="ob-usecase-btn" data-value="coding">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-            Coding
-          </button>
-          <button type="button" class="ob-usecase-btn" data-value="writing">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            Writing
-          </button>
-          <button type="button" class="ob-usecase-btn" data-value="research">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            Research
-          </button>
-          <button type="button" class="ob-usecase-btn" data-value="studying">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-            Studying
-          </button>
-          <button type="button" class="ob-usecase-btn" data-value="creative">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            Creative ideas
-          </button>
-          <button type="button" class="ob-usecase-btn" data-value="work">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
-            Work / Productivity
-          </button>
-          <button type="button" class="ob-usecase-btn" data-value="images">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            Image generation
-          </button>
-          <button type="button" class="ob-usecase-btn" data-value="other">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-            Other / Everything
-          </button>
+        <!-- ── Step 1: Gender ───────────────────────────── -->
+        <div class="obs-step" id="obsStep1">
+          <h2 class="obs-heading">How do you identify?</h2>
+          <p class="obs-hint">Helps Archimedes communicate in the right way.</p>
+          <div class="obs-option-list" id="obsGenderList">
+            <button type="button" class="obs-option" data-value="male">
+              <span class="obs-option-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="14" r="5"/><path d="M19 5l-5.3 5.3"/><path d="M15 5h4v4"/></svg>
+              </span>
+              <span class="obs-option-label">Male</span>
+              <span class="obs-option-check"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+            </button>
+            <button type="button" class="obs-option" data-value="female">
+              <span class="obs-option-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="5"/><line x1="12" y1="15" x2="12" y2="21"/><line x1="9" y1="19" x2="15" y2="19"/></svg>
+              </span>
+              <span class="obs-option-label">Female</span>
+              <span class="obs-option-check"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+            </button>
+            <button type="button" class="obs-option" data-value="non-binary">
+              <span class="obs-option-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/></svg>
+              </span>
+              <span class="obs-option-label">Non-binary</span>
+              <span class="obs-option-check"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+            </button>
+            <button type="button" class="obs-option" data-value="prefer-not">
+              <span class="obs-option-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              </span>
+              <span class="obs-option-label">Prefer not to say</span>
+              <span class="obs-option-check"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+            </button>
+          </div>
+          <input id="obGender" type="hidden" value="" />
+          <p class="obs-field-error" id="obsErr1" style="display:none;">Please select an option to continue.</p>
         </div>
-        <input id="obUseCase" type="hidden" value="" />
+
+        <!-- ── Step 2: Use-case ─────────────────────────── -->
+        <div class="obs-step" id="obsStep2">
+          <h2 class="obs-heading">What will you mainly use<br>Archimedes for?</h2>
+          <p class="obs-hint">Archimedes will tailor its responses to what matters to you.</p>
+          <div class="obs-usecase-grid">
+            <button type="button" class="obs-tile" data-value="coding">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <span>Coding</span>
+            </button>
+            <button type="button" class="obs-tile" data-value="writing">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              <span>Writing</span>
+            </button>
+            <button type="button" class="obs-tile" data-value="research">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span>Research</span>
+            </button>
+            <button type="button" class="obs-tile" data-value="studying">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span>Studying</span>
+            </button>
+            <button type="button" class="obs-tile" data-value="creative">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 8a4 4 0 1 0 4 4"/><circle cx="20" cy="4" r="2"/></svg>
+              <span>Creative</span>
+            </button>
+            <button type="button" class="obs-tile" data-value="work">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+              <span>Work</span>
+            </button>
+            <button type="button" class="obs-tile" data-value="images">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Images</span>
+            </button>
+            <button type="button" class="obs-tile" data-value="other">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+              <span>Everything</span>
+            </button>
+          </div>
+          <input id="obUseCase" type="hidden" value="" />
+          <p class="obs-field-error" id="obsErr2" style="display:none;">Please choose an option to continue.</p>
+        </div>
+
+      </div><!-- /obs-viewport -->
+
+      <!-- Navigation -->
+      <div class="obs-nav">
+        <button type="button" class="obs-back-btn" id="obsBackBtn" style="visibility:hidden;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          Back
+        </button>
+        <button type="button" class="obs-next-btn" id="obsNextBtn">
+          Continue
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
       </div>
 
-      <p class="ob-error" id="obError" style="display:none;">Please fill in all fields above.</p>
-
-      <button id="obSaveBtn" class="ob-save-btn" type="button">
-        Let's go
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-      </button>
-    </div>
+    </div><!-- /obs-card -->
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>

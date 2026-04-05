@@ -597,12 +597,15 @@ async function checkLoginStatus() {
     } catch(e) {}
 }
 
-// ─── ONBOARDING PROFILE MODAL ────────────────────────────────────────────────
+// ─── ONBOARDING PROFILE MODAL (step-based) ───────────────────────────────────
 function showOnboardingModal() {
     const modal = document.getElementById('onboardingModal');
     if (!modal) return;
 
-    // Pre-fill name from the logged-in user display
+    let currentStep = 0;
+    const TOTAL_STEPS = 3;
+
+    // Pre-fill name from OAuth display
     const nameEl = document.getElementById('top-display-name');
     const obNameInput = document.getElementById('obName');
     if (obNameInput && nameEl) {
@@ -610,62 +613,161 @@ function showOnboardingModal() {
         if (raw && raw !== 'User') obNameInput.value = raw;
     }
 
+    // Reset all state
+    modal.querySelectorAll('.obs-option').forEach(b => b.classList.remove('selected'));
+    modal.querySelectorAll('.obs-tile').forEach(b => b.classList.remove('selected'));
+    document.getElementById('obGender').value = '';
+    document.getElementById('obUseCase').value = '';
+    ['obsErr0','obsErr1','obsErr2'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+
     modal.style.display = 'flex';
+    goToStep(0, null);
 
-    // Gender pill selection
-    modal.querySelectorAll('.ob-gender-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            modal.querySelectorAll('.ob-gender-btn').forEach(b => b.classList.remove('selected'));
+    // ── Option selection ──
+    modal.querySelectorAll('#obsGenderList .obs-option').forEach(btn => {
+        btn.onclick = () => {
+            modal.querySelectorAll('#obsGenderList .obs-option').forEach(b => b.classList.remove('selected'));
             btn.classList.add('selected');
-            const hidden = document.getElementById('obGender');
-            if (hidden) hidden.value = btn.dataset.value;
-        });
+            document.getElementById('obGender').value = btn.dataset.value;
+            const err = document.getElementById('obsErr1');
+            if (err) err.style.display = 'none';
+        };
     });
 
-    // Use-case pill selection
-    modal.querySelectorAll('.ob-usecase-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            modal.querySelectorAll('.ob-usecase-btn').forEach(b => b.classList.remove('selected'));
+    modal.querySelectorAll('.obs-usecase-grid .obs-tile').forEach(btn => {
+        btn.onclick = () => {
+            modal.querySelectorAll('.obs-usecase-grid .obs-tile').forEach(b => b.classList.remove('selected'));
             btn.classList.add('selected');
-            const hidden = document.getElementById('obUseCase');
-            if (hidden) hidden.value = btn.dataset.value;
-        });
+            document.getElementById('obUseCase').value = btn.dataset.value;
+            const err = document.getElementById('obsErr2');
+            if (err) err.style.display = 'none';
+        };
     });
 
-    // Save button
-    const saveBtn = document.getElementById('obSaveBtn');
-    if (saveBtn) {
-        saveBtn.addEventListener('click', async () => {
-            const preferred_name = (document.getElementById('obName')?.value || '').trim();
-            const gender = (document.getElementById('obGender')?.value || '').trim();
-            const use_case = (document.getElementById('obUseCase')?.value || '').trim();
-            const errorEl = document.getElementById('obError');
+    // ── Input: dismiss error on type ──
+    if (obNameInput) {
+        obNameInput.oninput = () => {
+            const err = document.getElementById('obsErr0');
+            if (err && obNameInput.value.trim()) err.style.display = 'none';
+        };
+        // Enter advances step
+        obNameInput.onkeydown = (e) => { if (e.key === 'Enter') advance(); };
+    }
 
-            if (!preferred_name || !gender || !use_case) {
-                if (errorEl) errorEl.style.display = 'block';
-                return;
+    // ── Navigation ──
+    const nextBtn = document.getElementById('obsNextBtn');
+    const backBtn = document.getElementById('obsBackBtn');
+
+    if (nextBtn) nextBtn.onclick = advance;
+    if (backBtn) backBtn.onclick = retreat;
+
+    function advance() {
+        if (!validate(currentStep)) return;
+        if (currentStep < TOTAL_STEPS - 1) {
+            goToStep(currentStep + 1, 'forward');
+        } else {
+            finish();
+        }
+    }
+
+    function retreat() {
+        if (currentStep > 0) goToStep(currentStep - 1, 'back');
+    }
+
+    function validate(step) {
+        if (step === 0) {
+            const val = (document.getElementById('obName')?.value || '').trim();
+            if (!val) { showErr('obsErr0'); return false; }
+        }
+        if (step === 1) {
+            const val = (document.getElementById('obGender')?.value || '').trim();
+            if (!val) { showErr('obsErr1'); return false; }
+        }
+        if (step === 2) {
+            const val = (document.getElementById('obUseCase')?.value || '').trim();
+            if (!val) { showErr('obsErr2'); return false; }
+        }
+        return true;
+    }
+
+    function showErr(id) {
+        const el = document.getElementById(id);
+        if (el) { el.style.display = 'block'; el.classList.add('obs-err-shake'); }
+        setTimeout(() => { if (el) el.classList.remove('obs-err-shake'); }, 500);
+    }
+
+    function goToStep(next, dir) {
+        const steps = modal.querySelectorAll('.obs-step');
+        const dots  = modal.querySelectorAll('.obs-dot');
+
+        steps.forEach((s, i) => {
+            s.classList.remove('active', 'exit-left', 'exit-right', 'enter-left', 'enter-right');
+            if (i === currentStep && dir) {
+                s.classList.add(dir === 'forward' ? 'exit-left' : 'exit-right');
             }
-            if (errorEl) errorEl.style.display = 'none';
+        });
 
-            saveBtn.disabled = true;
-            saveBtn.textContent = 'Saving…';
+        currentStep = next;
 
-            try {
-                await fetch('/api/user/profile', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ preferred_name, gender, use_case })
+        // Animate in the new step
+        const incoming = steps[currentStep];
+        if (dir) {
+            incoming.classList.add(dir === 'forward' ? 'enter-right' : 'enter-left');
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    incoming.classList.remove('enter-right', 'enter-left');
+                    incoming.classList.add('active');
                 });
-            } catch(e) { /* best-effort */ }
+            });
+        } else {
+            incoming.classList.add('active');
+        }
 
-            // Update displayed name to the preferred name the user just set
-            if (preferred_name) {
-                const topName = document.getElementById('top-display-name');
-                if (topName) topName.textContent = preferred_name;
+        // Progress dots
+        dots.forEach((d, i) => d.classList.toggle('active', i <= currentStep));
+
+        // Back button
+        if (backBtn) backBtn.style.visibility = currentStep === 0 ? 'hidden' : 'visible';
+
+        // Next/finish button label
+        if (nextBtn) {
+            if (currentStep === TOTAL_STEPS - 1) {
+                nextBtn.innerHTML = `Let's go <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
+            } else {
+                nextBtn.innerHTML = `Continue <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
             }
+        }
 
-            modal.style.display = 'none';
-        });
+        // Focus the input on step 0
+        if (currentStep === 0 && obNameInput) setTimeout(() => obNameInput.focus(), 320);
+    }
+
+    async function finish() {
+        const preferred_name = (document.getElementById('obName')?.value || '').trim();
+        const gender         = (document.getElementById('obGender')?.value || '').trim();
+        const use_case       = (document.getElementById('obUseCase')?.value || '').trim();
+
+        if (nextBtn) { nextBtn.disabled = true; nextBtn.textContent = 'Saving…'; }
+
+        try {
+            await fetch('/api/user/profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ preferred_name, gender, use_case })
+            });
+        } catch(e) {}
+
+        if (preferred_name) {
+            const topName = document.getElementById('top-display-name');
+            if (topName) topName.textContent = preferred_name;
+        }
+
+        // Fade out
+        modal.style.animation = 'obsFadeOut 0.25s ease forwards';
+        setTimeout(() => { modal.style.display = 'none'; modal.style.animation = ''; }, 260);
     }
 }
 // ─────────────────────────────────────────────────────────────────────────────
