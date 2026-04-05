@@ -301,6 +301,25 @@ class ArchimedesEngine:
         "portrait of ", "landscape of ", "sketch of ",
     ]
 
+    # --- CARD / INVITATION / POSTER DESIGN TRIGGERS ---
+    # These requests need pixel-perfect text → generate styled HTML instead of an AI image.
+    CARD_DESIGN_TRIGGERS = [
+        "invitation card", "invite card", "wedding card", "anniversary card",
+        "birthday card", "greeting card", "event card", "party invitation",
+        "make a card", "create a card", "design a card", "make an invitation",
+        "create an invitation", "design an invitation", "design an invite",
+        "make a poster", "create a poster", "design a poster",
+        "make a banner", "create a banner", "design a banner",
+        "make a flyer", "create a flyer", "design a flyer",
+        "make an event", "create an event flyer", "make a wedding",
+        "make a birthday invite", "create a birthday card",
+    ]
+
+    def _is_card_design_request(self, prompt):
+        """Return True if the user wants a card / invitation / poster that requires readable text."""
+        p = prompt.lower().strip()
+        return any(trigger in p for trigger in self.CARD_DESIGN_TRIGGERS)
+
     def _is_image_request(self, prompt):
         """Detect if the user wants to generate an image.
         Only call this with the raw user query — NOT the full prompt with file blocks.
@@ -331,6 +350,31 @@ class ArchimedesEngine:
         seed = random.randint(1, 999999)
         # Standard Pollinations params — seed prevents caching, nologo removes watermark
         return f"https://image.pollinations.ai/prompt/{encoded}?width=1024&height=1024&nologo=true&seed={seed}"
+
+    def _ensure_english_prompt(self, prompt):
+        """
+        Translates and rewrites the image prompt into fluent English so that
+        image generation APIs (Pollinations / Freepik) always receive an
+        English description and produce correct, readable text in the image.
+        Falls back to the original prompt if the LLM call fails.
+        """
+        try:
+            llm = self._get_llm(self.models["default"], temperature=0.3)
+            instruction = (
+                "You are an image prompt translator. "
+                "Translate the following image description into clear, detailed English. "
+                "If it is already in English, just clean it up and make it more descriptive. "
+                "Output ONLY the final English prompt — no explanations, no labels, no quotes.\n\n"
+                f"Input: {prompt}"
+            )
+            result = llm.invoke(instruction)
+            english_prompt = result.content.strip() if hasattr(result, "content") else str(result).strip()
+            if english_prompt:
+                print(f">> [ImageGen] Prompt translated to English: {english_prompt[:120]}")
+                return english_prompt
+        except Exception as e:
+            print(f">> [ImageGen] Prompt translation failed ({e}), using original.")
+        return prompt
 
     def _generate_freepik_image(self, prompt):
         """
@@ -424,12 +468,67 @@ class ArchimedesEngine:
             final_prompt_text = user_prompt
             perform_search = False
 
+            # --- CARD / INVITATION / POSTER INTERCEPT ---
+            # Cards and posters contain named people, specific dates, times, and venues.
+            # AI image generators corrupt this text.  We generate a styled HTML card
+            # via the LLM instead — perfect typography, zero garbling.
+            raw_query_for_detection = user_prompt.split("\n\nFile:")[0].strip()
+            if not images and self._is_card_design_request(raw_query_for_detection):
+                yield json.dumps({"status": "Designing Your Card ✨"}) + "\n"
+                card_system = (
+                    "You are an expert HTML/CSS designer specialising in beautiful invitation cards, "
+                    "event posters, and greeting cards. "
+                    "Create a stunning, self-contained HTML card for the request below.\n\n"
+                    "STRICT RULES:\n"
+                    "1. Output ONLY raw HTML — no markdown fences, no explanations.\n"
+                    "2. Embed ALL CSS inside a <style> block in <head>.\n"
+                    "3. Card body must be exactly 600 px wide, centered, with a rich decorative design.\n"
+                    "4. Load beautiful fonts from Google Fonts (e.g. Cormorant Garamond, Playfair Display, Great Vibes).\n"
+                    "5. COPY every name, date, time, venue, and detail VERBATIM from the request — never alter, shorten, or paraphrase them.\n"
+                    "6. Use elegant colors, ornamental borders/dividers, subtle background textures, and decorative SVG or Unicode flourishes.\n"
+                    "7. The card must look print-ready and premium.\n"
+                    "8. Do NOT include any JavaScript.\n"
+                )
+                card_user_msg = f"Design request: {raw_query_for_detection}"
+                card_html = None
+                try:
+                    llm = self._get_llm(self.models["creative"], temperature=0.75)
+                    result = llm.invoke([
+                        SystemMessage(content=card_system),
+                        HumanMessage(content=card_user_msg)
+                    ])
+                    raw_html = result.content.strip() if hasattr(result, "content") else str(result).strip()
+                    # Strip accidental markdown fences
+                    raw_html = re.sub(r'^```html\s*', '', raw_html, flags=re.IGNORECASE)
+                    raw_html = re.sub(r'\s*```\s*$', '', raw_html)
+                    if raw_html.lower().startswith("<!doctype") or raw_html.lower().startswith("<html"):
+                        card_html = raw_html
+                    else:
+                        # Wrap bare fragment in a full document
+                        card_html = f"<!DOCTYPE html><html><head><meta charset='UTF-8'></head><body style='margin:0;background:#1a1a1a;display:flex;justify-content:center;padding:40px 0;'>{raw_html}</body></html>"
+                except Exception as e:
+                    print(f">> [CardDesign] LLM failed: {e}")
+
+                if card_html:
+                    yield json.dumps({"html_card": card_html}) + "\n"
+                    if not raw_history:
+                        try:
+                            title_llm = self._get_llm(self.models["default"], temperature=0.7)
+                            generated_title = title_llm.invoke(
+                                f"Generate a 3-5 word title for this chat. Reply with ONLY the title, no quotes or punctuation: {user_prompt[:200]}"
+                            )
+                            if hasattr(generated_title, 'content'):
+                                yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
+                        except Exception as e:
+                            print(f"Title Gen Error: {e}")
+                    return  # Done — no LLM call needed
+                # If card generation failed, fall through to AI image generation below
+
             # --- IMAGE GENERATION INTERCEPT ---
             # IMPORTANT: Only scan the user's raw typed query (the part BEFORE any
             # appended file blocks) for image intent. Scanning the full prompt would
             # cause false positives when the user attaches code files that happen to
             # contain image-related strings (e.g. uploading Archimedes.py itself).
-            raw_query_for_detection = user_prompt.split("\n\nFile:")[0].strip()
             if not images and self._is_image_request(raw_query_for_detection):
                 yield json.dumps({"status": "Painting Pixels"}) + "\n"
                 # Strip common prefixes to extract the core image description
@@ -446,6 +545,9 @@ class ArchimedesEngine:
                     if clean_prompt.lower().startswith(pfx):
                         clean_prompt = clean_prompt[len(pfx):].strip()
                         break
+                # --- Ensure prompt is in English for image generation APIs ---
+                clean_prompt = self._ensure_english_prompt(clean_prompt)
+
                 # --- Try Freepik first, fall back to Pollinations ---
                 if os.environ.get("FREEPIK_API_KEY"):
                     yield json.dumps({"status": "Eureka! Sculpting Your Vision"}) + "\n"
@@ -508,6 +610,9 @@ class ArchimedesEngine:
                     gen_prompt = edit_instruction  # Fallback: use raw user prompt
 
                 yield json.dumps({"status": "Applying Edits & Rendering"}) + "\n"
+
+                # Ensure the generation prompt is in English
+                gen_prompt = self._ensure_english_prompt(gen_prompt)
 
                 # Step 2: Generate the edited image
                 if os.environ.get("FREEPIK_API_KEY"):

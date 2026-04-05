@@ -606,6 +606,84 @@
 
   </div>
 
+  <!-- ONBOARDING PROFILE MODAL -->
+  <div id="onboardingModal" class="ob-overlay" style="display:none;" aria-modal="true" role="dialog" aria-labelledby="obTitle">
+    <div class="ob-box">
+      <!-- Avatar / Logo -->
+      <div class="ob-logo-wrap">
+        <img src="logo-plus.png" alt="Archimedes" class="ob-logo" draggable="false" />
+      </div>
+
+      <h2 class="ob-title" id="obTitle">Before we begin…</h2>
+      <p class="ob-subtitle">Help Archimedes get to know you so it can personalise every response.</p>
+
+      <!-- Preferred name -->
+      <div class="ob-field">
+        <label class="ob-label" for="obName">What should Archimedes call you?</label>
+        <input id="obName" class="ob-input" type="text" maxlength="40" placeholder="Your name or nickname" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <!-- Gender -->
+      <div class="ob-field">
+        <label class="ob-label">Your gender</label>
+        <div class="ob-gender-row">
+          <button type="button" class="ob-gender-btn" data-value="male">Male</button>
+          <button type="button" class="ob-gender-btn" data-value="female">Female</button>
+          <button type="button" class="ob-gender-btn" data-value="non-binary">Non-binary</button>
+          <button type="button" class="ob-gender-btn" data-value="prefer-not">Prefer not to say</button>
+        </div>
+        <input id="obGender" type="hidden" value="" />
+      </div>
+
+      <!-- Use-case -->
+      <div class="ob-field">
+        <label class="ob-label" for="obUseCase">What will you mainly use Archimedes for?</label>
+        <div class="ob-usecase-grid" id="obUseCaseGrid">
+          <button type="button" class="ob-usecase-btn" data-value="coding">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            Coding
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="writing">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            Writing
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="research">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            Research
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="studying">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            Studying
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="creative">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            Creative ideas
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="work">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+            Work / Productivity
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="images">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            Image generation
+          </button>
+          <button type="button" class="ob-usecase-btn" data-value="other">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+            Other / Everything
+          </button>
+        </div>
+        <input id="obUseCase" type="hidden" value="" />
+      </div>
+
+      <p class="ob-error" id="obError" style="display:none;">Please fill in all fields above.</p>
+
+      <button id="obSaveBtn" class="ob-save-btn" type="button">
+        Let's go
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+      </button>
+    </div>
+  </div>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
   <script src="app.js"></script>
   

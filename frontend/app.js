@@ -133,6 +133,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadTheme(); 
     await checkLoginStatus();
 
+    // --- ONBOARDING: show profile wizard on first login ---
+    if (isLoggedIn) {
+        try {
+            const profRes = await fetch('/api/user/profile');
+            if (profRes.ok) {
+                const profData = await profRes.json();
+                if (!profData.profile) {
+                    showOnboardingModal();
+                }
+            }
+        } catch(e) { /* silently skip — don't block the app */ }
+    }
+
     // --- URL ROUTING: load chat from URL if present ---
     const urlMatch = window.location.pathname.match(/^\/chat\/([a-zA-Z0-9\-]+)$/);
     if (urlMatch) {
@@ -575,6 +588,79 @@ async function checkLoginStatus() {
         }
     } catch(e) {}
 }
+
+// ─── ONBOARDING PROFILE MODAL ────────────────────────────────────────────────
+function showOnboardingModal() {
+    const modal = document.getElementById('onboardingModal');
+    if (!modal) return;
+
+    // Pre-fill name from the logged-in user display
+    const nameEl = document.getElementById('top-display-name');
+    const obNameInput = document.getElementById('obName');
+    if (obNameInput && nameEl) {
+        const raw = nameEl.textContent.trim();
+        if (raw && raw !== 'User') obNameInput.value = raw;
+    }
+
+    modal.style.display = 'flex';
+
+    // Gender pill selection
+    modal.querySelectorAll('.ob-gender-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            modal.querySelectorAll('.ob-gender-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            const hidden = document.getElementById('obGender');
+            if (hidden) hidden.value = btn.dataset.value;
+        });
+    });
+
+    // Use-case pill selection
+    modal.querySelectorAll('.ob-usecase-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            modal.querySelectorAll('.ob-usecase-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            const hidden = document.getElementById('obUseCase');
+            if (hidden) hidden.value = btn.dataset.value;
+        });
+    });
+
+    // Save button
+    const saveBtn = document.getElementById('obSaveBtn');
+    if (saveBtn) {
+        saveBtn.addEventListener('click', async () => {
+            const preferred_name = (document.getElementById('obName')?.value || '').trim();
+            const gender = (document.getElementById('obGender')?.value || '').trim();
+            const use_case = (document.getElementById('obUseCase')?.value || '').trim();
+            const errorEl = document.getElementById('obError');
+
+            if (!preferred_name || !gender || !use_case) {
+                if (errorEl) errorEl.style.display = 'block';
+                return;
+            }
+            if (errorEl) errorEl.style.display = 'none';
+
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving…';
+
+            try {
+                await fetch('/api/user/profile', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ preferred_name, gender, use_case })
+                });
+            } catch(e) { /* best-effort */ }
+
+            // Update displayed name to the preferred name the user just set
+            if (preferred_name) {
+                const topName = document.getElementById('top-display-name');
+                if (topName) topName.textContent = preferred_name;
+            }
+
+            modal.style.display = 'none';
+        });
+    }
+}
+// ─────────────────────────────────────────────────────────────────────────────
 
 async function handleFiles(files) {
     if (files.length === 0) return;
@@ -1377,6 +1463,52 @@ async function onSubmit(e){
             // Start loading after a brief delay so the spinner is visible first
             setTimeout(() => { img.src = data.image_url; }, 200);
           }
+          else if (data.html_card) {
+            // --- HTML CARD / INVITATION / POSTER RESULT ---
+            // Rendered in a sandboxed iframe for pixel-perfect text fidelity.
+            hideThinkingBlock();
+            isFirstChunk = false;
+
+            const cardWrapper = document.createElement('div');
+            cardWrapper.style.cssText = 'margin-top:12px; display:flex; flex-direction:column; align-items:flex-start; gap:10px;';
+
+            const iframe = document.createElement('iframe');
+            iframe.style.cssText = 'width:100%; max-width:640px; height:900px; border:none; border-radius:14px; box-shadow:0 8px 32px rgba(0,0,0,0.5);';
+            iframe.setAttribute('sandbox', 'allow-same-origin');
+
+            const htmlBlob = new Blob([data.html_card], { type: 'text/html' });
+            const blobUrl = URL.createObjectURL(htmlBlob);
+            iframe.src = blobUrl;
+
+            // Button row
+            const btnRow = document.createElement('div');
+            btnRow.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap;';
+
+            const dlBtn = document.createElement('button');
+            dlBtn.innerHTML = '⬇ Download Card';
+            dlBtn.style.cssText = 'font-size:12px; color:#a78bfa; background:none; border:1px solid rgba(167,139,250,0.5); border-radius:6px; padding:4px 12px; cursor:pointer;';
+            dlBtn.onclick = () => {
+              const a = document.createElement('a');
+              a.href = blobUrl;
+              a.download = 'card.html';
+              a.click();
+            };
+
+            const openBtn = document.createElement('button');
+            openBtn.innerHTML = '↗ Open Full Screen';
+            openBtn.style.cssText = 'font-size:12px; color:#67e8f9; background:none; border:1px solid rgba(103,232,249,0.4); border-radius:6px; padding:4px 12px; cursor:pointer;';
+            openBtn.onclick = () => window.open(blobUrl, '_blank');
+
+            btnRow.appendChild(dlBtn);
+            btnRow.appendChild(openBtn);
+            cardWrapper.appendChild(iframe);
+            cardWrapper.appendChild(btnRow);
+            if (messageContent) messageContent.appendChild(cardWrapper);
+            scrollToBottom();
+
+            // Persist a lightweight marker in textBuffer (full HTML is too large to store verbatim)
+            textBuffer += `\n\n*[Card designed — download the HTML file to save it.]*`;
+          }
           else if (data.chunk) {
             if (isFirstChunk) {
               // FIX: Only hide immediately if NOT in Game Mode
@@ -1570,20 +1702,6 @@ function showEmptyState(show = true){
       <div class="empty-wordmark">Archimedes</div>
       <h2 id="mainGreeting">&nbsp;</h2>
       <p class="empty-subtext">Ask anything. Code, research, ideas.</p>
-      <div class="suggestion-chips">
-        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Explain how this works: ';i.dispatchEvent(new Event('input'));i.focus();})()">
-          <div class="chip-title">Explain a concept</div><div class="chip-desc">Break down any topic simply</div>
-        </button>
-        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Write a Python script that ';i.dispatchEvent(new Event('input'));i.focus();})()">
-          <div class="chip-title">Write &amp; debug code</div><div class="chip-desc">Python, JS, HTML and more</div>
-        </button>
-        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Research and summarize: ';i.dispatchEvent(new Event('input'));i.focus();})()">
-          <div class="chip-title">Deep research</div><div class="chip-desc">Analysis backed by sources</div>
-        </button>
-        <button class="chip" onclick="(function(){var i=document.getElementById('promptInput');i.value='Generate an image of ';i.dispatchEvent(new Event('input'));i.focus();})()">
-          <div class="chip-title">Create an image</div><div class="chip-desc">Describe it, Archimedes draws it</div>
-        </button>
-      </div>
     </div>`;
     setTimeout(loadMainGreeting, 100);
   } else {
@@ -2295,15 +2413,16 @@ async function loadMainGreeting() {
                     if(promptInput) promptInput.placeholder = "Catch me if you can!";
                     
                     gravityIntervals.forEach(clearInterval); gravityIntervals = [];
+                    const autoStop = setTimeout(() => { resetEasterEggs(); greetingEl.textContent = "How can I assist you today?"; }, 60000); gravityIntervals.push(autoStop);
                     const targets = document.querySelectorAll('.btn, .brand-logo, .history-item, .message, input, h1, h2, svg, img');
                     targets.forEach(el => {
-                        if (el === fixBtn || el.contains(fixBtn)) return; 
                         const rect = el.getBoundingClientRect();
+                        if (rect.width === 0 || rect.height === 0) return;
                         if (!el.dataset.origStyle) el.dataset.origStyle = el.getAttribute('style') || '';
                         el.dataset.homeX = rect.left; el.dataset.homeY = rect.top;
                         el.style.width = rect.width + 'px'; el.style.height = rect.height + 'px';
                         el.style.position = 'fixed'; el.style.left = rect.left + 'px'; el.style.top = rect.top + 'px';
-                        el.style.margin = '0'; el.style.zIndex = '50';
+                        el.style.margin = '0'; el.style.zIndex = el === fixBtn ? '99999' : '50';
                         const duration = (3 + Math.random() * 3); el.style.transition = `all ${duration}s ease-in-out`; 
                         const move = () => {
                             const destX = Math.random() * (window.innerWidth - rect.width);
@@ -2312,9 +2431,8 @@ async function loadMainGreeting() {
                             el.style.left = destX + 'px'; el.style.top = destY + 'px';
                             el.style.transform = `rotate(${rotate}deg)`; el.style.opacity = '0.9'; 
                         };
-                        setTimeout(move, 50); const id = setInterval(move, duration * 1000); gravityIntervals.push(autoStop);
+                        setTimeout(move, 50 + Math.random() * 200); const id = setInterval(move, duration * 1000); gravityIntervals.push(id);
                     });
-                    const autoStop = setTimeout(() => { resetEasterEggs(); greetingEl.textContent = "How can I assist you today?"; }, 60000); gravityIntervals.push(autoStop);
                 } else { resetEasterEggs(); }
             }
         }
@@ -2342,6 +2460,8 @@ function resetEasterEggs() {
                 delete el.dataset.origStyle; delete el.dataset.homeX; delete el.dataset.homeY;
             }
         });
+        // Hide AFTER style restoration so the origStyle reset doesn't re-show it
+        if (fixBtn) { fixBtn.style.display = "none"; fixBtn.textContent = "Fix Everything"; }
     }, 1500); 
     if (fixBtn) { fixBtn.style.display = "none"; fixBtn.textContent = "Fix Everything"; }
 }

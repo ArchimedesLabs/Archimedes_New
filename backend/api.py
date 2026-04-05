@@ -1215,5 +1215,49 @@ def update_last_login():
     return jsonify({"ok": True, "last_visit": now_ms})
 
 
+@app.route("/api/user/profile", methods=["GET"])
+def get_user_profile():
+    """Return the onboarding profile for the current user."""
+    user_id = get_user_identifier()
+    if not user_id:
+        return jsonify({"error": "Unauthorized"}), 401
+    db = mongo_router.get_write_db(user_id)
+    if db is not None:
+        try:
+            profile = db.user_profiles.find_one({"user_id": user_id}, {"_id": 0})
+            if profile:
+                return jsonify({"profile": profile})
+        except Exception as e:
+            print(f">> Profile Fetch Error: {e}")
+    return jsonify({"profile": None})
+
+
+@app.route("/api/user/profile", methods=["POST"])
+def save_user_profile():
+    """Save (or update) the onboarding profile for the current user."""
+    user_id = get_user_identifier()
+    if not user_id:
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json() or {}
+    profile = {
+        "user_id": user_id,
+        "preferred_name": data.get("preferred_name", "").strip(),
+        "gender": data.get("gender", "").strip(),
+        "use_case": data.get("use_case", "").strip(),
+        "created_at": datetime.utcnow().isoformat()
+    }
+    db = mongo_router.get_write_db(user_id)
+    if db is not None:
+        try:
+            db.user_profiles.update_one(
+                {"user_id": user_id},
+                {"$set": profile},
+                upsert=True
+            )
+        except Exception as e:
+            print(f">> Profile Save Error: {e}")
+    return jsonify({"ok": True})
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)

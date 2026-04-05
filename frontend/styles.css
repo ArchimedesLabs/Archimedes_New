@@ -170,7 +170,8 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     z-index: 10000; width: auto !important; height: auto !important;
     padding: 10px 24px; border-radius: 20px !important;
     box-shadow: 0 0 15px rgba(77, 107, 254, 0.5) !important;
-    background: var(--primary); color: white; font-weight: 600;
+    background: var(--primary) !important; color: white !important; font-weight: 600;
+    cursor: pointer !important;
     animation: pulse 2s infinite;
 }
 @keyframes pulse { 0% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.05); } 100% { transform: translateX(-50%) scale(1); } }
@@ -573,8 +574,8 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     transform: scale(0.95); 
 }
 
-/* Disabled State (When input is empty) */
-.btn.primary:not(.can-send):not(.can-stop) { 
+/* Disabled State (When input is empty) — only applies to the send button */
+#sendBtn.btn.primary:not(.can-send):not(.can-stop) { 
     background: rgba(255,255,255,0.05); /* Subtle transparent background */
     color: rgba(255,255,255,0.2); /* Dim icon */
     cursor: default; 
@@ -593,7 +594,7 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
     background: var(--primary-dark);
 }
 
-.light-theme .btn.primary:not(.can-send):not(.can-stop) {
+.light-theme #sendBtn.btn.primary:not(.can-send):not(.can-stop) {
     background: rgba(0,0,0,0.05);
     color: rgba(0,0,0,0.2);
 }
@@ -1676,6 +1677,7 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 /* ===== Button micro-interactions ===== */
 
 .btn {
+  cursor: pointer;
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease,
@@ -4597,3 +4599,206 @@ code.sd-md-code {
   .cw-format-grid { grid-template-columns: repeat(2, 1fr); }
 }
 /* ===== END CW FORMAT STEP ===== */
+
+/* ═══════════════════════════════════════════════════════════
+   ONBOARDING PROFILE MODAL
+   ═══════════════════════════════════════════════════════════ */
+.ob-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  align-items: center;
+  justify-content: center;
+  animation: obFadeIn 0.25s ease;
+}
+@keyframes obFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.ob-box {
+  position: relative;
+  background: #1c1c20;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 24px;
+  padding: 40px 40px 36px;
+  width: min(500px, calc(100vw - 32px));
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow:
+    0 0 0 1px rgba(255,255,255,0.04) inset,
+    0 32px 80px rgba(0,0,0,0.65),
+    0 8px 24px rgba(0,0,0,0.4);
+  animation: obSlideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  scrollbar-width: none;
+}
+.ob-box::-webkit-scrollbar { display: none; }
+@keyframes obSlideUp {
+  from { transform: translateY(28px) scale(0.96); opacity: 0; }
+  to   { transform: translateY(0)    scale(1);    opacity: 1; }
+}
+
+.ob-logo-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+.ob-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  object-fit: contain;
+}
+
+.ob-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: #f0f0f4;
+  text-align: center;
+  margin: 0 0 8px;
+  letter-spacing: -0.4px;
+}
+.ob-subtitle {
+  font-size: 13.5px;
+  color: rgba(255,255,255,0.42);
+  text-align: center;
+  line-height: 1.6;
+  margin: 0 0 32px;
+}
+
+.ob-field {
+  margin-bottom: 24px;
+  width: 100%;
+}
+.ob-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.5);
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  margin-bottom: 10px;
+}
+.ob-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 10px;
+  color: #f0f0f4;
+  font-family: inherit;
+  font-size: 15px;
+  padding: 11px 14px;
+  outline: none;
+  transition: border-color 0.18s, background 0.18s;
+}
+.ob-input::placeholder { color: rgba(255,255,255,0.22); }
+.ob-input:focus {
+  border-color: rgba(77, 107, 254, 0.6);
+  background: rgba(77, 107, 254, 0.06);
+}
+
+/* Gender pills */
+.ob-gender-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ob-gender-btn {
+  flex: 1 1 calc(50% - 8px);
+  min-width: 100px;
+  padding: 9px 12px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 10px;
+  color: rgba(255,255,255,0.55);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  text-align: center;
+}
+.ob-gender-btn:hover {
+  background: rgba(255,255,255,0.09);
+  border-color: rgba(255,255,255,0.18);
+  color: rgba(255,255,255,0.85);
+}
+.ob-gender-btn.selected {
+  background: rgba(77, 107, 254, 0.18);
+  border-color: rgba(77, 107, 254, 0.55);
+  color: #c0caff;
+}
+
+/* Use-case grid */
+.ob-usecase-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+@media (max-width: 460px) {
+  .ob-usecase-grid { grid-template-columns: repeat(2, 1fr); }
+}
+.ob-usecase-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 8px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 12px;
+  color: rgba(255,255,255,0.5);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  text-align: center;
+  line-height: 1.3;
+}
+.ob-usecase-btn svg { opacity: 0.7; flex-shrink: 0; }
+.ob-usecase-btn:hover {
+  background: rgba(255,255,255,0.09);
+  border-color: rgba(255,255,255,0.18);
+  color: rgba(255,255,255,0.85);
+}
+.ob-usecase-btn.selected {
+  background: rgba(77, 107, 254, 0.18);
+  border-color: rgba(77, 107, 254, 0.55);
+  color: #c0caff;
+}
+.ob-usecase-btn.selected svg { opacity: 1; }
+
+/* Error message */
+.ob-error {
+  font-size: 13px;
+  color: #ff6b6b;
+  text-align: center;
+  margin: -8px 0 16px;
+}
+
+/* Save button */
+.ob-save-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 13px 20px;
+  background: linear-gradient(135deg, #4d6bfe, #7b5cf0);
+  border: none;
+  border-radius: 12px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 8px;
+  transition: opacity 0.18s, transform 0.12s;
+  letter-spacing: -0.2px;
+}
+.ob-save-btn:hover { opacity: 0.9; transform: translateY(-1px); }
+.ob-save-btn:active { transform: translateY(0); }
+.ob-save-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
