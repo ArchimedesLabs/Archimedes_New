@@ -660,8 +660,8 @@ function showOnboardingModal() {
     const nextBtn = document.getElementById('obsNextBtn');
     const backBtn = document.getElementById('obsBackBtn');
 
-    if (nextBtn) nextBtn.onclick = advance;
-    if (backBtn) backBtn.onclick = retreat;
+    if (nextBtn) { nextBtn.onclick = null; nextBtn.addEventListener('click', advance); }
+    if (backBtn) { backBtn.onclick = null; backBtn.addEventListener('click', retreat); }
 
     // Start on step 0 — AFTER nextBtn/backBtn are defined so goToStep can reference them
     goToStep(0, null);
