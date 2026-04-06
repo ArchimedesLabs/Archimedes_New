@@ -1259,5 +1259,55 @@ def save_user_profile():
     return jsonify({"ok": True})
 
 
+
+ELEVENLABS_VOICE_MAP = {
+    'Kate':      {'voice_id': '3kuIAglV91FTvP4B0CYN', 'api_key_env': 'ELEVENLABS_KEY_KATE'},
+    'Sebastian': {'voice_id': 'ELNKyZBYMiSwW8KKD484', 'api_key_env': 'ELEVENLABS_KEY_SEBASTIAN'},
+    'Sara':      {'voice_id': 'zBK1BCYhUWer8Xa4HYoT', 'api_key_env': 'ELEVENLABS_KEY_SARA'},
+    'Warren':    {'voice_id': 'lQna42kCewviHHD2qP8a', 'api_key_env': 'ELEVENLABS_KEY_WARREN'},
+}
+
+@app.route("/api/tts", methods=["POST"])
+def text_to_speech():
+    data = request.get_json(force=True)
+    text = (data.get("text") or "").strip()
+    voice_name = (data.get("voice") or "Kate").strip()
+
+    if not text:
+        return jsonify({"error": "No text provided"}), 400
+
+    voice = ELEVENLABS_VOICE_MAP.get(voice_name, ELEVENLABS_VOICE_MAP["Kate"])
+    api_key = os.getenv(voice["api_key_env"])
+
+    if not api_key:
+        return jsonify({"error": f"API key not configured for voice: {voice_name}"}), 500
+
+    try:
+        el_response = requests.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice['voice_id']}",
+            headers={
+                "xi-api-key": api_key,
+                "Content-Type": "application/json",
+                "Accept": "audio/mpeg"
+            },
+            json={
+                "text": text,
+                "model_id": "eleven_multilingual_v2",
+                "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}
+            },
+            timeout=30
+        )
+        if not el_response.ok:
+            return jsonify({"error": f"ElevenLabs error: {el_response.status_code}"}), 502
+
+        return Response(
+            el_response.content,
+            status=200,
+            mimetype="audio/mpeg"
+        )
+    except Exception as e:
+        print(f"TTS Error: {e}")
+        return jsonify({"error": "TTS request failed"}), 500
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)

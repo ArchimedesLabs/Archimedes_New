@@ -505,7 +505,7 @@ if (userTopProfile) {
     });
 }
 document.addEventListener("click", (e) => {
-    if (settingsMenu && settingsMenu.classList.contains("show") && !settingsMenu.contains(e.target) && e.target !== settingsBtn) settingsMenu.classList.remove("show");
+    // settings page closed via its own close button
     const userDropdown = userTopProfile ? userTopProfile.querySelector('.user-dropdown') : null;
     if (userDropdown && userDropdown.classList.contains("show") && !userTopProfile.contains(e.target)) userDropdown.classList.remove("show");
 });
@@ -518,9 +518,95 @@ function toggleTheme() {
     document.body.classList.toggle("light-theme");
     localStorage.setItem("archimedes_theme", document.body.classList.contains("light-theme") ? "light" : "dark");
 }
-if (settingsBtn) settingsBtn.addEventListener("click", (e) => { e.stopPropagation(); settingsMenu.classList.toggle("show"); });
+if (settingsBtn) settingsBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const page = document.getElementById('settingsPage');
+    if (page) { page.style.display = 'flex'; requestAnimationFrame(() => page.classList.add('spage-visible')); }
+});
 if (toggleThemeBtn) toggleThemeBtn.addEventListener("click", toggleTheme);
-if (deleteHistoryBtn) deleteHistoryBtn.addEventListener("click", () => { settingsMenu.classList.remove("show"); deleteModal.classList.add("active"); });
+if (deleteHistoryBtn) deleteHistoryBtn.addEventListener("click", () => {
+    const page = document.getElementById('settingsPage');
+    if (page) { page.classList.remove('spage-visible'); setTimeout(() => { page.style.display = 'none'; }, 220); }
+    if (deleteModal) deleteModal.classList.add("active");
+});
+
+// ─── ELEVENLABS VOICE SETTINGS ────────────────────────────────────────────────
+async function speakWithElevenLabs(text, voiceName) {
+    try {
+        const response = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text, voice: voiceName })
+        });
+        if (!response.ok) throw new Error(`TTS error: ${response.status}`);
+        const audioBlob = await response.blob();
+        const audioUrl = URL.createObjectURL(audioBlob);
+        const audio = new Audio(audioUrl);
+        audio.onended = () => URL.revokeObjectURL(audioUrl);
+        return audio;
+    } catch (err) {
+        console.error('ElevenLabs TTS failed:', err);
+        return null;
+    }
+}
+
+function getSelectedVoice() {
+    const saved = localStorage.getItem('archimedes_voice_name') || 'Kate';
+    const valid = ['Kate', 'Sebastian', 'Sara', 'Warren'];
+    const name = valid.includes(saved) ? saved : 'Kate';
+    return { name };
+}
+
+(function initVoiceSettings() {
+    const modal        = document.getElementById('voiceSettingsModal');
+    const openBtn      = document.getElementById('openVoiceSettingsBtn');
+    const closeBtn     = document.getElementById('closeVoiceSettingsBtn');
+    const statusEl     = document.getElementById('voiceSettingsStatus');
+    const voiceBtns    = document.querySelectorAll('.voice-option-btn');
+    if (!modal || !openBtn) return;
+
+    function refreshVoiceUI() {
+        const saved = getSelectedVoice();
+        voiceBtns.forEach(btn => {
+            const isSelected = btn.dataset.voice === saved.name;
+            const check = btn.querySelector('.voice-check');
+            btn.style.borderColor = isSelected ? 'var(--accent,#4d6bfe)' : 'rgba(255,255,255,0.1)';
+            btn.style.background  = isSelected ? 'rgba(77,107,254,0.12)' : 'rgba(255,255,255,0.04)';
+            if (check) check.style.opacity = isSelected ? '1' : '0';
+        });
+    }
+
+    function openVoiceModal() {
+        const spPage = document.getElementById('settingsPage');
+        if (spPage) { spPage.style.display = 'flex'; requestAnimationFrame(() => spPage.classList.add('spage-visible')); }
+        document.querySelectorAll('.spage-nav-item').forEach(i => i.classList.toggle('spage-nav-active', i.dataset.sec === 'voice'));
+        document.querySelectorAll('.spage-section').forEach(s => s.style.display = 'none');
+        const vSec = document.getElementById('ssVoice'); if (vSec) vSec.style.display = '';
+        refreshVoiceUI();
+    }
+    function closeVoiceModal() {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    openBtn.addEventListener('click', openVoiceModal);
+    closeBtn.addEventListener('click', closeVoiceModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeVoiceModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display === 'flex') closeVoiceModal(); });
+
+    voiceBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            localStorage.setItem('archimedes_voice_name', btn.dataset.voice);
+            refreshVoiceUI();
+            if (statusEl) {
+                statusEl.textContent = `Voice set to ${btn.dataset.voice}.`;
+                statusEl.style.color = 'var(--text-muted,#8e8ea0)';
+                setTimeout(() => { statusEl.textContent = ''; }, 2000);
+            }
+        });
+    });
+})();
+// ─────────────────────────────────────────────────────────────────────────────
 
 function closeDeleteModal() { if(deleteModal) deleteModal.classList.remove("active"); }
 if (cancelDeleteBtn) cancelDeleteBtn.addEventListener("click", closeDeleteModal);
@@ -729,7 +815,7 @@ function showOnboardingModal() {
         }
 
         // Progress dots
-        dots.forEach((d, i) => d.classList.toggle('active', i <= currentStep));
+        dots.forEach((d, i) => { d.classList.toggle('active', i === currentStep); d.classList.toggle('completed', i < currentStep); });
 
         // Back button
         if (backBtn) backBtn.style.visibility = currentStep === 0 ? 'hidden' : 'visible';
@@ -785,131 +871,60 @@ async function showProfileModal() {
     const sm = document.getElementById('settingsMenu');
     if (sm) sm.classList.remove('show');
 
-    // Populate hero section from already-loaded data
-    const heroName = document.getElementById('pfHeroName');
-    const heroEmail = document.getElementById('pfHeroEmail');
-    const pfAvatarEl = document.getElementById('pfAvatar');
-    const nameEl = document.getElementById('top-display-name');
-    const emailEl = document.getElementById('top-user-email');
+    // Populate hero from already-loaded auth data
+    const nameEl   = document.getElementById('top-display-name');
+    const emailEl  = document.getElementById('top-user-email');
     const avatarEl = document.getElementById('user-avatar');
+    const pfAvatarEl = document.getElementById('pfAvatar');
+    const heroName   = document.getElementById('pfHeroName');
+    const heroEmail  = document.getElementById('pfHeroEmail');
+    const dispEmail  = document.getElementById('pfDisplayEmail');
 
-    if (heroName && nameEl) heroName.textContent = nameEl.textContent.trim() || '–';
-    if (heroEmail && emailEl) heroEmail.textContent = emailEl.textContent.trim() || '–';
+    if (heroName  && nameEl)   heroName.textContent  = nameEl.textContent.trim()  || '–';
+    if (heroEmail && emailEl)  heroEmail.textContent  = emailEl.textContent.trim() || '–';
+    if (dispEmail && emailEl)  dispEmail.textContent  = emailEl.textContent.trim() || '–';
     if (pfAvatarEl && avatarEl) pfAvatarEl.src = avatarEl.src || '';
 
-    // Reset pill selections
-    modal.querySelectorAll('.ob-gender-btn').forEach(b => b.classList.remove('selected'));
-    modal.querySelectorAll('.ob-usecase-btn').forEach(b => b.classList.remove('selected'));
-    const pfNameInput = document.getElementById('pfName');
-    const pfGenderHidden = document.getElementById('pfGender');
-    const pfUseCaseHidden = document.getElementById('pfUseCase');
-    const pfErrorEl = document.getElementById('pfError');
-    const pfSaveConfirm = document.getElementById('pfSaveConfirm');
-    const pfSaveBtn = document.getElementById('pfSaveBtn');
+    // Label maps
+    const genderLabel   = { male: 'Male', female: 'Female', 'non-binary': 'Non-binary', 'prefer-not': 'Prefer not to say' };
+    const useCaseLabel  = { coding: 'Coding', writing: 'Writing', research: 'Research', studying: 'Studying', creative: 'Creative', work: 'Work', images: 'Images', other: 'Everything' };
 
-    if (pfErrorEl) pfErrorEl.style.display = 'none';
-    if (pfSaveConfirm) pfSaveConfirm.style.display = 'none';
-    if (pfSaveBtn) { pfSaveBtn.disabled = false; pfSaveBtn.innerHTML = 'Save changes <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'; }
-
-    // Load existing profile from server
+    // Load profile and populate display rows
     try {
         const res = await fetch('/api/user/profile');
         if (res.ok) {
             const data = await res.json();
             const p = data.profile;
+            const dispName    = document.getElementById('pfDisplayName');
+            const dispGender  = document.getElementById('pfDisplayGender');
+            const dispUseCase = document.getElementById('pfDisplayUseCase');
             if (p) {
-                if (pfNameInput) pfNameInput.value = p.preferred_name || '';
-                if (pfGenderHidden) pfGenderHidden.value = p.gender || '';
-                if (pfUseCaseHidden) pfUseCaseHidden.value = p.use_case || '';
-                // Highlight saved gender pill
-                if (p.gender) {
-                    const gBtn = modal.querySelector(`#pfGenderRow .ob-gender-btn[data-value="${p.gender}"]`);
-                    if (gBtn) gBtn.classList.add('selected');
-                }
-                // Highlight saved use-case pill
-                if (p.use_case) {
-                    const ucBtn = modal.querySelector(`#pfUseCaseGrid .ob-usecase-btn[data-value="${p.use_case}"]`);
-                    if (ucBtn) ucBtn.classList.add('selected');
-                }
+                if (dispName)    dispName.textContent    = p.preferred_name || '–';
+                if (dispGender)  dispGender.textContent  = genderLabel[p.gender]   || p.gender  || '–';
+                if (dispUseCase) dispUseCase.textContent = useCaseLabel[p.use_case] || p.use_case || '–';
+                // Also update hero name to preferred name if set
+                if (p.preferred_name && heroName) heroName.textContent = p.preferred_name;
             } else {
-                // No profile yet — pre-fill name from display
-                if (pfNameInput && nameEl) {
-                    const raw = nameEl.textContent.trim();
-                    if (raw && raw !== 'User') pfNameInput.value = raw;
-                }
+                const dispName = document.getElementById('pfDisplayName');
+                if (dispName && nameEl) dispName.textContent = nameEl.textContent.trim() || '–';
             }
         }
     } catch(e) {}
 
     modal.style.display = 'flex';
 
-    // Pill events — gender
-    modal.querySelectorAll('#pfGenderRow .ob-gender-btn').forEach(btn => {
-        btn.onclick = () => {
-            modal.querySelectorAll('#pfGenderRow .ob-gender-btn').forEach(b => b.classList.remove('selected'));
-            btn.classList.add('selected');
-            if (pfGenderHidden) pfGenderHidden.value = btn.dataset.value;
-        };
-    });
-
-    // Pill events — use case
-    modal.querySelectorAll('#pfUseCaseGrid .ob-usecase-btn').forEach(btn => {
-        btn.onclick = () => {
-            modal.querySelectorAll('#pfUseCaseGrid .ob-usecase-btn').forEach(b => b.classList.remove('selected'));
-            btn.classList.add('selected');
-            if (pfUseCaseHidden) pfUseCaseHidden.value = btn.dataset.value;
-        };
-    });
-
     // Close button
     const closeBtn = document.getElementById('pfCloseBtn');
-    if (closeBtn) closeBtn.onclick = () => { modal.style.display = 'none'; };
+    if (closeBtn) { closeBtn.onclick = null; closeBtn.addEventListener('click', () => { modal.style.display = 'none'; }); }
 
-    // Close on overlay click
-    modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
-
-    // Save
-    if (pfSaveBtn) {
-        pfSaveBtn.onclick = async () => {
-            const preferred_name = (pfNameInput?.value || '').trim();
-            const gender = (pfGenderHidden?.value || '').trim();
-            const use_case = (pfUseCaseHidden?.value || '').trim();
-
-            if (!preferred_name || !gender || !use_case) {
-                if (pfErrorEl) pfErrorEl.style.display = 'block';
-                return;
-            }
-            if (pfErrorEl) pfErrorEl.style.display = 'none';
-
-            pfSaveBtn.disabled = true;
-            pfSaveBtn.textContent = 'Saving…';
-
-            try {
-                await fetch('/api/user/profile', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ preferred_name, gender, use_case })
-                });
-            } catch(e) {}
-
-            // Update displayed name everywhere
-            if (preferred_name) {
-                const topName = document.getElementById('top-display-name');
-                if (topName) topName.textContent = preferred_name;
-                if (heroName) heroName.textContent = preferred_name;
-            }
-
-            pfSaveBtn.style.display = 'none';
-            if (pfSaveConfirm) pfSaveConfirm.style.display = 'flex';
-
-            // Re-show save button after 2s
-            setTimeout(() => {
-                pfSaveBtn.disabled = false;
-                pfSaveBtn.innerHTML = 'Save changes <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-                pfSaveBtn.style.display = 'flex';
-                if (pfSaveConfirm) pfSaveConfirm.style.display = 'none';
-            }, 2000);
-        };
+    // Edit button → re-open onboarding wizard
+    const editBtn = document.getElementById('pfEditBtn');
+    if (editBtn) {
+        editBtn.onclick = null;
+        editBtn.addEventListener('click', () => {
+            modal.style.display = 'none';
+            showOnboardingModal();
+        });
     }
 }
 
@@ -2385,30 +2400,57 @@ function addCopyButton(botMsgDiv) {
     // ── 4. READ ALOUD ────────────────────────────────────────
     let ttsUtterance = null;
     let isSpeaking = false;
+    let elAudio = null; // ElevenLabs audio element
     const readBtn = document.createElement('button');
     readBtn.className = 'msg-action-btn';
     readBtn.title = 'Read aloud';
     const ICON_SPEAK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg><span>Read</span>`;
     const ICON_STOP_SPEAK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg><span>Stop</span>`;
+    const ICON_LOADING_SPEAK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Loading…</span>`;
     readBtn.innerHTML = ICON_SPEAK;
-    readBtn.addEventListener('click', () => {
-        if (!('speechSynthesis' in window)) { alert('Text-to-speech not supported in this browser.'); return; }
+    readBtn.addEventListener('click', async () => {
+        // Stop if already speaking
         if (isSpeaking) {
-            window.speechSynthesis.cancel();
+            if (elAudio) { elAudio.pause(); elAudio.currentTime = 0; elAudio = null; }
+            if (window.speechSynthesis) window.speechSynthesis.cancel();
             isSpeaking = false;
             readBtn.innerHTML = ICON_SPEAK;
             readBtn.classList.remove('active-speaking');
             return;
         }
+
         const msgContent = botMsgDiv.querySelector('.message-content');
         const text = msgContent ? msgContent.innerText : botMsgDiv.innerText;
-        ttsUtterance = new SpeechSynthesisUtterance(text);
-        ttsUtterance.onend = () => { isSpeaking = false; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
-        ttsUtterance.onerror = () => { isSpeaking = false; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
-        window.speechSynthesis.speak(ttsUtterance);
+        const voice = getSelectedVoice();
+
+        // Always use ElevenLabs
+        readBtn.innerHTML = ICON_LOADING_SPEAK;
+        readBtn.disabled = true;
+        const audio = await speakWithElevenLabs(text, voice.name);
+        readBtn.disabled = false;
+        if (!audio) {
+            // ElevenLabs unavailable — fall back to browser speechSynthesis silently
+            if (window.speechSynthesis) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                ttsUtterance = utterance;
+                isSpeaking = true;
+                readBtn.innerHTML = ICON_STOP_SPEAK;
+                readBtn.classList.add('active-speaking');
+                utterance.onend  = () => { isSpeaking = false; ttsUtterance = null; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
+                utterance.onerror = () => { isSpeaking = false; ttsUtterance = null; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
+                window.speechSynthesis.speak(utterance);
+            } else {
+                readBtn.innerHTML = ICON_SPEAK;
+            }
+            return;
+        }
+        elAudio = audio;
         isSpeaking = true;
         readBtn.innerHTML = ICON_STOP_SPEAK;
         readBtn.classList.add('active-speaking');
+        audio.play();
+        audio.onended = () => { isSpeaking = false; elAudio = null; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
+        audio.onerror = () => { isSpeaking = false; elAudio = null; readBtn.innerHTML = ICON_SPEAK; readBtn.classList.remove('active-speaking'); };
     });
     bar.appendChild(readBtn);
 
@@ -5490,3 +5532,153 @@ function _sdMarkdown(text) {
     }
 })();
 /* ============================================================ */
+
+/* ═══ SETTINGS PAGE LOGIC ═══ */
+(function initSettingsPage() {
+    const page    = document.getElementById('settingsPage');
+    const closeBtn = document.getElementById('closeSettingsPageBtn');
+    const navItems = document.querySelectorAll('.sp-nav-item');
+    const sections = document.querySelectorAll('.sp-section');
+
+    function closePage() {
+        if (page) { page.style.display = 'none'; document.body.style.overflow = ''; }
+    }
+
+    // Close button
+    if (closeBtn) closeBtn.addEventListener('click', closePage);
+
+    // Click outside shell
+    if (page) page.addEventListener('click', (e) => { if (e.target === page) closePage(); });
+
+    // Escape key
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && page && page.style.display === 'flex') closePage();
+    });
+
+    // Nav section switching
+    navItems.forEach(btn => {
+        btn.addEventListener('click', () => {
+            navItems.forEach(b => b.classList.remove('sp-nav-active'));
+            btn.classList.add('sp-nav-active');
+            const target = btn.dataset.section;
+            sections.forEach(s => { s.style.display = 'none'; });
+            const sec = document.getElementById('spSection' + target.charAt(0).toUpperCase() + target.slice(1));
+            if (sec) sec.style.display = '';
+        });
+    });
+
+    // Theme button label sync
+    function syncThemeLabel() {
+        const lbl = document.getElementById('spThemeBtnLabel');
+        if (lbl) lbl.textContent = document.body.classList.contains('light-theme') ? 'Switch to Dark' : 'Switch to Light';
+    }
+    const themeBtn = document.getElementById('toggleThemeBtn');
+    if (themeBtn) themeBtn.addEventListener('click', () => setTimeout(syncThemeLabel, 50));
+    syncThemeLabel();
+
+    // Voice card selection highlight (mirrors existing voice-option-btn logic)
+    function syncVoiceCards() {
+        const saved = localStorage.getItem('archimedes_voice_name') || 'Kate';
+        document.querySelectorAll('.sp-voice-card').forEach(card => {
+            card.classList.toggle('voice-selected', card.dataset.voice === saved);
+        });
+    }
+    document.querySelectorAll('.sp-voice-card').forEach(card => {
+        card.addEventListener('click', () => setTimeout(syncVoiceCards, 50));
+    });
+    syncVoiceCards();
+
+    // Save profile button (saves to localStorage; extend to API if needed)
+    const saveBtn = document.getElementById('spSaveProfileBtn');
+    if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+            const displayName = document.getElementById('spDisplayName')?.value.trim();
+            const callName    = document.getElementById('spCallName')?.value.trim();
+            const prefs       = document.getElementById('spPreferences')?.value.trim();
+            if (displayName) localStorage.setItem('archimedes_display_name', displayName);
+            if (callName)    localStorage.setItem('archimedes_call_name', callName);
+            if (prefs)       localStorage.setItem('archimedes_preferences', prefs);
+            saveBtn.textContent = 'Saved ✓';
+            setTimeout(() => { saveBtn.textContent = 'Save changes'; }, 2000);
+        });
+        // Restore saved values
+        const dn = localStorage.getItem('archimedes_display_name');
+        const cn = localStorage.getItem('archimedes_call_name');
+        const pr = localStorage.getItem('archimedes_preferences');
+        if (dn && document.getElementById('spDisplayName')) document.getElementById('spDisplayName').value = dn;
+        if (cn && document.getElementById('spCallName'))    document.getElementById('spCallName').value = cn;
+        if (pr && document.getElementById('spPreferences')) document.getElementById('spPreferences').value = pr;
+    }
+})();
+
+
+/* ══════════════ SETTINGS PAGE CONTROLLER ══════════════ */
+(function initSettingsPage() {
+    const page    = document.getElementById('settingsPage');
+    const backBtn = document.getElementById('closeSettingsPageBtn');
+    const navBtns = document.querySelectorAll('.spage-nav-item');
+    const sections = { general: 'ssGeneral', voice: 'ssVoice', appearance: 'ssAppearance', privacy: 'ssPrivacy' };
+
+    function openPage(sec) {
+        if (!page) return;
+        page.style.display = 'flex';
+        requestAnimationFrame(() => page.classList.add('spage-visible'));
+        switchSection(sec || 'general');
+    }
+    function closePage() {
+        if (!page) return;
+        page.classList.remove('spage-visible');
+        setTimeout(() => { page.style.display = 'none'; }, 220);
+    }
+    function switchSection(sec) {
+        navBtns.forEach(b => b.classList.toggle('spage-nav-active', b.dataset.sec === sec));
+        Object.entries(sections).forEach(([k, id]) => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = k === sec ? '' : 'none';
+        });
+    }
+
+    if (backBtn) backBtn.addEventListener('click', closePage);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && page && page.style.display !== 'none') closePage(); });
+    navBtns.forEach(btn => btn.addEventListener('click', () => switchSection(btn.dataset.sec)));
+
+    /* Theme label sync */
+    function syncTheme() {
+        const isLight = document.body.classList.contains('light-theme');
+        const lbl = document.getElementById('spThemeBtnLabel');
+        const ico = document.getElementById('spThemeIcon');
+        if (lbl) lbl.textContent = isLight ? 'Light' : 'Dark';
+        if (ico) ico.innerHTML = isLight
+            ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>'
+            : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    }
+    const themeBtn = document.getElementById('toggleThemeBtn');
+    if (themeBtn) themeBtn.addEventListener('click', () => setTimeout(syncTheme, 50));
+    syncTheme();
+
+    /* Voice card sync */
+    function syncVoice() {
+        const saved = localStorage.getItem('archimedes_voice_name') || 'Kate';
+        document.querySelectorAll('.spage-voice-row').forEach(r => r.classList.toggle('voice-selected', r.dataset.voice === saved));
+    }
+    document.querySelectorAll('.spage-voice-row').forEach(r => r.addEventListener('click', () => setTimeout(syncVoice, 60)));
+    syncVoice();
+
+    /* Save profile */
+    const saveBtn = document.getElementById('spSaveProfileBtn');
+    const status  = document.getElementById('spSaveStatus');
+    if (saveBtn) {
+        const dn = document.getElementById('spDisplayName');
+        const cn = document.getElementById('spCallName');
+        const pr = document.getElementById('spPreferences');
+        if (dn) dn.value = localStorage.getItem('archimedes_display_name') || '';
+        if (cn) cn.value = localStorage.getItem('archimedes_call_name') || '';
+        if (pr) pr.value = localStorage.getItem('archimedes_preferences') || '';
+        saveBtn.addEventListener('click', () => {
+            if (dn && dn.value.trim()) localStorage.setItem('archimedes_display_name', dn.value.trim());
+            if (cn && cn.value.trim()) localStorage.setItem('archimedes_call_name', cn.value.trim());
+            if (pr) localStorage.setItem('archimedes_preferences', pr.value.trim());
+            if (status) { status.textContent = 'Saved'; setTimeout(() => { status.textContent = ''; }, 2200); }
+        });
+    }
+})();
