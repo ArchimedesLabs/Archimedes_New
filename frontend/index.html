@@ -26,6 +26,48 @@
     #mainGreeting.visible {
         opacity: 1;
     }
+
+    /* ── Response Tone Selector ── */
+    .spage-tone-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .spage-tone-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 0;
+        width: 130px;
+        height: 130px;
+        background: rgba(255,255,255,0.04);
+        border: 1.5px solid rgba(255,255,255,0.08);
+        border-radius: 10px;
+        cursor: pointer;
+        color: var(--text-primary, #ececf1);
+        font-family: inherit;
+        text-align: center;
+        transition: all .15s ease;
+        flex: 0 0 auto;
+    }
+    .spage-tone-btn:hover {
+        background: rgba(255,255,255,0.08);
+        border-color: rgba(255,255,255,0.18);
+    }
+    .spage-tone-btn.spage-tone-active {
+        background: rgba(77,107,254,0.15);
+        border-color: var(--accent, #4d6bfe);
+    }
+
+    .spage-tone-name { font-size: 15px; font-weight: 600; margin-top: 2px; }
+    .spage-tone-desc { font-size: 11px; color: var(--text-muted, #8e8ea0); line-height: 1.4; }
+    .spage-tone-btn.spage-tone-active .spage-tone-name { color: var(--accent, #4d6bfe); }
+    /* Light theme adjustments */
+    body.light-theme .spage-tone-btn { background: rgba(0,0,0,0.03); border-color: rgba(0,0,0,0.1); }
+    body.light-theme .spage-tone-btn:hover { background: rgba(0,0,0,0.07); }
+    body.light-theme .spage-tone-btn.spage-tone-active { background: rgba(77,107,254,0.08); border-color: var(--accent,#4d6bfe); }
   </style>
 </head>
 <body>
@@ -99,8 +141,21 @@
         <div id="historyList" class="history-list"></div>
 
         <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.1); margin: 15px 0;">
+
+        <!-- TALK TO ARCHIMEDES -->
+        <button id="talkToArchimedesBtn" class="btn subtle talk-archimedes-btn">
+          <span class="talk-archimedes-icon-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="23"></line>
+              <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+          </span>
+          Talk to Archimedes
+        </button>
       </nav>
-      
+
       <div class="sidebar-footer" style="position:relative;">
         <button id="settingsBtn" class="btn subtle">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -920,6 +975,41 @@
             </div>
           </div>
 
+          <!-- Response Tone card — full width -->
+          <div class="spage-card spage-card--full">
+            <div class="spage-card-header">Response Tone</div>
+            <div class="spage-card-body">
+              <p class="spage-label" style="margin-bottom:14px;">Choose how Archimedes communicates with you. This shapes the style of every response.</p>
+              <div class="spage-tone-grid" id="spToneGrid">
+                <button class="spage-tone-btn" data-tone="balanced">
+
+                  <span class="spage-tone-name">Balanced</span>
+                  <span class="spage-tone-desc">Clear, helpful, and well-structured</span>
+                </button>
+                <button class="spage-tone-btn" data-tone="professional">
+
+                  <span class="spage-tone-name">Professional</span>
+                  <span class="spage-tone-desc">Formal, precise, and business-ready</span>
+                </button>
+                <button class="spage-tone-btn" data-tone="friendly">
+
+                  <span class="spage-tone-name">Friendly</span>
+                  <span class="spage-tone-desc">Warm, encouraging, and conversational</span>
+                </button>
+                <button class="spage-tone-btn" data-tone="concise">
+
+                  <span class="spage-tone-name">Concise</span>
+                  <span class="spage-tone-desc">Short, direct, and straight to the point</span>
+                </button>
+                <button class="spage-tone-btn" data-tone="witty">
+
+                  <span class="spage-tone-name">Witty</span>
+                  <span class="spage-tone-desc">Clever, playful, with a touch of humour</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Notifications card — left column -->
           <div class="spage-card spage-card--left">
             <div class="spage-card-header">Notifications</div>
@@ -1214,6 +1304,58 @@
 
     </div><!-- /.spage-content -->
   </div><!-- /#settingsPage -->
+
+  <!-- TALK TO ARCHIMEDES OVERLAY — body-level so position:fixed always works -->
+  <div id="talkOverlay" class="talk-overlay">
+    <div class="talk-blob3"></div>
+    <div class="talk-overlay-inner">
+      <button id="talkCloseBtn" class="talk-close-btn" title="Close">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+      <div class="talk-brand">
+        <img src="logo-plus.png" alt="Archimedes" class="talk-brand-logo" draggable="false" />
+        <span class="talk-brand-name">Archimedes</span>
+      </div>
+      <div class="talk-orb-wrap">
+        <div class="talk-orb" id="talkOrb">
+          <div class="talk-orb-core"></div>
+          <div class="talk-orb-ring r1"></div>
+          <div class="talk-orb-ring r2"></div>
+          <div class="talk-orb-ring r3"></div>
+        </div>
+      </div>
+      <div class="talk-status" id="talkStatus">Starting…</div>
+      <div class="talk-transcript-wrap">
+        <div class="talk-transcript" id="talkTranscript"></div>
+        <div class="talk-response" id="talkResponse"></div>
+      </div>
+      <!-- Sound wave visualizer -->
+      <div class="talk-wave-wrap" id="talkWaveWrap">
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+        <div class="talk-wave-bar"></div>
+      </div>
+
+      <!-- Stop button (replaces mic) -->
+      <div class="talk-controls">
+        <button id="talkMicBtn" class="talk-stop-btn" title="Stop">
+          <span class="talk-stop-icon"></span>
+        </button>
+      </div>
+    </div>
+  </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
   <script src="app.js"></script>

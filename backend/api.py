@@ -327,27 +327,47 @@ oauth.register(
 )
 
 # --- HELPER: GET LOCATION FROM IP ---
+_ip_location_cache = {}  # Simple in-process cache: {ip: location_dict or None}
+_ip_cache_lock = threading.Lock()
+
 def get_ip_location(ip_address):
     """
     Fetches location data from IP-API (Free tier).
     Returns dict: {'city': '...', 'region': '...', 'country': '...'}
+    Results are cached in-process so each unique IP is only looked up once.
     """
     if ip_address in ["127.0.0.1", "localhost", "::1"]:
         return None
-        
+
+    with _ip_cache_lock:
+        if ip_address in _ip_location_cache:
+            return _ip_location_cache[ip_address]
+
     try:
         # 45 requests/min limit on free tier
         response = requests.get(f"http://ip-api.com/json/{ip_address}?fields=city,regionName,country", timeout=2)
         if response.status_code == 200:
             data = response.json()
-            return {
+            result = {
                 "city": data.get("city"),
                 "region": data.get("regionName"),
                 "country": data.get("country")
             }
+            with _ip_cache_lock:
+                _ip_location_cache[ip_address] = result
+            return result
     except Exception as e:
         print(f">> Location lookup failed: {e}")
+
+    with _ip_cache_lock:
+        _ip_location_cache[ip_address] = None
     return None
+
+def get_ip_location_async(ip_address, callback):
+    """Runs get_ip_location in a background thread and calls callback(result)."""
+    def _run():
+        callback(get_ip_location(ip_address))
+    threading.Thread(target=_run, daemon=True).start()
 
 # --- ROUTES ---
 
@@ -586,17 +606,25 @@ def ask():
     
     images = data.get("images", [])
     image_edit = data.get("image_edit", False)
+    tone = data.get("tone", "balanced")
 
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
     
-    # --- GET USER IP & LOCATION ---
+    # --- GET USER IP & LOCATION (non-blocking) ---
     # Handle X-Forwarded-For if behind a proxy (like Render)
     if request.headers.get('X-Forwarded-For'):
         user_ip = request.headers.get('X-Forwarded-For').split(',')[0].strip()
     else:
         user_ip = request.remote_addr
-    
-    location_data = get_ip_location(user_ip)
+
+    # Warm the cache in a background thread; use cached value if already known
+    with _ip_cache_lock:
+        location_data = _ip_location_cache.get(user_ip, "PENDING")
+    if location_data == "PENDING":
+        # Not cached yet — fire a background lookup so next request benefits
+        location_data = None
+        get_ip_location_async(user_ip, lambda r: None)  # populate cache silently
+    # If location_data is None at this point, the engine will show "Unknown" location
 
     # --- UPDATE: Passing the RAW history list to the engine ---
     history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
@@ -613,7 +641,8 @@ def ask():
                 images, 
                 raw_history=history,
                 location_data=location_data,
-                image_edit=image_edit
+                image_edit=image_edit,
+                tone=tone
             ):
                 if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"
@@ -1265,6 +1294,8 @@ ELEVENLABS_VOICE_MAP = {
     'Sebastian': {'voice_id': 'ELNKyZBYMiSwW8KKD484', 'api_key_env': 'ELEVENLABS_KEY_SEBASTIAN'},
     'Sara':      {'voice_id': 'zBK1BCYhUWer8Xa4HYoT', 'api_key_env': 'ELEVENLABS_KEY_SARA'},
     'Warren':    {'voice_id': 'lQna42kCewviHHD2qP8a', 'api_key_env': 'ELEVENLABS_KEY_WARREN'},
+    'Vanessa':   {'voice_id': 't5ztDJA7pj9EyW9QIcJ2', 'api_key_env': 'ELEVENLABS_KEY_VANESSA'},
+    'Mark':      {'voice_id': 'bfGb7JTLUnZebZRiFYyq', 'api_key_env': 'ELEVENLABS_KEY_MARK'},
 }
 
 @app.route("/api/tts", methods=["POST"])
@@ -1272,12 +1303,21 @@ def text_to_speech():
     data = request.get_json(force=True)
     text = (data.get("text") or "").strip()
     voice_name = (data.get("voice") or "Kate").strip()
+    model_id   = (data.get("model_id") or "eleven_turbo_v2_5").strip()
 
     if not text:
         return jsonify({"error": "No text provided"}), 400
 
     voice = ELEVENLABS_VOICE_MAP.get(voice_name, ELEVENLABS_VOICE_MAP["Kate"])
-    api_key = os.getenv(voice["api_key_env"])
+    # Try the voice-specific key first, then fall back to shared keys
+    api_key = (
+        os.getenv(voice["api_key_env"]) or
+        os.getenv("ELEVENLABS_API_KEY") or
+        os.getenv("ELEVENLABS_KEY_KATE") or
+        os.getenv("ELEVENLABS_KEY_SARA") or
+        os.getenv("ELEVENLABS_KEY_SEBASTIAN") or
+        os.getenv("ELEVENLABS_KEY_WARREN")
+    )
 
     if not api_key:
         return jsonify({"error": f"API key not configured for voice: {voice_name}"}), 500
@@ -1292,7 +1332,7 @@ def text_to_speech():
             },
             json={
                 "text": text,
-                "model_id": "eleven_multilingual_v2",
+                "model_id": model_id,
                 "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}
             },
             timeout=30

@@ -48,60 +48,153 @@ class ArchimedesEngine:
         self.search_tool = None
         if TavilySearchResults:
             try:
-                # max_results=5 ensures we get a broad range of latest sources
-                self.search_tool = TavilySearchResults(max_results=5)
+                # max_results=3 is sufficient and faster than 5
+                self.search_tool = TavilySearchResults(max_results=3)
                 print(">> Search Module: Active (Tavily AI)")
             except Exception as e:
                 print(f">> Search Module: Failed to initialize ({e})")
         else:
              print(">> Search Module: Import Failed. Check library installation.")
 
-        # --- MODEL FLEET (Updated April 2026 — all confirmed live & free on OpenRouter) ---
-        self.models = {
-            # ⚡ FAST default for routing, title generation & general chat
-            # StepFun Step 3.5 Flash: #1 most-used free model, 196B total / 11B active MoE,
-            # 256K context, confirmed live. Unchanged — still unbeatable for speed.
-            "default": "stepfun/step-3.5-flash:free",
+        # LLM instance cache — avoids recreating ChatOpenAI objects on every call
+        self._llm_cache = {}
 
-            # The Specialist: Coding
-            # Qwen 3.6 Plus: Released Apr 2 2026, #3 programming on free tier,
-            # 78.8 SWE-bench Verified, 1M context, agentic coding & front-end dev.
+        # --- MODEL FLEET (Rebuilt April 2026) ---
+        self.models = {
+            # ⚡ Default — NVIDIA Nemotron Nano (3B active/30B total MoE), confirmed live Apr 2026
+            # Used for: momentum mode, title generation, routing
+            "default": "nvidia/nemotron-3-nano-30b-a3b:free",
+
+            # Coding — same model excels at code (SWE-bench top performer)
             "coder": "qwen/qwen3.6-plus:free",
 
-            # The Specialist: Deep Research / Reasoning
-            # NVIDIA Nemotron 3 Super: 120B total / 12B active MoE, April 2026 #1 free reasoner,
-            # AIME 2025 & SWE-Bench top performer, 262K context, multi-agent workflows.
-            "reasoner": "nvidia/nemotron-3-super-120b-a12b:free",
+            # Reasoning — DeepSeek R1 for multi-step logic and deep analysis
+            "reasoner": "deepseek/deepseek-r1:free",
 
-            # The Specialist: Creative Writing & Gamified Learning
-            # Arcee Trinity Large Preview: 400B total / 13B active, 128K context — upgraded
-            # from Trinity Mini. Excels at creative writing, roleplay, and agentic tasks.
-            "creative": "arcee-ai/trinity-large-preview:free",
+            # Creative — Llama 3.3 70B for writing, roleplay, gamified content
+            "creative": "meta-llama/llama-3.3-70b-instruct:free",
 
-            # The Specialist: Vision (primary key — actual model resolved via fallback chain)
-            "vision": "qwen/qwen2.5-vl-72b-instruct:free"
+            # Vision — Qwen 2.5 VL for image understanding
+            "vision": "qwen/qwen2.5-vl-72b-instruct:free",
+
+            # Talk — NVIDIA Nemotron Nano: fast, confirmed available Apr 2026
+            "talk": "nvidia/nemotron-3-nano-30b-a3b:free"
         }
 
-        # --- REASONER FALLBACK CHAIN (tried in order on 404/dead endpoint) ---
-        self.reasoner_fallbacks = [
-            "nvidia/nemotron-3-super-120b-a12b:free",   # Primary — April 2026 top free reasoner
-            "deepseek/deepseek-r1-0528:free",           # R1 May 2025 update — 8 providers, high uptime
-            "tngtech/deepseek-r1t-chimera:free",        # R1+V3 merge — confirmed live
-            "qwen/qwen3.6-plus:free",                   # Strong reasoning + coding fallback
-            "z-ai/glm-4.5-air:free",                    # GLM thinking mode fallback
-            "qwen/qwen3.6-plus-preview:free",           # Preview variant fallback
+        # --- UNIVERSAL SAFE FALLBACKS (stable long-term free models) ---
+        _safe = [
+            "nvidia/nemotron-3-nano-30b-a3b:free",   # Primary — confirmed live Apr 2026
+            "nvidia/nemotron-3-super-120b-a12b:free", # Super variant
+            "qwen/qwen3.6-plus:free",                # Qwen fallback
+            "deepseek/deepseek-v3-0324:free",        # DeepSeek V3
+            "meta-llama/llama-3.3-70b-instruct:free", # Llama 3.3 70B
+            "mistral/mistral-7b-instruct:free",      # Mistral 7B — fast
+            "meta-llama/llama-3.1-8b-instruct:free", # Ultra-light safety net
         ]
 
-        # --- VISION FALLBACK CHAIN (tried in order until one responds) ---
+        # --- REASONER FALLBACK CHAIN ---
+        self.reasoner_fallbacks = [
+            "deepseek/deepseek-r1:free",             # Primary reasoner
+            "qwen/qwen3.6-plus:free",                # Strong reasoning fallback
+            "deepseek/deepseek-v3-0324:free",        # DeepSeek V3 fallback
+            "meta-llama/llama-3.3-70b-instruct:free", # Solid fallback
+            "meta-llama/llama-3.1-8b-instruct:free", # Safety net
+        ]
+
+        # --- DEFAULT FALLBACK CHAIN ---
+        self.default_fallbacks = list(_safe)
+
+        # --- CODER FALLBACK CHAIN ---
+        self.coder_fallbacks = [
+            "qwen/qwen3.6-plus:free",                # Primary coder
+            "deepseek/deepseek-v3-0324:free",        # DeepSeek V3 — excellent coder
+            "deepseek/deepseek-r1:free",             # R1 for hard problems
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "meta-llama/llama-3.1-8b-instruct:free", # Safety net
+        ]
+
+        # --- CREATIVE FALLBACK CHAIN ---
+        self.creative_fallbacks = [
+            "meta-llama/llama-3.3-70b-instruct:free", # Primary creative
+            "qwen/qwen3.6-plus:free",                # Strong creative fallback
+            "deepseek/deepseek-v3-0324:free",
+            "meta-llama/llama-3.1-8b-instruct:free", # Safety net
+        ]
+
+        # --- TALK FALLBACK CHAIN (all support system prompts, no Gemma-AI-Studio models) ---
+        self.talk_fallbacks = [
+            "mistral/mistral-7b-instruct:free",              # Primary — very fast, lightweight, supports system prompts
+            "mistral/mistral-small-3.2-24b-instruct:free",   # Mistral Small — fast fallback
+            "meta-llama/llama-3.1-8b-instruct:free",         # Llama 8B — ultra-light safety net
+            "qwen/qwen3.6-plus:free",                        # Last resort
+        ]
+
+        # Master lookup — maps any model to its fallback chain
+        # IMPORTANT: talk_fallbacks is registered FIRST so its models (e.g. llama-3.1-8b)
+        # map to the talk chain, not default_fallbacks which contains Gemma models.
+        self._fallback_chains = {}
+        for chain in [self.talk_fallbacks, self.default_fallbacks, self.coder_fallbacks,
+                      self.creative_fallbacks, self.reasoner_fallbacks]:
+            for model in chain:
+                if model not in self._fallback_chains:
+                    self._fallback_chains[model] = chain
+
+        # --- VISION FALLBACK CHAIN ---
         self.vision_fallbacks = [
             "qwen/qwen2.5-vl-72b-instruct:free",
             "qwen/qwen2.5-vl-32b-instruct:free",
-            "nvidia/nemotron-nano-12b-v2-vl:free",      # Updated v2 (replaces nemotron-nano-2-vl-12b)
-            "moonshotai/kimi-vl-a3b-thinking:free",
-            "mistralai/mistral-small-3.1-24b-instruct:free",
-            "google/gemma-3-27b-it:free",
             "meta-llama/llama-3.2-11b-vision-instruct:free",
+            "google/gemma-3-27b-it:free",
         ]
+
+    def _make_title(self, prompt: str) -> str:
+        """
+        Generates a short, meaningful chat title using a fast LLM call.
+        Falls back to a simple word-strip if the LLM call fails.
+        """
+        try:
+            api_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
+            llm = ChatOpenAI(
+                model=self.models["default"],
+                openai_api_key=api_key,
+                openai_api_base="https://openrouter.ai/api/v1",
+                temperature=0.4,
+                max_tokens=16,
+                streaming=False,
+                default_headers={
+                    "HTTP-Referer": "https://archimedes.ai",
+                    "X-Title": "Archimedes"
+                }
+            )
+            instruction = (
+                "Generate a concise chat title (3-5 words max) for this user message. "
+                "Output ONLY the title — no quotes, no punctuation, no explanation.\n\n"
+                f"Message: {prompt[:300]}"
+            )
+            result = llm.invoke(instruction)
+            title = result.content.strip() if hasattr(result, "content") else str(result).strip()
+            # Sanitize — strip quotes/punctuation the model might sneak in
+            title = title.strip('"\'').rstrip("?.!,;:")
+            if title:
+                return title
+        except Exception as e:
+            print(f">> [Title] LLM title generation failed ({e}), using fallback.")
+
+        # --- Fallback: simple word-strip ---
+        text = prompt.strip()
+        for pfx in [
+            "can you ", "could you ", "please ", "help me ", "i want to ", "i need to ",
+            "i need ", "i want ", "tell me ", "explain ", "what is ", "what are ",
+            "how do i ", "how to ", "how does ", "why is ", "who is ", "write me ",
+            "create a ", "create an ", "make a ", "make an ", "generate a ", "generate an ",
+            "show me ", "give me ", "find me ",
+        ]:
+            if text.lower().startswith(pfx):
+                text = text[len(pfx):]
+                break
+        words = text.split()[:5]
+        title = " ".join(words).rstrip("?.!,;:")
+        return title.title() if title else "New Chat"
 
     def _invoke_vision(self, messages, temperature=0.4):
         """
@@ -140,7 +233,7 @@ class ArchimedesEngine:
                     raise
         raise RuntimeError(f"All vision models unavailable. Last error: {last_error}")
 
-    def _invoke_reasoner(self, messages, temperature=0.6):
+    def _invoke_reasoner(self, messages, temperature=0.6, max_tokens=8192):
         """
         Directly invokes a reasoner model with automatic fallback.
         Tries each model in self.reasoner_fallbacks in order.
@@ -156,7 +249,7 @@ class ArchimedesEngine:
                     openai_api_key=api_key,
                     openai_api_base="https://openrouter.ai/api/v1",
                     temperature=temperature,
-                    max_tokens=8192,
+                    max_tokens=max_tokens,
                     streaming=False,
                     default_headers={
                         "HTTP-Referer": "https://archimedes.ai",
@@ -178,7 +271,7 @@ class ArchimedesEngine:
         raise RuntimeError(f"All reasoner models unavailable. Last error: {last_error}")
 
     def _get_llm(self, model_id, temperature=0.7, api_key=None, base_url=None):
-        """Returns a configured ChatOpenAI instance. Supports OpenRouter."""
+        """Returns a configured ChatOpenAI instance. Reuses cached instances where possible."""
 
         # Default to OpenRouter if no base_url provided
         if not base_url:
@@ -189,22 +282,27 @@ class ArchimedesEngine:
         # Dynamic Temperature Adjustment
         final_temp = temperature
         if "coder" in model_id:
-            final_temp = 0.1  # Code needs extreme precision to avoid hallucinating changes
+            final_temp = 0.1
         elif "qwen3" in model_id or "qwen/qwen3" in model_id:
-            final_temp = 0.1  # Qwen 3.x — precision first (handles coding + reasoning)
+            final_temp = 0.1
         elif "qwen" in model_id:
-            final_temp = 0.1  # Older Qwen — same precision treatment
+            final_temp = 0.1
         elif "nemotron" in model_id or "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id or "glm" in model_id:
-            final_temp = 0.6  # Reasoning/Agentic models perform best with slightly focused temp
+            final_temp = 0.6
         elif "mistral" in model_id or "llama-3.1-8b" in model_id:
-            final_temp = 0.8  # General creativity
+            final_temp = 0.8
 
         # Adjust max tokens — reasoning models need space for <think> blocks
         max_toks = 4096
         if "nemotron-3-super" in model_id or "deepseek" in model_id or "chimera" in model_id or "nex-n1" in model_id or "qwen3" in model_id or "glm" in model_id:
             max_toks = 8192
 
-        return ChatOpenAI(
+        # Cache key — include api_key so key-rotation still works correctly
+        cache_key = (model_id, final_temp, max_toks, api_key, base_url)
+        if cache_key in self._llm_cache:
+            return self._llm_cache[cache_key]
+
+        llm = ChatOpenAI(
             model=model_id,
             openai_api_key=api_key,
             openai_api_base=base_url,
@@ -216,6 +314,12 @@ class ArchimedesEngine:
                 "X-Title": "Archimedes"
             }
         )
+        # Keep cache bounded — evict oldest entries if it grows too large
+        if len(self._llm_cache) > 40:
+            oldest = next(iter(self._llm_cache))
+            del self._llm_cache[oldest]
+        self._llm_cache[cache_key] = llm
+        return llm
 
     def _should_search(self, query):
         """
@@ -351,19 +455,37 @@ class ArchimedesEngine:
         # Standard Pollinations params — seed prevents caching, nologo removes watermark
         return f"https://image.pollinations.ai/prompt/{encoded}?width=1024&height=1024&nologo=true&seed={seed}"
 
+    @staticmethod
+    def _is_mostly_english(text: str) -> bool:
+        """
+        Fast heuristic: returns True if >85% of the non-space characters are
+        ASCII/Basic-Latin — meaning no translation LLM call is needed.
+        """
+        stripped = text.replace(" ", "")
+        if not stripped:
+            return True
+        ascii_count = sum(1 for c in stripped if ord(c) < 256)
+        return (ascii_count / len(stripped)) >= 0.85
+
     def _ensure_english_prompt(self, prompt):
         """
         Translates and rewrites the image prompt into fluent English so that
         image generation APIs (Pollinations / Freepik) always receive an
         English description and produce correct, readable text in the image.
         Falls back to the original prompt if the LLM call fails.
+
+        FAST PATH: Skips the LLM call entirely when the prompt is already
+        in English (ASCII/Latin characters), saving a full round-trip.
         """
+        # Fast path — skip LLM call for already-English prompts
+        if self._is_mostly_english(prompt):
+            print(f">> [ImageGen] Prompt already in English — skipping translation.")
+            return prompt
         try:
             llm = self._get_llm(self.models["default"], temperature=0.3)
             instruction = (
                 "You are an image prompt translator. "
                 "Translate the following image description into clear, detailed English. "
-                "If it is already in English, just clean it up and make it more descriptive. "
                 "Output ONLY the final English prompt — no explanations, no labels, no quotes.\n\n"
                 f"Input: {prompt}"
             )
@@ -455,7 +577,7 @@ class ArchimedesEngine:
             print(f">> [Freepik] API error: {e}")
             return None
 
-    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False):
+    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False, tone="balanced"):
         """
         Main generator function that streams the AI response with FAILOVER support.
         """
@@ -512,15 +634,7 @@ class ArchimedesEngine:
                 if card_html:
                     yield json.dumps({"html_card": card_html}) + "\n"
                     if not raw_history:
-                        try:
-                            title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                            generated_title = title_llm.invoke(
-                                f"Generate a 3-5 word title for this chat. Reply with ONLY the title, no quotes or punctuation: {user_prompt[:200]}"
-                            )
-                            if hasattr(generated_title, 'content'):
-                                yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
-                        except Exception as e:
-                            print(f"Title Gen Error: {e}")
+                        yield json.dumps({"title": self._make_title(user_prompt)}) + "\n"
                     return  # Done — no LLM call needed
                 # If card generation failed, fall through to AI image generation below
 
@@ -562,15 +676,7 @@ class ArchimedesEngine:
                 yield json.dumps({"image_url": image_url, "image_prompt": clean_prompt}) + "\n"
                 # Generate a title for new chats
                 if not raw_history:
-                    try:
-                        title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                        generated_title = title_llm.invoke(
-                            f"Generate a 3-5 word title for this chat. Reply with ONLY the title, no quotes or punctuation: {user_prompt[:200]}"
-                        )
-                        if hasattr(generated_title, 'content'):
-                            yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
-                    except Exception as e:
-                        print(f"Title Gen Error: {e}")
+                    yield json.dumps({"title": self._make_title(user_prompt)}) + "\n"
                 return  # Done — no LLM call needed
 
             # --- IMAGE EDIT INTERCEPT ---
@@ -626,15 +732,7 @@ class ArchimedesEngine:
 
                 # Generate title for new chats
                 if not raw_history:
-                    try:
-                        title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                        generated_title = title_llm.invoke(
-                            f"Generate a 3-5 word title for this image editing chat. Reply with ONLY the title, no quotes or punctuation: {edit_instruction[:200]}"
-                        )
-                        if hasattr(generated_title, "content"):
-                            yield json.dumps({"title": generated_title.content.strip().replace('"', "")}) + "\n"
-                    except Exception as e:
-                        print(f"Title Gen Error: {e}")
+                    yield json.dumps({"title": self._make_title(edit_instruction)}) + "\n"
                 return  # Done — no LLM call needed
 
             # --- FORMAT LOCATION CONTEXT ---
@@ -782,7 +880,7 @@ class ArchimedesEngine:
                     )
                     
                     try:
-                        plan_response_msg = self._invoke_reasoner([HumanMessage(content=plan_prompt)], temperature=0.5)
+                        plan_response_msg = self._invoke_reasoner([HumanMessage(content=plan_prompt)], temperature=0.5, max_tokens=512)
                         plan_response = plan_response_msg.content if hasattr(plan_response_msg, 'content') else str(plan_response_msg)
                         # Extract list from response
                         clean_plan = re.search(r'\[.*\]', plan_response, re.DOTALL)
@@ -793,21 +891,33 @@ class ArchimedesEngine:
                     except:
                         queries = [user_prompt]
 
-                    # Step 2: Execution Loop
+                    # Step 2: Execution Loop — run all searches IN PARALLEL
                     yield json.dumps({"status": f"Executing {len(queries)} Research Vectors"}) + "\n"
                     aggregated_context = ""
                     all_sources = []
-                    
-                    for i, q in enumerate(queries):
-                        yield json.dumps({"status": f"Scanning Sector: {q}"}) + "\n"
+
+                    def _run_search(q):
                         try:
-                            res = self.search_tool.invoke(q)
-                            if isinstance(res, list):
-                                for item in res:
-                                    aggregated_context += f"\n--- Source: {item.get('url')} ---\nContent: {item.get('content')}\n"
-                                    all_sources.append({"url": item.get('url'), "title": item.get('title') or q})
+                            return q, self.search_tool.invoke(q)
                         except Exception as e:
                             print(f"Search error on '{q}': {e}")
+                            return q, []
+
+                    from concurrent.futures import ThreadPoolExecutor, as_completed
+                    search_results_map = {}
+                    with ThreadPoolExecutor(max_workers=len(queries)) as executor:
+                        futures = {executor.submit(_run_search, q): q for q in queries}
+                        for future in as_completed(futures):
+                            q, res = future.result()
+                            search_results_map[q] = res
+
+                    for q in queries:
+                        yield json.dumps({"status": f"Scanning Sector: {q}"}) + "\n"
+                        res = search_results_map.get(q, [])
+                        if isinstance(res, list):
+                            for item in res:
+                                aggregated_context += f"\n--- Source: {item.get('url')} ---\nContent: {item.get('content')}\n"
+                                all_sources.append({"url": item.get('url'), "title": item.get('title') or q})
                     
                     # Deduplicate sources for UI
                     unique_sources = {v['url']: v for v in all_sources}.values()
@@ -889,55 +999,53 @@ class ArchimedesEngine:
                     all_sources    = []
                     research_chunks = []
 
-                    # ── Search 1: Channel's top/popular videos (only if URL given) ──
+                    # ── Build search query list ──
+                    cc_queries = []
+                    cc_labels  = []
                     if channel_url and self.search_tool:
-                        q1 = f"site:youtube.com {channel_handle} most popular videos"
-                        yield json.dumps({"status": f"Analysing Channel: {channel_handle}"}) + "\n"
-                        try:
-                            res1 = self.search_tool.invoke(q1)
-                            if isinstance(res1, list):
-                                for item in res1:
-                                    research_chunks.append(f"CHANNEL ANALYSIS:\n{item.get('content','')}")
-                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q1})
-                        except Exception as e:
-                            print(f"[ContentCreator] Channel search error: {e}")
-
+                        q1  = f"site:youtube.com {channel_handle} most popular videos"
                         q1b = f"{channel_handle} YouTube channel niche content style"
-                        try:
-                            res1b = self.search_tool.invoke(q1b)
-                            if isinstance(res1b, list):
-                                for item in res1b:
-                                    research_chunks.append(f"CHANNEL STYLE:\n{item.get('content','')}")
-                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q1b})
-                        except Exception as e:
-                            print(f"[ContentCreator] Channel style search error: {e}")
+                        cc_queries += [q1, q1b]
+                        cc_labels  += ["CHANNEL ANALYSIS", "CHANNEL STYLE"]
 
-                    # ── Search 2: Trending topics — scope to the format ──
                     fmt_search_tag = "shorts" if is_shorts else ("long form" if is_longform else "")
                     q2 = f"trending YouTube {fmt_search_tag} {search_niche} 2025 viral video ideas".strip()
-                    yield json.dumps({"status": "Hunting Trending Topics"}) + "\n"
-                    if self.search_tool:
-                        try:
-                            res2 = self.search_tool.invoke(q2)
-                            if isinstance(res2, list):
-                                for item in res2:
-                                    research_chunks.append(f"TRENDING TOPICS:\n{item.get('content','')}")
-                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q2})
-                        except Exception as e:
-                            print(f"[ContentCreator] Trending search error: {e}")
-
-                    # ── Search 3: Top performing videos in niche right now ──
                     q3 = f"most viewed YouTube videos {search_niche} this month"
-                    yield json.dumps({"status": "Benchmarking Top Performers"}) + "\n"
-                    if self.search_tool:
+                    cc_queries += [q2, q3]
+                    cc_labels  += ["TRENDING TOPICS", "TOP VIDEOS NOW"]
+
+                    # ── Run all searches IN PARALLEL ──
+                    yield json.dumps({"status": f"Analysing Channel: {channel_handle}" if channel_url else "Scanning Your Creative Space"}) + "\n"
+
+                    from concurrent.futures import ThreadPoolExecutor, as_completed as _as_completed
+
+                    def _cc_search(args):
+                        q, label = args
                         try:
-                            res3 = self.search_tool.invoke(q3)
-                            if isinstance(res3, list):
-                                for item in res3:
-                                    research_chunks.append(f"TOP VIDEOS NOW:\n{item.get('content','')}")
-                                    all_sources.append({"url": item.get("url"), "title": item.get("title") or q3})
+                            return label, q, self.search_tool.invoke(q)
                         except Exception as e:
-                            print(f"[ContentCreator] Top videos search error: {e}")
+                            print(f"[ContentCreator] Search error '{q}': {e}")
+                            return label, q, []
+
+                    cc_results = {}
+                    if self.search_tool and cc_queries:
+                        with ThreadPoolExecutor(max_workers=len(cc_queries)) as executor:
+                            futures = {executor.submit(_cc_search, (q, lbl)): lbl for q, lbl in zip(cc_queries, cc_labels)}
+                            for future in _as_completed(futures):
+                                label, q, res = future.result()
+                                cc_results[label] = (q, res)
+
+                    yield json.dumps({"status": "Hunting Trending Topics"}) + "\n"
+                    yield json.dumps({"status": "Benchmarking Top Performers"}) + "\n"
+
+                    for label in cc_labels:
+                        if label not in cc_results:
+                            continue
+                        q, res = cc_results[label]
+                        if isinstance(res, list):
+                            for item in res:
+                                research_chunks.append(f"{label}:\n{item.get('content','')}")
+                                all_sources.append({"url": item.get("url"), "title": item.get("title") or q})
 
                     # Emit sources to UI
                     unique_sources = list({v["url"]: v for v in all_sources if v.get("url")}.values())
@@ -1038,10 +1146,14 @@ class ArchimedesEngine:
                         # This must NOT be overridden by momentum/precision below.
                         target_model = self.models["coder"]
                         yield json.dumps({"status": "Initializing Dev Environment"}) + "\n"
+                    elif mode == "talk":
+                        # --- TALK: Fast, lightweight model for voice feature ---
+                        target_model = self.models["talk"]
+                        yield json.dumps({"status": "Connecting Voice Channel"}) + "\n"
                     elif mode == "momentum":
                         # --- MOMENTUM: Direct fast response via default model ---
                         target_model = self.models["default"]
-                        yield json.dumps({"status": "Accelerating Response"}) + "\n"
+                        yield json.dumps({"status": "Yeeting Electrons at the Speed of Thought"}) + "\n"
                     else:
                         # --- PRECISION: Router picks the right expert ---
                         target_model = self.models["default"]  # Fallback if router fails
@@ -1054,58 +1166,70 @@ class ArchimedesEngine:
                     is_implicit_math = any(k in user_prompt.lower() for k in math_keywords)
 
                     if mode == "precision" and not has_attached_files:
-                        # --- ROUTER SYSTEM PROMPT WITH LOCATION ---
-                        router_system = (
-                            "You are the Master Router for Archimedes. Analyze the request.\n\n"
-                            f"USER LOCATION: {user_loc_str}\n\n"
-                            "DECISION 1: SELECT MODEL (coder, reasoner, creative, default)\n"
-                            "- Use 'coder' for any code, script, UI, CSS, HTML, debugging, or file task.\n"
-                            "- Use 'reasoner' for math, science, multi-step logic, or deep analysis.\n"
-                            "- Use 'creative' for stories, poems, roleplay, gamified content.\n"
-                            "- Use 'default' for general knowledge, chat, and simple Q&A.\n"
-                            "DECISION 2: SEARCH STRATEGY\n"
-                            "- Set 'search': true if real-time info is needed.\n"
-                            "- OPTIMIZE 'refined_prompt' based on location:\n"
-                            "   > If query is LOCAL (e.g. 'weather', 'pizza', 'gyms', 'near me'), append the CITY.\n"
-                            "   > If query is REGIONAL (e.g. 'state tax', 'governor'), append the REGION.\n"
-                            "   > If query is BROAD (e.g. 'news', 'inflation', 'holidays'), append the COUNTRY.\n"
-                            "   > If query is UNIVERSAL (e.g. 'python code', 'who is newton'), DO NOT add location.\n\n"
-                            "Output JSON ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
-                        )
-                        
-                        try:
-                            router_llm = self._get_llm(self.models["default"], temperature=0.1)
+                        # --- FAST KEYWORD PRE-ROUTING ---
+                        # If keywords clearly indicate coder/reasoner, skip the LLM router call entirely.
+                        if is_implicit_code:
+                            target_model = self.models["coder"]
+                            perform_search = self._should_search(user_prompt)
+                            yield json.dumps({"status": "Initializing Dev Environment"}) + "\n"
+                        elif is_implicit_math:
+                            target_model = self.models["reasoner"]
+                            perform_search = self._should_search(user_prompt)
+                            yield json.dumps({"status": "Engaging Deep Thought Protocols"}) + "\n"
+                        else:
+                            # Ambiguous — fall back to LLM router
+                            # --- ROUTER SYSTEM PROMPT WITH LOCATION ---
+                            router_system = (
+                                "You are the Master Router for Archimedes. Analyze the request.\n\n"
+                                f"USER LOCATION: {user_loc_str}\n\n"
+                                "DECISION 1: SELECT MODEL (coder, reasoner, creative, default)\n"
+                                "- Use 'coder' for any code, script, UI, CSS, HTML, debugging, or file task.\n"
+                                "- Use 'reasoner' for math, science, multi-step logic, or deep analysis.\n"
+                                "- Use 'creative' for stories, poems, roleplay, gamified content.\n"
+                                "- Use 'default' for general knowledge, chat, and simple Q&A.\n"
+                                "DECISION 2: SEARCH STRATEGY\n"
+                                "- Set 'search': true if real-time info is needed.\n"
+                                "- OPTIMIZE 'refined_prompt' based on location:\n"
+                                "   > If query is LOCAL (e.g. 'weather', 'pizza', 'gyms', 'near me'), append the CITY.\n"
+                                "   > If query is REGIONAL (e.g. 'state tax', 'governor'), append the REGION.\n"
+                                "   > If query is BROAD (e.g. 'news', 'inflation', 'holidays'), append the COUNTRY.\n"
+                                "   > If query is UNIVERSAL (e.g. 'python code', 'who is newton'), DO NOT add location.\n\n"
+                                "Output JSON ONLY: {{\"model\": \"...\", \"refined_prompt\": \"...\", \"search\": true/false}}"
+                            )
                             
-                            router_chain = ChatPromptTemplate.from_messages([
-                                ("system", router_system),
-                                ("human", "CHAT HISTORY:\n{history}\n\nCURRENT REQUEST:\n{input}")
-                            ]) | router_llm | StrOutputParser()
-                            
-                            raw_query_for_router = user_prompt.split("\n\nFile:")[0].strip()
-                            route_decision_str = router_chain.invoke({"history": history_str, "input": raw_query_for_router})
-                            
-                            clean_json = route_decision_str.strip()
-                            json_match = re.search(r'\{.*\}', clean_json, re.DOTALL)
-                            if json_match:
-                                route_data = json.loads(json_match.group(0))
+                            try:
+                                router_llm = self._get_llm(self.models["default"], temperature=0.1)
                                 
-                                selected_type = route_data.get("model", "default")
-                                final_prompt_text = route_data.get("refined_prompt", user_prompt)
-                                perform_search = route_data.get("search", perform_search)
+                                router_chain = ChatPromptTemplate.from_messages([
+                                    ("system", router_system),
+                                    ("human", "CHAT HISTORY:\n{history}\n\nCURRENT REQUEST:\n{input}")
+                                ]) | router_llm | StrOutputParser()
                                 
-                                if selected_type in self.models:
-                                    target_model = self.models[selected_type]
-                                    cool_statuses = {
-                                        "coder": "Initializing Dev Environment",
-                                        "reasoner": "Engaging Deep Thought Protocols",
-                                        "creative": "Accessing Creative Matrix",
-                                        "default": "Optimizing Neural Pathways"
-                                    }
-                                    if selected_type != "default":
-                                        yield json.dumps({"status": cool_statuses.get(selected_type, "Calibrating")}) + "\n"
-                        
-                        except Exception as e:
-                            print(f"Routing Failed: {e}. Fallback to default.")
+                                raw_query_for_router = user_prompt.split("\n\nFile:")[0].strip()
+                                route_decision_str = router_chain.invoke({"history": history_str, "input": raw_query_for_router})
+                                
+                                clean_json = route_decision_str.strip()
+                                json_match = re.search(r'\{.*\}', clean_json, re.DOTALL)
+                                if json_match:
+                                    route_data = json.loads(json_match.group(0))
+                                    
+                                    selected_type = route_data.get("model", "default")
+                                    final_prompt_text = route_data.get("refined_prompt", user_prompt)
+                                    perform_search = route_data.get("search", perform_search)
+                                    
+                                    if selected_type in self.models:
+                                        target_model = self.models[selected_type]
+                                        cool_statuses = {
+                                            "coder": "Initializing Dev Environment",
+                                            "reasoner": "Engaging Deep Thought Protocols",
+                                            "creative": "Accessing Creative Matrix",
+                                            "default": "Optimizing Neural Pathways"
+                                        }
+                                        if selected_type != "default":
+                                            yield json.dumps({"status": cool_statuses.get(selected_type, "Calibrating")}) + "\n"
+                            
+                            except Exception as e:
+                                print(f"Routing Failed: {e}. Fallback to default.")
 
             # --- EXECUTE SEARCH (If needed and not already done in Deep Mode) ---
             search_context = ""
@@ -1148,6 +1272,18 @@ class ArchimedesEngine:
                 "- Be concise but comprehensive.\n"
                 "- Use Markdown heavily (headers, bullet points, bold text) for readability.\n"
             )
+
+            # --- TONE INJECTION ---
+            _tone_instructions = {
+                "professional": "TONE: Maintain a formal, precise, and business-appropriate tone throughout your response. Avoid casual language, contractions, and humour. Structure your output professionally.",
+                "friendly":     "TONE: Use a warm, encouraging, and conversational tone. Be approachable and supportive. Feel free to use light, natural language that makes the user feel at ease.",
+                "concise":      "TONE: Be extremely brief and direct. Strip all preamble, filler, and pleasantries. Get straight to the point. Use short sentences and minimal words — every sentence must carry information.",
+                "witty":        "TONE: Be clever and playful. Weave in light humour, wordplay, or wit where it fits naturally. Stay genuinely helpful but make the interaction enjoyable and memorable.",
+                "balanced":     "",
+            }
+            _tone_line = _tone_instructions.get(tone or "balanced", "")
+            if _tone_line:
+                system_msg += f"\n{_tone_line}\n"
             
             # --- OVERRIDES BASED ON MODEL OR MODE ---
             
@@ -1270,10 +1406,11 @@ class ArchimedesEngine:
             if max_retries == 0: max_retries = 1
             max_retries = min(max_retries, 5)
 
-            # Build a model fallback queue for this request (reasoner gets its own chain)
-            _model_fallback_queue = list(self.reasoner_fallbacks) if target_model in self.reasoner_fallbacks else []
-            _model_fallback_idx = 0
-            # Advance past the primary (it's about to be tried first)
+            # Build a model fallback queue for this request using the universal chain lookup.
+            # Works for default, coder, creative, and reasoner models equally.
+            _chain = self._fallback_chains.get(target_model, [target_model])
+            _model_fallback_queue = list(_chain)
+            # Advance past the primary model (it's about to be tried first)
             while _model_fallback_queue and _model_fallback_queue[0] != target_model:
                 _model_fallback_queue.pop(0)
             if _model_fallback_queue:
@@ -1295,14 +1432,38 @@ class ArchimedesEngine:
                     # --- STREAM PARSING FOR THOUGHTS ---
                     buffer = ""
                     in_thought_block = False
-                    
+                    first_chunk_received = False
+
+                    # Rotating status messages shown while waiting for the first token
+                    _waiting_statuses = [
+                        "Transmitting Data",
+                        "Neurons Firing...",
+                        "Consulting the Void",
+                        "Assembling Atoms of Knowledge",
+                        "Bribing the GPU",
+                        "Almost There...",
+                    ]
+                    _status_idx = 0
+                    _last_status_time = time.time()
+                    _STATUS_INTERVAL = 2.5  # seconds between status rotations
+
                     # Send initial transmission signal
-                    yield json.dumps({"status": "Transmitting Data"}) + "\n"
+                    yield json.dumps({"status": _waiting_statuses[0]}) + "\n"
                     
                     for chunk in stream_generator:
+                        # Rotate status messages until first real content arrives
+                        if not first_chunk_received:
+                            now = time.time()
+                            if now - _last_status_time >= _STATUS_INTERVAL:
+                                _status_idx = (_status_idx + 1) % len(_waiting_statuses)
+                                yield json.dumps({"status": _waiting_statuses[_status_idx]}) + "\n"
+                                _last_status_time = now
+
                         content = chunk.content if hasattr(chunk, 'content') else str(chunk)
                         if not content: continue
-                        
+
+                        if not first_chunk_received:
+                            first_chunk_received = True
                         buffer += content
                         
                         # Process buffer for tags
@@ -1341,31 +1502,31 @@ class ArchimedesEngine:
                 except Exception as e:
                     error_msg = str(e).lower()
                     print(f"Attempt {attempt+1} Failed [{target_model}]: {error_msg}")
-                    if "404" in error_msg or "no endpoints" in error_msg:
-                        # Dead model endpoint — try next model from fallback queue
+                    is_rate_limited = "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg or "temporarily rate-limited" in error_msg
+                    is_dead_endpoint = "404" in error_msg or "no endpoints" in error_msg
+                    is_bad_model = "400" in error_msg or "developer instruction is not enabled" in error_msg or "invalid_argument" in error_msg
+                    # A key-quota error means the API key itself is exhausted (not a model-level rate limit)
+                    is_key_quota_error = "insufficient_quota" in error_msg or "quota exceeded" in error_msg or "no credits" in error_msg or "billing" in error_msg
+
+                    if is_dead_endpoint or is_rate_limited or is_bad_model:
+                        # Only remove the API key if the KEY itself is exhausted.
+                        # A provider-side 429 (e.g. "temporarily rate-limited upstream") means
+                        # the model is busy — the key is still valid, so keep it.
+                        if is_key_quota_error and "openrouter" in current_api_base and current_key and current_key in api_keys_pool:
+                            api_keys_pool.remove(current_key)
+                        # Switch to next model in fallback chain
                         if _model_fallback_queue:
                             target_model = _model_fallback_queue.pop(0)
-                            print(f">> [Reasoner] Switching to fallback: {target_model}")
-                            yield json.dumps({"status": f"Switching Model..."}) + "\n"
+                            print(f">> Switching to fallback model: {target_model}")
+                            yield json.dumps({"status": f"Attempt {attempt + 1} failed, retrying..."}) + "\n"
                             continue
-                    elif "429" in error_msg or "rate limit" in error_msg or "insufficient_quota" in error_msg:
-                        if "openrouter" in current_api_base and current_key in api_keys_pool:
-                            api_keys_pool.remove(current_key)
                     if attempt >= max_retries + len(_model_fallback_queue) - 1:
                         raise e
             
             if success:
-                try:
-                    # Generate title ONLY on first interaction (no prior history)
-                    if not raw_history:
-                        title_llm = self._get_llm(self.models["default"], temperature=0.7)
-                        generated_title = title_llm.invoke(
-                            f"Generate a 3-5 word title for this chat. Reply with ONLY the title, no quotes or punctuation: {user_prompt[:200]}"
-                        )
-                        if hasattr(generated_title, 'content'):
-                            yield json.dumps({"title": generated_title.content.strip().replace('"', '')}) + "\n"
-                except Exception as e:
-                    print(f"Title Gen Error: {e}")
+                # Generate title ONLY on first interaction (no prior history)
+                if not raw_history:
+                    yield json.dumps({"title": self._make_title(user_prompt)}) + "\n"
 
         except Exception as e:
             traceback.print_exc()

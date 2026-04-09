@@ -1619,7 +1619,7 @@ async function onSubmit(e){
     const response = await fetch(apiBase + "/api/ask", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload, image_edit: wasImageEditMode }),
+      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload, image_edit: wasImageEditMode, tone: localStorage.getItem('archimedes_tone') || 'balanced' }),
       signal: abortController.signal
     });
 
@@ -5664,6 +5664,19 @@ function _sdMarkdown(text) {
     document.querySelectorAll('.spage-voice-row').forEach(r => r.addEventListener('click', () => setTimeout(syncVoice, 60)));
     syncVoice();
 
+    /* Tone selector */
+    function syncTone() {
+        const saved = localStorage.getItem('archimedes_tone') || 'balanced';
+        document.querySelectorAll('.spage-tone-btn').forEach(b => {
+            b.classList.toggle('spage-tone-active', b.dataset.tone === saved);
+        });
+    }
+    document.querySelectorAll('.spage-tone-btn').forEach(b => b.addEventListener('click', () => {
+        localStorage.setItem('archimedes_tone', b.dataset.tone);
+        syncTone();
+    }));
+    syncTone();
+
     /* Save profile */
     const saveBtn = document.getElementById('spSaveProfileBtn');
     const status  = document.getElementById('spSaveStatus');
@@ -5671,8 +5684,9 @@ function _sdMarkdown(text) {
         const dn = document.getElementById('spDisplayName');
         const cn = document.getElementById('spCallName');
         const pr = document.getElementById('spPreferences');
-        if (dn) dn.value = localStorage.getItem('archimedes_display_name') || '';
-        if (cn) cn.value = localStorage.getItem('archimedes_call_name') || '';
+        const fallbackName = document.getElementById('top-display-name')?.textContent?.trim() || '';
+        if (dn) dn.value = localStorage.getItem('archimedes_display_name') || fallbackName;
+        if (cn) cn.value = localStorage.getItem('archimedes_call_name') || fallbackName;
         if (pr) pr.value = localStorage.getItem('archimedes_preferences') || '';
         saveBtn.addEventListener('click', () => {
             if (dn && dn.value.trim()) localStorage.setItem('archimedes_display_name', dn.value.trim());
@@ -5682,3 +5696,281 @@ function _sdMarkdown(text) {
         });
     }
 })();
+// ─── TALK TO ARCHIMEDES (Voice Assistant) ────────────────────────────────────
+(function initTalkToArchimedes() {
+    const openBtn    = document.getElementById('talkToArchimedesBtn');
+    const overlay    = document.getElementById('talkOverlay');
+    const closeBtn   = document.getElementById('talkCloseBtn');
+    const micBtn     = document.getElementById('talkMicBtn');
+    const orbEl      = document.getElementById('talkOrb');
+    const statusEl   = document.getElementById('talkStatus');
+    const transcriptEl = document.getElementById('talkTranscript');
+    const responseEl   = document.getElementById('talkResponse');
+
+    if (!openBtn || !overlay) return;
+
+    // ── State ──
+    let talkRecognition   = null;
+    let talkListening     = false;
+    let talkSpeaking      = false;
+    let talkAudio         = null;
+    let talkHistory       = []; // local conversation history for the voice session
+
+    // ── Helpers ──
+    const waveWrap = document.getElementById('talkWaveWrap');
+    function setOrbState(state) {  // 'idle' | 'listening' | 'thinking' | 'speaking'
+        orbEl.classList.remove('listening','thinking','speaking');
+        micBtn.classList.remove('active','speaking-state');
+        statusEl.className = 'talk-status';
+        if (waveWrap) waveWrap.className = 'talk-wave-wrap';
+        if (state === 'listening') {
+            orbEl.classList.add('listening');
+            micBtn.classList.add('active');
+            statusEl.classList.add('listening');
+            statusEl.textContent = 'Listening…';
+            if (waveWrap) waveWrap.classList.add('active','listening');
+        } else if (state === 'thinking') {
+            orbEl.classList.add('thinking');
+            statusEl.classList.add('thinking');
+            statusEl.textContent = 'Thinking…';
+            if (waveWrap) waveWrap.classList.add('active','thinking');
+        } else if (state === 'speaking') {
+            orbEl.classList.add('speaking');
+            micBtn.classList.add('speaking-state');
+            statusEl.classList.add('speaking');
+            statusEl.textContent = 'Speaking…';
+            if (waveWrap) waveWrap.classList.add('active','speaking');
+        } else {
+            statusEl.textContent = 'Tap to stop';
+        }
+    }
+
+    // ── Open / Close ──
+    function openTalkOverlay() {
+        talkHistory = [];
+        transcriptEl.textContent = '';
+        responseEl.textContent = '';
+        setOrbState('idle');
+        overlay.classList.add('open');
+        // Auto-start listening immediately
+        setTimeout(() => startListening(), 300);
+    }
+    function closeTalkOverlay() {
+        stopListening();
+        stopSpeaking();
+        overlay.classList.remove('open');
+    }
+
+    openBtn.addEventListener('click', openTalkOverlay);
+    closeBtn.addEventListener('click', closeTalkOverlay);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && overlay.classList.contains('open')) closeTalkOverlay(); });
+
+    // ── Speech Recognition ──
+    function startListening() {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+            statusEl.textContent = 'Speech recognition not supported in this browser.';
+            return;
+        }
+        stopSpeaking();
+        talkRecognition = new SpeechRecognition();
+        talkRecognition.lang = 'en-US';
+        talkRecognition.interimResults = true;
+        talkRecognition.maxAlternatives = 1;
+        talkListening = true;
+        setOrbState('listening');
+        transcriptEl.textContent = '';
+        responseEl.textContent = '';
+
+        talkRecognition.onresult = (e) => {
+            let interim = '';
+            let final = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+                const t = e.results[i][0].transcript;
+                if (e.results[i].isFinal) final += t;
+                else interim += t;
+            }
+            transcriptEl.textContent = (final || interim) ? `"${final || interim}"` : '';
+            if (final) {
+                talkRecognition.stop();
+                askArchimedes(final.trim());
+            }
+        };
+        talkRecognition.onerror = (e) => {
+            talkListening = false;
+            setOrbState('idle');
+            statusEl.textContent = e.error === 'no-speech' ? 'No speech detected. Try again.' : `Error: ${e.error}`;
+        };
+        talkRecognition.onend = () => {
+            talkListening = false;
+            if (orbEl.classList.contains('listening')) setOrbState('idle');
+        };
+        talkRecognition.start();
+    }
+
+    function stopListening() {
+        if (talkRecognition) { try { talkRecognition.abort(); } catch(e){} talkRecognition = null; }
+        talkListening = false;
+    }
+
+    // ── Farewell detection ──
+    const FAREWELL_PHRASES = [
+        'bye', 'goodbye', 'good bye', 'see you', 'see ya', 'later', 'talk later',
+        'talk to you later', 'ttyl', 'take care', 'good night', 'goodnight',
+        'that\'s all', 'that is all', 'i\'m done', 'i am done', 'close', 'exit',
+        'quit', 'stop', 'end', 'finish', 'shut up', 'go away', 'dismiss'
+    ];
+    function isFarewell(text) {
+        const t = text.toLowerCase().trim();
+        return FAREWELL_PHRASES.some(p => t === p || t.startsWith(p + ' ') || t.endsWith(' ' + p));
+    }
+
+    // ── Ask Archimedes ──
+    async function askArchimedes(text) {
+        if (!text) return;
+
+        // Farewell → say goodbye and close after speaking
+        if (isFarewell(text)) {
+            const goodbyes = [
+                "Goodbye! Feel free to talk anytime.",
+                "See you later! Take care.",
+                "Bye! Come back whenever you need me.",
+                "Farewell! It was great talking with you."
+            ];
+            const reply = goodbyes[Math.floor(Math.random() * goodbyes.length)];
+            responseEl.textContent = reply;
+            transcriptEl.textContent = `"${text}"`;
+            setOrbState('speaking');
+            talkSpeaking = true;
+            const spoken = _speakChunk(reply, () => {
+                talkSpeaking = false;
+                setTimeout(() => closeTalkOverlay(), 400);
+            });
+            if (!spoken) setTimeout(() => closeTalkOverlay(), 800);
+            return;
+        }
+
+        setOrbState('thinking');
+        talkHistory.push({ role: 'user', content: text });
+
+        let replyText = '';
+
+        try {
+            const historyPayload = talkHistory.slice(0, -1).slice(-4);
+            const res = await fetch('/api/ask', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ prompt: text, history: historyPayload, mode: 'talk' })
+            });
+            if (!res.ok) throw new Error('Server error');
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const lines = buf.split('\n');
+                buf = lines.pop();
+                for (const line of lines) {
+                    if (!line.trim()) continue;
+                    try {
+                        const data = JSON.parse(line);
+                        if (data.chunk) {
+                            replyText += data.chunk;
+                            const display = replyText.length > 280 ? replyText.slice(0, 280) + '...' : replyText;
+                            responseEl.textContent = display;
+                        }
+                    } catch(e) {}
+                }
+            }
+            if (buf.trim()) { try { const d = JSON.parse(buf); if (d.chunk) replyText += d.chunk; } catch(e){} }
+
+            talkHistory.push({ role: 'assistant', content: replyText });
+
+            // Speak the complete reply as a single utterance — no gaps, no fragments
+            speakReply(replyText);
+
+        } catch(err) {
+            setOrbState('idle');
+            responseEl.textContent = 'Something went wrong. Please try again.';
+            setTimeout(() => { if (overlay.classList.contains('open')) startListening(); }, 1500);
+        }
+    }
+
+    // ── Speak reply — Web Speech first (instant), ElevenLabs fallback ──
+    function speakReply(text) {
+        if (!text) { setOrbState('idle'); if (overlay.classList.contains('open')) setTimeout(() => startListening(), 400); return; }
+        setOrbState('speaking');
+        talkSpeaking = true;
+
+        function afterSpeak() {
+            talkSpeaking = false;
+            setOrbState('idle');
+            if (overlay.classList.contains('open')) setTimeout(() => startListening(), 500);
+        }
+
+        // Web Speech API — zero latency, works offline
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel(); // clear any queued
+            const cleanText = text.replace(/[*_`#>\[\]]/g, '').replace(/\n+/g, ' ').trim();
+            const doSpeak = () => {
+                const utt = new SpeechSynthesisUtterance(cleanText);
+                utt.rate = 1.05;
+                utt.pitch = 1.0;
+                const voices = window.speechSynthesis.getVoices();
+                const preferred = voices.find(v => v.lang.startsWith('en') && /google|natural|premium/i.test(v.name))
+                               || voices.find(v => v.lang.startsWith('en-IN'))
+                               || voices.find(v => v.lang.startsWith('en'))
+                               || voices[0];
+                if (preferred) utt.voice = preferred;
+                utt.onend   = afterSpeak;
+                utt.onerror = afterSpeak;
+                window.speechSynthesis.speak(utt);
+                // Chromium bug: synthesis can stall — watchdog
+                const watchdog = setTimeout(() => { if (talkSpeaking) { window.speechSynthesis.cancel(); afterSpeak(); } }, 12000);
+                utt.onend = () => { clearTimeout(watchdog); afterSpeak(); };
+            };
+            // Voices may not be loaded yet on first call
+            const voices = window.speechSynthesis.getVoices();
+            if (voices.length > 0) { doSpeak(); }
+            else { window.speechSynthesis.onvoiceschanged = () => { window.speechSynthesis.onvoiceschanged = null; doSpeak(); }; setTimeout(doSpeak, 300); }
+            return;
+        }
+
+        // Fallback: ElevenLabs (if Web Speech unavailable)
+        (async () => {
+            try {
+                const voice = (typeof getSelectedVoice === 'function') ? getSelectedVoice().name : 'Kate';
+                const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 600), voice }) });
+                if (!res.ok) throw new Error('TTS failed');
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                talkAudio = new Audio(url);
+                talkAudio.onended = () => { URL.revokeObjectURL(url); talkAudio = null; afterSpeak(); };
+                talkAudio.onerror = () => { URL.revokeObjectURL(url); talkAudio = null; afterSpeak(); };
+                await talkAudio.play().catch(() => { talkAudio = null; afterSpeak(); });
+            } catch(e) { afterSpeak(); }
+        })();
+    }
+    function stopSpeaking() {
+        if (talkAudio) { talkAudio.pause(); talkAudio = null; }
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        talkSpeaking = false;
+    }
+
+    // ── Stop button click ──
+    micBtn.addEventListener('click', () => {
+        stopSpeaking();
+        stopListening();
+        setOrbState('idle');
+        statusEl.textContent = 'Tap to start again';
+        // Re-start listening after a moment
+        setTimeout(() => {
+            if (overlay.classList.contains('open')) startListening();
+        }, 800);
+    });
+})();
+// ─────────────────────────────────────────────────────────────────────────────
