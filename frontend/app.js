@@ -5880,7 +5880,8 @@ function _sdMarkdown(text) {
                         const data = JSON.parse(line);
                         if (data.chunk) {
                             replyText += data.chunk;
-                            const display = replyText.length > 280 ? replyText.slice(0, 280) + '...' : replyText;
+                            const cleanDisplay = replyText.replace(/\*\*|__|\*|_|`|#+\s?|>\s?|\[|\]/g, '').replace(/\n+/g, ' ').trim();
+                            const display = cleanDisplay.length > 260 ? cleanDisplay.slice(0, 260) + '…' : cleanDisplay;
                             responseEl.textContent = display;
                         }
                     } catch(e) {}
@@ -5959,6 +5960,30 @@ function _sdMarkdown(text) {
         if (talkAudio) { talkAudio.pause(); talkAudio = null; }
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         talkSpeaking = false;
+    }
+
+    // ── _speakChunk: speak a short text and call cb when done, returns true if speech started ──
+    function _speakChunk(text, cb) {
+        if (!text) { if (cb) cb(); return false; }
+        if (!('speechSynthesis' in window)) return false;
+        window.speechSynthesis.cancel();
+        const cleanText = text.replace(/[*_`#>\[\]]/g, '').replace(/\n+/g, ' ').trim();
+        const utt = new SpeechSynthesisUtterance(cleanText);
+        utt.rate = 1.05;
+        utt.pitch = 1.0;
+        const voices = window.speechSynthesis.getVoices();
+        const preferred = voices.find(v => v.lang.startsWith('en') && /google|natural|premium/i.test(v.name))
+                       || voices.find(v => v.lang.startsWith('en'))
+                       || voices[0];
+        if (preferred) utt.voice = preferred;
+        utt.onend   = () => { if (cb) cb(); };
+        utt.onerror = () => { if (cb) cb(); };
+        const doSpeak = () => {
+            window.speechSynthesis.speak(utt);
+        };
+        if (voices.length > 0) { doSpeak(); }
+        else { window.speechSynthesis.onvoiceschanged = () => { window.speechSynthesis.onvoiceschanged = null; doSpeak(); }; setTimeout(doSpeak, 300); }
+        return true;
     }
 
     // ── Stop button click ──

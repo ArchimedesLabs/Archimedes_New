@@ -6226,12 +6226,16 @@ code.sd-md-code {
 .talk-transcript-wrap {
   max-width: 540px;
   width: 100%;
-  min-height: 80px;
+  max-height: 180px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-bottom: 38px;
   text-align: center;
+  /* Fade out at bottom when overflowing */
+  mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
 }
 .talk-transcript {
   font-size: 14px;

@@ -1323,10 +1323,30 @@ class ArchimedesEngine:
                     "Write with energy and specificity. Use Markdown for clear structure."
                 )
 
+            elif mode == "talk":
+                # Voice UI + TTS: never use chain-of-thought or <redacted_thinking> (Nemotron otherwise gets
+                # a "deep thought" system add-on that models often emit as visible "Internal Reasoning" text).
+                system_msg = (
+                    "You are Archimedes in a live voice conversation. The user hears your reply read aloud.\n"
+                    "RULES:\n"
+                    "- Answer in plain, natural spoken English only.\n"
+                    "- Do NOT show internal reasoning, chain-of-thought, numbered steps, or labels like "
+                    "'Internal Reasoning', 'Step 1', or 'First I will'.\n"
+                    "- Do NOT use <redacted_thinking> tags or any hidden-thought format.\n"
+                    "- Prefer one or two short sentences unless the user clearly asked for detail.\n"
+                    "- Avoid heavy markdown, headings, and bullet lists; use short sentences suitable for text-to-speech."
+                )
+
             elif "vision" in target_model and images:
                 system_msg += "You are in Vision Mode. Analyze the provided image with high precision."
             
-            elif "nemotron" in target_model or "deepseek" in target_model or "chimera" in target_model or "nex-n1" in target_model or "glm" in target_model:
+            elif mode != "talk" and (
+                "nemotron" in target_model
+                or "deepseek" in target_model
+                or "chimera" in target_model
+                or "nex-n1" in target_model
+                or "glm" in target_model
+            ):
                 system_msg += (
                     "You are in DEEP THOUGHT mode. "
                     "You MUST output your internal reasoning process within <think> and </think> tags before your final answer. "
