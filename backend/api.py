@@ -8,7 +8,10 @@ import time
 import threading
 import tempfile
 import zlib
+import asyncio
+import io
 import requests  # <--- NEW IMPORT
+import edge_tts
 import gridfs
 from bson.objectid import ObjectId
 from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
@@ -1348,6 +1351,49 @@ def text_to_speech():
     except Exception as e:
         print(f"TTS Error: {e}")
         return jsonify({"error": "TTS request failed"}), 500
+
+# --- EDGE TTS (Talk to Archimedes) ---
+
+# Voice map: friendly name → Edge TTS voice string
+EDGE_TTS_VOICE_MAP = {
+    'Kate':      'en-US-AriaNeural',
+    'Sebastian': 'en-US-GuyNeural',
+    'Sara':      'en-US-JennyNeural',
+    'Warren':    'en-US-ChristopherNeural',
+    'Vanessa':   'en-AU-NatashaNeural',
+    'Mark':      'en-CA-LiamNeural',
+}
+
+@app.route("/api/tts/edge", methods=["POST"])
+def edge_tts_endpoint():
+    data = request.get_json(force=True)
+    text = (data.get("text") or "").strip()
+    voice_name = (data.get("voice") or "Kate").strip()
+
+    if not text:
+        return jsonify({"error": "No text provided"}), 400
+
+    voice = EDGE_TTS_VOICE_MAP.get(voice_name, "en-US-AriaNeural")
+
+    try:
+        async def _generate():
+            communicate = edge_tts.Communicate(text, voice)
+            buf = io.BytesIO()
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    buf.write(chunk["data"])
+            return buf.getvalue()
+
+        audio_bytes = asyncio.run(_generate())
+
+        if not audio_bytes:
+            return jsonify({"error": "Edge TTS returned no audio"}), 502
+
+        return Response(audio_bytes, status=200, mimetype="audio/mpeg")
+    except Exception as e:
+        print(f"Edge TTS Error: {e}")
+        return jsonify({"error": "Edge TTS request failed"}), 500
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8000)), threaded=True)

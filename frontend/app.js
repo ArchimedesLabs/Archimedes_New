@@ -550,31 +550,86 @@ async function speakWithElevenLabs(text, voiceName) {
     }
 }
 
+// Normal AI voices — ElevenLabs only
+const ELEVENLABS_VOICES = ['Kate', 'Sebastian', 'Sara', 'Warren'];
+// Talk to Archimedes voices — Edge TTS only
+const EDGE_TTS_VOICES   = ['Vanessa', 'Mark'];
+
 function getSelectedVoice() {
     const saved = localStorage.getItem('archimedes_voice_name') || 'Kate';
-    const valid = ['Kate', 'Sebastian', 'Sara', 'Warren'];
-    const name = valid.includes(saved) ? saved : 'Kate';
+    const name = ELEVENLABS_VOICES.includes(saved) ? saved : 'Kate';
+    return { name };
+}
+
+function getTalkVoice() {
+    const saved = localStorage.getItem('archimedes_talk_voice_name') || 'Mark';
+    const name = EDGE_TTS_VOICES.includes(saved) ? saved : 'Mark';
     return { name };
 }
 
 (function initVoiceSettings() {
-    const modal        = document.getElementById('voiceSettingsModal');
-    const openBtn      = document.getElementById('openVoiceSettingsBtn');
-    const closeBtn     = document.getElementById('closeVoiceSettingsBtn');
-    const statusEl     = document.getElementById('voiceSettingsStatus');
-    const voiceBtns    = document.querySelectorAll('.voice-option-btn');
+    const modal    = document.getElementById('voiceSettingsModal');
+    const openBtn  = document.getElementById('openVoiceSettingsBtn');
+    const closeBtn = document.getElementById('closeVoiceSettingsBtn');
+    const statusEl = document.getElementById('voiceSettingsStatus');
     if (!modal || !openBtn) return;
 
+    // ── Unified: updates ALL voice buttons (old modal + new settings page) ──
     function refreshVoiceUI() {
-        const saved = getSelectedVoice();
-        voiceBtns.forEach(btn => {
-            const isSelected = btn.dataset.voice === saved.name;
+        const aiVoice   = getSelectedVoice().name;
+        const talkVoice = getTalkVoice().name;
+        // Old modal voice-option-btn (inline-style approach)
+        document.querySelectorAll('.voice-option-btn').forEach(btn => {
+            const v = btn.dataset.voice;
+            if (!v) return;
+            const isTalkVoice = EDGE_TTS_VOICES.includes(v);
+            const isSelected  = isTalkVoice ? (v === talkVoice) : (v === aiVoice);
             const check = btn.querySelector('.voice-check');
             btn.style.borderColor = isSelected ? 'var(--accent,#4d6bfe)' : 'rgba(255,255,255,0.1)';
             btn.style.background  = isSelected ? 'rgba(77,107,254,0.12)' : 'rgba(255,255,255,0.04)';
             if (check) check.style.opacity = isSelected ? '1' : '0';
+            btn.classList.toggle('voice-selected', isSelected);
+        });
+        // New settings page spage-voice-row (CSS-class approach)
+        document.querySelectorAll('.spage-voice-row').forEach(r => {
+            const v = r.dataset.voice;
+            if (!v) return;
+            const isTalkVoice = EDGE_TTS_VOICES.includes(v);
+            const isSelected  = isTalkVoice ? (v === talkVoice) : (v === aiVoice);
+            r.classList.toggle('voice-selected', isSelected);
+            const check = r.querySelector('.voice-check, .spage-checkmark');
+            if (check) check.style.opacity = isSelected ? '1' : '0';
         });
     }
+    // Expose for external callers (settings page switchSection)
+    window._refreshVoiceUI = refreshVoiceUI;
+
+    // ── Save + refresh on any voice button click ──
+    function handleVoiceClick(v) {
+        if (!v) return;
+        if (EDGE_TTS_VOICES.includes(v)) {
+            localStorage.setItem('archimedes_talk_voice_name', v);
+        } else {
+            localStorage.setItem('archimedes_voice_name', v);
+        }
+        refreshVoiceUI();
+        if (statusEl) {
+            statusEl.textContent = `Voice set to ${v}.`;
+            statusEl.style.color = 'var(--text-muted,#8e8ea0)';
+            setTimeout(() => { statusEl.textContent = ''; }, 2000);
+        }
+    }
+
+    // Wire old modal buttons directly
+    document.querySelectorAll('.voice-option-btn').forEach(btn => {
+        btn.addEventListener('click', () => handleVoiceClick(btn.dataset.voice));
+    });
+
+    // Wire new settings page rows via delegation (catches all, no timing issues)
+    document.addEventListener('click', (e) => {
+        const row = e.target.closest('.spage-voice-row');
+        if (row && row.dataset.voice) handleVoiceClick(row.dataset.voice);
+    });
 
     function openVoiceModal() {
         const spPage = document.getElementById('settingsPage');
@@ -594,17 +649,8 @@ function getSelectedVoice() {
     modal.addEventListener('click', (e) => { if (e.target === modal) closeVoiceModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display === 'flex') closeVoiceModal(); });
 
-    voiceBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-            localStorage.setItem('archimedes_voice_name', btn.dataset.voice);
-            refreshVoiceUI();
-            if (statusEl) {
-                statusEl.textContent = `Voice set to ${btn.dataset.voice}.`;
-                statusEl.style.color = 'var(--text-muted,#8e8ea0)';
-                setTimeout(() => { statusEl.textContent = ''; }, 2000);
-            }
-        });
-    });
+    // Initial sync on page load
+    refreshVoiceUI();
 })();
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -5576,17 +5622,8 @@ function _sdMarkdown(text) {
     if (themeBtn) themeBtn.addEventListener('click', () => setTimeout(syncThemeLabel, 50));
     syncThemeLabel();
 
-    // Voice card selection highlight (mirrors existing voice-option-btn logic)
-    function syncVoiceCards() {
-        const saved = localStorage.getItem('archimedes_voice_name') || 'Kate';
-        document.querySelectorAll('.sp-voice-card').forEach(card => {
-            card.classList.toggle('voice-selected', card.dataset.voice === saved);
-        });
-    }
-    document.querySelectorAll('.sp-voice-card').forEach(card => {
-        card.addEventListener('click', () => setTimeout(syncVoiceCards, 50));
-    });
-    syncVoiceCards();
+    // Voice sync delegated to unified _refreshVoiceUI
+    if (window._refreshVoiceUI) window._refreshVoiceUI();
 
     // Save profile button (saves to localStorage; extend to API if needed)
     const saveBtn = document.getElementById('spSaveProfileBtn');
@@ -5636,6 +5673,7 @@ function _sdMarkdown(text) {
             const el = document.getElementById(id);
             if (el) el.style.display = k === sec ? '' : 'none';
         });
+        if (sec === 'voice' && window._refreshVoiceUI) window._refreshVoiceUI();
     }
 
     if (backBtn) backBtn.addEventListener('click', closePage);
@@ -5656,13 +5694,8 @@ function _sdMarkdown(text) {
     if (themeBtn) themeBtn.addEventListener('click', () => setTimeout(syncTheme, 50));
     syncTheme();
 
-    /* Voice card sync */
-    function syncVoice() {
-        const saved = localStorage.getItem('archimedes_voice_name') || 'Kate';
-        document.querySelectorAll('.spage-voice-row').forEach(r => r.classList.toggle('voice-selected', r.dataset.voice === saved));
-    }
-    document.querySelectorAll('.spage-voice-row').forEach(r => r.addEventListener('click', () => setTimeout(syncVoice, 60)));
-    syncVoice();
+    /* Voice sync — handled by unified _refreshVoiceUI in initVoiceSettings */
+    if (window._refreshVoiceUI) window._refreshVoiceUI();
 
     /* Tone selector */
     function syncTone() {
@@ -5709,15 +5742,62 @@ function _sdMarkdown(text) {
 
     if (!openBtn || !overlay) return;
 
+    // FIX: talkResponse lives inside .talk-transcript-wrap which has a CSS mask that fades
+    // the bottom 30% to transparent — exactly where the response text renders. Moving it
+    // outside the masked wrap makes the reply always fully visible.
+    if (responseEl && responseEl.parentElement) {
+        const _wrap  = responseEl.parentElement;   // .talk-transcript-wrap
+        const _inner = _wrap.parentElement;        // .talk-overlay-inner
+        if (_inner) _inner.insertBefore(responseEl, _wrap.nextSibling);
+    }
+
     // ── State ──
     let talkRecognition   = null;
     let talkListening     = false;
     let talkSpeaking      = false;
     let talkAudio         = null;
     let talkHistory       = []; // local conversation history for the voice session
+    let talkAudioUnlocked = false;
 
     // ── Helpers ──
     const waveWrap = document.getElementById('talkWaveWrap');
+    function unlockTalkAudio() {
+        if (talkAudioUnlocked) return;
+        talkAudioUnlocked = true;
+
+        // iOS Safari blocks audio playback until a user gesture. This "primes" audio
+        // so later `Audio.play()` (ElevenLabs fallback) works when the reply arrives.
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) {
+                const ctx = new AC();
+                // resume is required on iOS
+                if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                gain.gain.value = 0.0001;
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.02);
+                setTimeout(() => { try { ctx.close(); } catch(e){} }, 50);
+            }
+        } catch(e) {}
+
+        // Also poke speech synthesis voices on iOS (often lazy-loaded).
+        // iOS requires speechSynthesis.speak() to be called within a user gesture.
+        // Speaking a silent utterance here "unlocks" it for all subsequent async calls.
+        try {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                window.speechSynthesis.getVoices();
+                window.speechSynthesis.resume?.();
+                const silentUtt = new SpeechSynthesisUtterance('');
+                silentUtt.volume = 0;
+                window.speechSynthesis.speak(silentUtt);
+            }
+        } catch(e) {}
+    }
     function setOrbState(state) {  // 'idle' | 'listening' | 'thinking' | 'speaking'
         orbEl.classList.remove('listening','thinking','speaking');
         micBtn.classList.remove('active','speaking-state');
@@ -5747,6 +5827,8 @@ function _sdMarkdown(text) {
 
     // ── Open / Close ──
     function openTalkOverlay() {
+        // Must be called from a user gesture (the button click) for iOS.
+        unlockTalkAudio();
         talkHistory = [];
         transcriptEl.textContent = '';
         responseEl.textContent = '';
@@ -5780,7 +5862,8 @@ function _sdMarkdown(text) {
         talkListening = true;
         setOrbState('listening');
         transcriptEl.textContent = '';
-        responseEl.textContent = '';
+        // NOTE: responseEl is intentionally NOT cleared here so the previous
+        // response remains readable while the user formulates their next question.
 
         talkRecognition.onresult = (e) => {
             let interim = '';
@@ -5842,6 +5925,17 @@ function _sdMarkdown(text) {
             transcriptEl.textContent = `"${text}"`;
             setOrbState('speaking');
             talkSpeaking = true;
+
+            // Write farewell exchange to main chat
+            if (messagesEl) {
+                messagesEl.classList.remove('empty');
+                if (window._syncChipsBar) window._syncChipsBar(false);
+            }
+            appendMessage(text, 'user', false);
+            chatHistory.push({ role: 'user', content: text });
+            appendMessage(reply, 'bot', true);
+            chatHistory.push({ role: 'bot', content: reply });
+
             const spoken = _speakChunk(reply, () => {
                 talkSpeaking = false;
                 setTimeout(() => closeTalkOverlay(), 400);
@@ -5891,6 +5985,18 @@ function _sdMarkdown(text) {
 
             talkHistory.push({ role: 'assistant', content: replyText });
 
+            // Write the exchange to the main chat as written messages
+            if (replyText) {
+                if (messagesEl) {
+                    messagesEl.classList.remove('empty');
+                    if (window._syncChipsBar) window._syncChipsBar(false);
+                }
+                appendMessage(text, 'user', false);
+                chatHistory.push({ role: 'user', content: text });
+                appendMessage(replyText, 'bot', true);
+                chatHistory.push({ role: 'bot', content: replyText });
+            }
+
             // Speak the complete reply as a single utterance — no gaps, no fragments
             speakReply(replyText);
 
@@ -5901,7 +6007,7 @@ function _sdMarkdown(text) {
         }
     }
 
-    // ── Speak reply — Web Speech first (instant), ElevenLabs fallback ──
+    // ── Speak reply — Edge TTS only (Talk to Archimedes) ──
     function speakReply(text) {
         if (!text) { setOrbState('idle'); if (overlay.classList.contains('open')) setTimeout(() => startListening(), 400); return; }
         setOrbState('speaking');
@@ -5913,43 +6019,17 @@ function _sdMarkdown(text) {
             if (overlay.classList.contains('open')) setTimeout(() => startListening(), 500);
         }
 
-        // Web Speech API — zero latency, works offline
-        if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel(); // clear any queued
-            const cleanText = text.replace(/[*_`#>\[\]]/g, '').replace(/\n+/g, ' ').trim();
-            const doSpeak = () => {
-                const utt = new SpeechSynthesisUtterance(cleanText);
-                utt.rate = 1.05;
-                utt.pitch = 1.0;
-                const voices = window.speechSynthesis.getVoices();
-                const preferred = voices.find(v => v.lang.startsWith('en') && /google|natural|premium/i.test(v.name))
-                               || voices.find(v => v.lang.startsWith('en-IN'))
-                               || voices.find(v => v.lang.startsWith('en'))
-                               || voices[0];
-                if (preferred) utt.voice = preferred;
-                utt.onend   = afterSpeak;
-                utt.onerror = afterSpeak;
-                window.speechSynthesis.speak(utt);
-                // Chromium bug: synthesis can stall — watchdog
-                const watchdog = setTimeout(() => { if (talkSpeaking) { window.speechSynthesis.cancel(); afterSpeak(); } }, 12000);
-                utt.onend = () => { clearTimeout(watchdog); afterSpeak(); };
-            };
-            // Voices may not be loaded yet on first call
-            const voices = window.speechSynthesis.getVoices();
-            if (voices.length > 0) { doSpeak(); }
-            else { window.speechSynthesis.onvoiceschanged = () => { window.speechSynthesis.onvoiceschanged = null; doSpeak(); }; setTimeout(doSpeak, 300); }
-            return;
-        }
-
-        // Fallback: ElevenLabs (if Web Speech unavailable)
+        // Edge TTS — used exclusively for Talk to Archimedes
         (async () => {
             try {
-                const voice = (typeof getSelectedVoice === 'function') ? getSelectedVoice().name : 'Kate';
-                const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 600), voice }) });
-                if (!res.ok) throw new Error('TTS failed');
+                const voice = getTalkVoice().name;
+                const res = await fetch('/api/tts/edge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 600), voice }) });
+                if (!res.ok) throw new Error('Edge TTS failed');
                 const blob = await res.blob();
                 const url = URL.createObjectURL(blob);
                 talkAudio = new Audio(url);
+                try { talkAudio.playsInline = true; } catch(e) {}
+                talkAudio.preload = 'auto';
                 talkAudio.onended = () => { URL.revokeObjectURL(url); talkAudio = null; afterSpeak(); };
                 talkAudio.onerror = () => { URL.revokeObjectURL(url); talkAudio = null; afterSpeak(); };
                 await talkAudio.play().catch(() => { talkAudio = null; afterSpeak(); });
@@ -5958,36 +6038,33 @@ function _sdMarkdown(text) {
     }
     function stopSpeaking() {
         if (talkAudio) { talkAudio.pause(); talkAudio = null; }
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         talkSpeaking = false;
     }
 
-    // ── _speakChunk: speak a short text and call cb when done, returns true if speech started ──
+    // ── _speakChunk: speak a short text via Edge TTS and call cb when done, returns true if speech started ──
     function _speakChunk(text, cb) {
         if (!text) { if (cb) cb(); return false; }
-        if (!('speechSynthesis' in window)) return false;
-        window.speechSynthesis.cancel();
-        const cleanText = text.replace(/[*_`#>\[\]]/g, '').replace(/\n+/g, ' ').trim();
-        const utt = new SpeechSynthesisUtterance(cleanText);
-        utt.rate = 1.05;
-        utt.pitch = 1.0;
-        const voices = window.speechSynthesis.getVoices();
-        const preferred = voices.find(v => v.lang.startsWith('en') && /google|natural|premium/i.test(v.name))
-                       || voices.find(v => v.lang.startsWith('en'))
-                       || voices[0];
-        if (preferred) utt.voice = preferred;
-        utt.onend   = () => { if (cb) cb(); };
-        utt.onerror = () => { if (cb) cb(); };
-        const doSpeak = () => {
-            window.speechSynthesis.speak(utt);
-        };
-        if (voices.length > 0) { doSpeak(); }
-        else { window.speechSynthesis.onvoiceschanged = () => { window.speechSynthesis.onvoiceschanged = null; doSpeak(); }; setTimeout(doSpeak, 300); }
+        const voice = getTalkVoice().name;
+        (async () => {
+            try {
+                const res = await fetch('/api/tts/edge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 300), voice }) });
+                if (!res.ok) throw new Error('Edge TTS failed');
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const audio = new Audio(url);
+                try { audio.playsInline = true; } catch(e) {}
+                audio.onended = () => { URL.revokeObjectURL(url); if (cb) cb(); };
+                audio.onerror = () => { URL.revokeObjectURL(url); if (cb) cb(); };
+                await audio.play().catch(() => { if (cb) cb(); });
+            } catch(e) { if (cb) cb(); }
+        })();
         return true;
     }
 
     // ── Stop button click ──
     micBtn.addEventListener('click', () => {
+        // Another user gesture opportunity to prime audio on iOS.
+        unlockTalkAudio();
         stopSpeaking();
         stopListening();
         setOrbState('idle');

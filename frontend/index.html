@@ -861,6 +861,8 @@
       <label style="display:block;font-size:11px;font-weight:600;color:var(--text-muted,#8e8ea0);text-transform:uppercase;letter-spacing:.8px;margin-bottom:10px;">Select Voice</label>
       <div id="voiceOptionsList" style="display:flex;flex-direction:column;gap:8px;">
 
+        <div style="font-size:10px;font-weight:700;color:var(--text-muted,#8e8ea0);text-transform:uppercase;letter-spacing:1px;padding:4px 2px 2px;">Normal AI</div>
+
         <button class="voice-option-btn" data-voice="Kate" data-voice-id="3kuIAglV91FTvP4B0CYN" style="display:flex;align-items:center;gap:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:12px 14px;cursor:pointer;color:var(--text-primary,#fff);font-family:inherit;text-align:left;transition:all .15s;">
           <span style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#e879f9,#a855f7);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:700;color:#fff;">K</span>
           <div>
@@ -893,6 +895,26 @@
           <div>
             <div style="font-size:13px;font-weight:600;">Warren</div>
             <div style="font-size:11px;color:var(--text-muted,#8e8ea0);margin-top:1px;">Smooth &amp; confident male voice</div>
+          </div>
+          <span class="voice-check" style="margin-left:auto;opacity:0;color:var(--accent,#4d6bfe);">✓</span>
+        </button>
+
+        <div style="font-size:10px;font-weight:700;color:var(--text-muted,#8e8ea0);text-transform:uppercase;letter-spacing:1px;padding:8px 2px 2px;">Talk to Archimedes</div>
+
+        <button class="voice-option-btn" data-voice="Vanessa" style="display:flex;align-items:center;gap:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:12px 14px;cursor:pointer;color:var(--text-primary,#fff);font-family:inherit;text-align:left;transition:all .15s;">
+          <span style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#ec4899,#be185d);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:700;color:#fff;">V</span>
+          <div>
+            <div style="font-size:13px;font-weight:600;">Vanessa</div>
+            <div style="font-size:11px;color:var(--text-muted,#8e8ea0);margin-top:1px;">Australian · Crisp female voice</div>
+          </div>
+          <span class="voice-check" style="margin-left:auto;opacity:0;color:var(--accent,#4d6bfe);">✓</span>
+        </button>
+
+        <button class="voice-option-btn" data-voice="Mark" style="display:flex;align-items:center;gap:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:12px 14px;cursor:pointer;color:var(--text-primary,#fff);font-family:inherit;text-align:left;transition:all .15s;">
+          <span style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#4338ca);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:700;color:#fff;">M</span>
+          <div>
+            <div style="font-size:13px;font-weight:600;">Mark</div>
+            <div style="font-size:11px;color:var(--text-muted,#8e8ea0);margin-top:1px;">Canadian · Confident male voice</div>
           </div>
           <span class="voice-check" style="margin-left:auto;opacity:0;color:var(--accent,#4d6bfe);">✓</span>
         </button>
@@ -1083,6 +1105,8 @@
             <div class="spage-card-header">Select voice</div>
             <div class="spage-card-body spage-card-body--flush">
 
+              <div style="font-size:10px;font-weight:700;color:var(--text-muted,#8e8ea0);text-transform:uppercase;letter-spacing:1px;padding:10px 16px 4px;">Normal AI</div>
+
               <button class="spage-voice-row voice-option-btn" data-voice="Kate" data-voice-id="3kuIAglV91FTvP4B0CYN">
                 <span class="spage-voice-dot" style="background:#a855f7;"></span>
                 <div class="spage-voice-info">
@@ -1121,6 +1145,30 @@
                 <div class="spage-voice-info">
                   <span class="spage-voice-name">Warren</span>
                   <span class="spage-voice-desc">Smooth &amp; confident · Male</span>
+                </div>
+                <span class="voice-check spage-checkmark">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+              </button>
+
+              <div style="font-size:10px;font-weight:700;color:var(--text-muted,#8e8ea0);text-transform:uppercase;letter-spacing:1px;padding:14px 16px 4px;">Talk to Archimedes</div>
+
+              <button class="spage-voice-row voice-option-btn" data-voice="Vanessa">
+                <span class="spage-voice-dot" style="background:#ec4899;"></span>
+                <div class="spage-voice-info">
+                  <span class="spage-voice-name">Vanessa</span>
+                  <span class="spage-voice-desc">Australian · Crisp &amp; clear · Female</span>
+                </div>
+                <span class="voice-check spage-checkmark">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+              </button>
+
+              <button class="spage-voice-row voice-option-btn" data-voice="Mark">
+                <span class="spage-voice-dot" style="background:#6366f1;"></span>
+                <div class="spage-voice-info">
+                  <span class="spage-voice-name">Mark</span>
+                  <span class="spage-voice-desc">Canadian · Confident &amp; natural · Male</span>
                 </div>
                 <span class="voice-check spage-checkmark">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
