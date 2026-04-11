@@ -150,35 +150,59 @@ class ArchimedesEngine:
     def _make_title(self, prompt: str) -> str:
         """
         Generates a short, meaningful chat title using a fast LLM call.
-        Falls back to a simple word-strip if the LLM call fails.
+        Tries every model in the default fallback chain before giving up.
+        Falls back to a simple word-strip only if every model fails.
         """
-        try:
-            api_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
-            llm = ChatOpenAI(
-                model=self.models["default"],
-                openai_api_key=api_key,
-                openai_api_base="https://openrouter.ai/api/v1",
-                temperature=0.4,
-                max_tokens=16,
-                streaming=False,
-                default_headers={
-                    "HTTP-Referer": "https://archimedes.ai",
-                    "X-Title": "Archimedes"
-                }
-            )
-            instruction = (
-                "Generate a concise chat title (3-5 words max) for this user message. "
-                "Output ONLY the title — no quotes, no punctuation, no explanation.\n\n"
-                f"Message: {prompt[:300]}"
-            )
-            result = llm.invoke(instruction)
-            title = result.content.strip() if hasattr(result, "content") else str(result).strip()
-            # Sanitize — strip quotes/punctuation the model might sneak in
-            title = title.strip('"\'').rstrip("?.!,;:")
-            if title:
-                return title
-        except Exception as e:
-            print(f">> [Title] LLM title generation failed ({e}), using fallback.")
+        # Completion-style prompt: ending with "Title:" forces the model to complete
+        # only the title - works on all models regardless of system prompt support.
+        completion_prompt = (
+            f'User message: "{prompt[:200]}"\n\n'
+            f"Write a 3-5 word chat title for the message above. "
+            f"Only output the title, nothing else.\n\n"
+            f"Title:"
+        )
+        title_messages = [HumanMessage(content=completion_prompt)]
+        api_key = random.choice(self.openrouter_keys) if self.openrouter_keys else os.environ.get("OPENROUTER_API_KEY")
+        # Try the default model first, then walk the entire fallback chain
+        models_to_try = [self.models["default"]] + [
+            m for m in self.default_fallbacks if m != self.models["default"]
+        ]
+        for model_id in models_to_try:
+            try:
+                llm = ChatOpenAI(
+                    model=model_id,
+                    openai_api_key=api_key,
+                    openai_api_base="https://openrouter.ai/api/v1",
+                    temperature=0.3,
+                    max_tokens=12,
+                    streaming=False,
+                    default_headers={
+                        "HTTP-Referer": "https://archimedes.ai",
+                        "X-Title": "Archimedes"
+                    }
+                )
+                result = llm.invoke(title_messages)
+                raw = result.content.strip() if hasattr(result, "content") else str(result).strip()
+                # Strip any accidental "Title:" prefix the model echoes back
+                raw = re.sub(r'^title\s*:\s*', '', raw, flags=re.IGNORECASE).strip()
+                # Keep only the first line (some models add explanation on line 2+)
+                title = raw.splitlines()[0].strip().strip('"\' ').rstrip("?.!,;:")
+                # Reject if model echoed back instructions (>8 words is always wrong)
+                # Also reject if the output contains phrases from the instruction prompt
+                _echo_signals = [
+                    'write', 'chat title', 'message above', '3-5 word', '3 to 5',
+                    'nothing else', 'only output', 'generate', 'short title',
+                    'meaningful', 'for the message', 'for this message'
+                ]
+                _is_echo = any(sig in title.lower() for sig in _echo_signals)
+                if title and len(title.split()) <= 8 and not _is_echo:
+                    print(f">> [Title] Generated via {model_id}: '{title}'")
+                    return title
+                print(f">> [Title] {model_id} bad output (echo or too long), trying next...")
+            except Exception as e:
+                print(f">> [Title] {model_id} failed ({e}), trying next model...")
+                continue
+        print(">> [Title] All models failed, using word-strip fallback.")
 
         # --- Fallback: simple word-strip ---
         text = prompt.strip()
@@ -1494,12 +1518,13 @@ class ArchimedesEngine:
                             if in_thought_block:
                                 if "</think>" in buffer:
                                     thought_part, rest = buffer.split("</think>", 1)
-                                    if thought_part:
+                                    if thought_part and mode != "momentum":
                                         yield json.dumps({"thought_chunk": thought_part}) + "\n"
                                     in_thought_block = False
                                     buffer = rest
                                 else:
-                                    yield json.dumps({"thought_chunk": buffer}) + "\n"
+                                    if mode != "momentum":
+                                        yield json.dumps({"thought_chunk": buffer}) + "\n"
                                     buffer = ""
                                     break
                             else:
@@ -1507,7 +1532,8 @@ class ArchimedesEngine:
                                     pre_thought, rest = buffer.split("<think>", 1)
                                     if pre_thought:
                                         yield json.dumps({"chunk": pre_thought}) + "\n"
-                                    yield json.dumps({"status": "Archimedes Reasoning..."}) + "\n"
+                                    if mode != "momentum":
+                                        yield json.dumps({"status": "Archimedes Reasoning..."}) + "\n"
                                     in_thought_block = True
                                     buffer = rest
                                 else:
@@ -1547,8 +1573,8 @@ class ArchimedesEngine:
                         raise e
             
             if success:
-                # Generate title ONLY on first interaction (no prior history)
-                if not raw_history:
+                # Generate title on first interaction OR whenever in momentum mode
+                if not raw_history or mode == "momentum":
                     yield json.dumps({"title": self._make_title(user_prompt)}) + "\n"
 
         except Exception as e:
