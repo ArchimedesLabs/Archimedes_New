@@ -1666,9 +1666,20 @@ body.drag-active .app-root { filter: blur(2px); transform: scale(0.98); }
 }
 /* ===== Markdown readability ===== */
 
-.message.bot h1,
-.message.bot h2,
+.message.bot h1 {
+  font-size: 1.25em;
+  margin-top: 1.4em;
+  margin-bottom: 0.6em;
+  letter-spacing: -0.3px;
+}
+.message.bot h2 {
+  font-size: 1.1em;
+  margin-top: 1.4em;
+  margin-bottom: 0.6em;
+  letter-spacing: -0.3px;
+}
 .message.bot h3 {
+  font-size: 1em;
   margin-top: 1.4em;
   margin-bottom: 0.6em;
   letter-spacing: -0.3px;

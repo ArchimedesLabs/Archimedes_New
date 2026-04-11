@@ -1341,16 +1341,18 @@ class ArchimedesEngine:
                 system_msg += "You are in Vision Mode. Analyze the provided image with high precision."
             
             elif mode != "talk" and (
-                "nemotron" in target_model
-                or "deepseek" in target_model
+                "deepseek" in target_model
                 or "chimera" in target_model
                 or "nex-n1" in target_model
                 or "glm" in target_model
             ):
                 system_msg += (
                     "You are in DEEP THOUGHT mode. "
-                    "You MUST output your internal reasoning process within <think> and </think> tags before your final answer. "
-                    "Break down the problem logically step-by-step inside the tags."
+                    "You MUST wrap ALL reasoning inside <think> and </think> tags — nothing else. "
+                    "NEVER write headers like 'Internal Reasoning Process', visible numbered steps, "
+                    "or ANY reasoning text outside the <think> block. "
+                    "After </think>, output ONLY your final answer with NO preamble such as "
+                    "'Now produce', 'Final Answer:', or any similar transition phrase."
                 )
             
             elif "coder" in target_model:
@@ -1484,9 +1486,10 @@ class ArchimedesEngine:
 
                         if not first_chunk_received:
                             first_chunk_received = True
+
                         buffer += content
                         
-                        # Process buffer for tags
+                        # Process buffer for <think> tags / plain chunks
                         while True:
                             if in_thought_block:
                                 if "</think>" in buffer:

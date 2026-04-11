@@ -1525,8 +1525,10 @@ async function onSubmit(e){
   let sourcesArea, messageContent;
   let botMsgDiv = null;
 
-  // --- SHOW THINKING BLOCK ---
-  showThinkingBlock();
+  // --- SHOW THINKING BLOCK (not for momentum — it answers directly) ---
+  if (selectedMode !== 'momentum') {
+    showThinkingBlock();
+  }
 
   // --- SEAMLESS CONTINUATION LOGIC ---
   if (isContinueCmd) {
@@ -2080,6 +2082,7 @@ function formatText(text, sources) {
 
     // 2. Standard Markdown Formatting
     formatted = formatted
+        .replace(/^---+$/gim, '<hr>')
         .replace(/^###### (.*$)/gim, '<h6>$1</h6>')
         .replace(/^##### (.*$)/gim, '<h5>$1</h5>')
         .replace(/^#### (.*$)/gim, '<h4>$1</h4>')
