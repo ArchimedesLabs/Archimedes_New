@@ -608,6 +608,9 @@ def ask():
     mode = data.get("mode", "momentum")
     
     images = data.get("images", [])
+    if not isinstance(images, list):
+        images = []
+    images = [img for img in images if isinstance(img, str) and img.strip()]
     image_edit = data.get("image_edit", False)
     tone = data.get("tone", "balanced")
 

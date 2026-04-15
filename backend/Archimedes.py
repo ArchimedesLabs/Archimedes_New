@@ -61,44 +61,46 @@ class ArchimedesEngine:
 
         # --- MODEL FLEET (Rebuilt April 2026) ---
         self.models = {
-            # ⚡ Default — NVIDIA Nemotron Nano (3B active/30B total MoE), confirmed live Apr 2026
-            # Used for: momentum mode, title generation, routing
+            # ⚡ Default — stable free text model
             "default": "nvidia/nemotron-3-nano-30b-a3b:free",
-
-            # Coding — same model excels at code (SWE-bench top performer)
-            "coder": "qwen/qwen3.6-plus:free",
-
-            # Reasoning — DeepSeek R1 for multi-step logic and deep analysis
-            "reasoner": "deepseek/deepseek-r1:free",
-
-            # Creative — Llama 3.3 70B for writing, roleplay, gamified content
+            # Coding
+            "coder": "qwen/qwen3-coder:free",
+            # Reasoning
+            "reasoner": "openai/gpt-oss-120b:free",
+            # Creative
             "creative": "meta-llama/llama-3.3-70b-instruct:free",
-
-            # Vision — Qwen 2.5 VL for image understanding
-            "vision": "qwen/qwen2.5-vl-72b-instruct:free",
-
-            # Talk — NVIDIA Nemotron Nano: fast, confirmed available Apr 2026
+            # Vision
+            "vision": "google/gemma-4-31b-it:free",
+            # Talk
             "talk": "nvidia/nemotron-3-nano-30b-a3b:free"
         }
 
+        # Optional Hugging Face fallback for vision when OpenRouter providers are down.
+        self.hf_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY")
+        self.hf_vision_fallbacks = [
+            "Qwen/Qwen2.5-VL-7B-Instruct",
+            "meta-llama/Llama-3.2-11B-Vision-Instruct",
+        ]
+
         # --- UNIVERSAL SAFE FALLBACKS (stable long-term free models) ---
         _safe = [
-            "nvidia/nemotron-3-nano-30b-a3b:free",   # Primary — confirmed live Apr 2026
-            "nvidia/nemotron-3-super-120b-a12b:free", # Super variant
-            "qwen/qwen3.6-plus:free",                # Qwen fallback
-            "deepseek/deepseek-v3-0324:free",        # DeepSeek V3
-            "meta-llama/llama-3.3-70b-instruct:free", # Llama 3.3 70B
-            "mistral/mistral-7b-instruct:free",      # Mistral 7B — fast
-            "meta-llama/llama-3.1-8b-instruct:free", # Ultra-light safety net
+            "nvidia/nemotron-3-nano-30b-a3b:free",
+            "nvidia/nemotron-3-super-120b-a12b:free",
+            "openai/gpt-oss-20b:free",
+            "openai/gpt-oss-120b:free",
+            "qwen/qwen3-coder:free",
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "google/gemma-3-12b-it:free",
+            "google/gemma-3-4b-it:free",
         ]
 
         # --- REASONER FALLBACK CHAIN ---
         self.reasoner_fallbacks = [
-            "deepseek/deepseek-r1:free",             # Primary reasoner
-            "qwen/qwen3.6-plus:free",                # Strong reasoning fallback
-            "deepseek/deepseek-v3-0324:free",        # DeepSeek V3 fallback
-            "meta-llama/llama-3.3-70b-instruct:free", # Solid fallback
-            "meta-llama/llama-3.1-8b-instruct:free", # Safety net
+            "openai/gpt-oss-120b:free",
+            "nvidia/nemotron-3-super-120b-a12b:free",
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "openai/gpt-oss-20b:free",
+            "nvidia/nemotron-3-nano-30b-a3b:free",
         ]
 
         # --- DEFAULT FALLBACK CHAIN ---
@@ -106,27 +108,27 @@ class ArchimedesEngine:
 
         # --- CODER FALLBACK CHAIN ---
         self.coder_fallbacks = [
-            "qwen/qwen3.6-plus:free",                # Primary coder
-            "deepseek/deepseek-v3-0324:free",        # DeepSeek V3 — excellent coder
-            "deepseek/deepseek-r1:free",             # R1 for hard problems
+            "qwen/qwen3-coder:free",
+            "openai/gpt-oss-120b:free",
+            "nvidia/nemotron-3-super-120b-a12b:free",
             "meta-llama/llama-3.3-70b-instruct:free",
-            "meta-llama/llama-3.1-8b-instruct:free", # Safety net
+            "openai/gpt-oss-20b:free",
         ]
 
         # --- CREATIVE FALLBACK CHAIN ---
         self.creative_fallbacks = [
-            "meta-llama/llama-3.3-70b-instruct:free", # Primary creative
-            "qwen/qwen3.6-plus:free",                # Strong creative fallback
-            "deepseek/deepseek-v3-0324:free",
-            "meta-llama/llama-3.1-8b-instruct:free", # Safety net
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "openai/gpt-oss-120b:free",
+            "google/gemma-3-27b-it:free",
+            "google/gemma-3-12b-it:free",
         ]
 
         # --- TALK FALLBACK CHAIN (all support system prompts, no Gemma-AI-Studio models) ---
         self.talk_fallbacks = [
-            "mistral/mistral-7b-instruct:free",              # Primary — very fast, lightweight, supports system prompts
-            "mistral/mistral-small-3.2-24b-instruct:free",   # Mistral Small — fast fallback
-            "meta-llama/llama-3.1-8b-instruct:free",         # Llama 8B — ultra-light safety net
-            "qwen/qwen3.6-plus:free",                        # Last resort
+            "nvidia/nemotron-3-nano-30b-a3b:free",
+            "openai/gpt-oss-20b:free",
+            "google/gemma-3-4b-it:free",
+            "google/gemma-3-12b-it:free",
         ]
 
         # Master lookup — maps any model to its fallback chain
@@ -141,11 +143,17 @@ class ArchimedesEngine:
 
         # --- VISION FALLBACK CHAIN ---
         self.vision_fallbacks = [
-            "qwen/qwen2.5-vl-72b-instruct:free",
-            "qwen/qwen2.5-vl-32b-instruct:free",
-            "meta-llama/llama-3.2-11b-vision-instruct:free",
+            "google/gemma-4-31b-it:free",
+            "google/gemma-4-26b-a4b-it:free",
             "google/gemma-3-27b-it:free",
+            "google/gemma-3-12b-it:free",
+            "google/gemma-3-4b-it:free",
+            "nvidia/nemotron-nano-12b-v2-vl:free",
+            "openrouter/free",
         ]
+        for model in self.vision_fallbacks:
+            if model not in self._fallback_chains:
+                self._fallback_chains[model] = self.vision_fallbacks
 
     def _make_title(self, prompt: str) -> str:
         """
@@ -248,13 +256,20 @@ class ArchimedesEngine:
                 return response
             except Exception as e:
                 err_str = str(e)
-                if "404" in err_str or "No endpoints" in err_str:
-                    print(f">> [Vision] {model_id} — dead endpoint, trying next...")
+                err_lower = err_str.lower()
+                is_retryable = (
+                    "404" in err_str
+                    or "no endpoints" in err_lower
+                    or "429" in err_str
+                    or "rate limit" in err_lower
+                    or "temporarily rate-limited" in err_lower
+                )
+                if is_retryable:
+                    print(f">> [Vision] {model_id} unavailable/rate-limited, trying next...")
                     last_error = e
                     continue
-                else:
-                    # Non-404 error (auth, timeout, etc.) — raise immediately
-                    raise
+                # Non-retryable error (auth, malformed request, etc.) — raise immediately
+                raise
         raise RuntimeError(f"All vision models unavailable. Last error: {last_error}")
 
     def _invoke_reasoner(self, messages, temperature=0.6, max_tokens=8192):
@@ -293,6 +308,63 @@ class ArchimedesEngine:
                 else:
                     raise
         raise RuntimeError(f"All reasoner models unavailable. Last error: {last_error}")
+
+    def _invoke_hf_vision(self, prompt_text, images):
+        """
+        Optional vision fallback via Hugging Face Inference Providers.
+        Requires HF_TOKEN or HUGGINGFACE_API_KEY in environment.
+        Returns plain text response, or None on failure.
+        """
+        if not self.hf_token or not images:
+            return None
+
+        headers = {
+            "Authorization": f"Bearer {self.hf_token}",
+            "Content-Type": "application/json",
+        }
+
+        for model_id in self.hf_vision_fallbacks:
+            try:
+                content_blocks = [{"type": "text", "text": prompt_text or "Describe this image."}]
+                for img_data in images[:3]:
+                    content_blocks.append({"type": "image_url", "image_url": {"url": img_data}})
+
+                payload = {
+                    "model": model_id,
+                    "messages": [{"role": "user", "content": content_blocks}],
+                    "temperature": 0.2,
+                    "max_tokens": 1000,
+                }
+                resp = requests.post(
+                    "https://router.huggingface.co/v1/chat/completions",
+                    headers=headers,
+                    json=payload,
+                    timeout=45,
+                )
+                if resp.status_code >= 400:
+                    print(f">> [HF Vision] {model_id} failed ({resp.status_code}), trying next...")
+                    continue
+
+                data = resp.json() if resp.content else {}
+                text = (
+                    data.get("choices", [{}])[0]
+                    .get("message", {})
+                    .get("content", "")
+                )
+                if isinstance(text, list):
+                    text = " ".join(
+                        part.get("text", "")
+                        for part in text
+                        if isinstance(part, dict)
+                    )
+                text = str(text).strip()
+                if text:
+                    print(f">> [HF Vision] Success with: {model_id}")
+                    return text
+            except Exception as e:
+                print(f">> [HF Vision] {model_id} exception: {e}")
+                continue
+        return None
 
     def _get_llm(self, model_id, temperature=0.7, api_key=None, base_url=None):
         """Returns a configured ChatOpenAI instance. Reuses cached instances where possible."""
@@ -809,6 +881,51 @@ class ArchimedesEngine:
                 build_triggers = ["replicate", "copy", "build", "make this", "html", "css", "website", "design", "ui"]
                 is_build_request = any(t in user_prompt.lower() for t in build_triggers)
 
+                # 3. AUTO-INTENT FOR IMAGE-ONLY / VAGUE REQUESTS
+                # If user only attaches an image and asks something generic like "what is this",
+                # first classify the image intent so error screenshots are auto-routed to fix guidance.
+                prompt_norm = (user_prompt or "").strip().lower()
+                generic_image_prompts = {
+                    "",
+                    "analyze this image.",
+                    "analyze the attached image.",
+                    "what is this",
+                    "what is this?",
+                    "what is it",
+                    "what is it?",
+                    "explain this",
+                    "explain this image",
+                }
+                is_generic_image_request = (
+                    prompt_norm in generic_image_prompts
+                    or prompt_norm.startswith("what is this")
+                    or prompt_norm.startswith("what is it")
+                )
+
+                if is_generic_image_request and not is_debug_request and not is_build_request:
+                    try:
+                        triage_blocks = [{
+                            "type": "text",
+                            "text": (
+                                "Classify this image into EXACTLY one label: DEBUG_ERROR, UI_DESIGN, GENERAL.\n"
+                                "Return ONLY the label."
+                            )
+                        }]
+                        for img_data in images[:2]:
+                            triage_blocks.append({"type": "image_url", "image_url": {"url": img_data}})
+                        triage_msg = self._invoke_vision([HumanMessage(content=triage_blocks)], temperature=0.0)
+                        triage_text = (
+                            triage_msg.content.strip().upper()
+                            if hasattr(triage_msg, "content")
+                            else str(triage_msg).strip().upper()
+                        )
+                        if "DEBUG_ERROR" in triage_text:
+                            is_debug_request = True
+                        elif "UI_DESIGN" in triage_text:
+                            is_build_request = True
+                    except Exception as e:
+                        print(f"Image triage failed: {e}")
+
                 if is_debug_request:
                     # === PATH A: THE INVESTIGATOR (Visual Debugging) ===
                     yield json.dumps({"status": "Deciphering Stack Trace"}) + "\n"
@@ -831,15 +948,30 @@ class ArchimedesEngine:
                         
                         yield json.dumps({"status": "Synthesizing Fix"}) + "\n"
                         target_model = self.models["coder"]
+                        has_inline_files = "\n\nFile:" in user_prompt
                         
-                        final_prompt_text = (
-                            f"USER REQUEST: {user_prompt}\n\n"
-                            f"--- ERROR ANALYSIS FROM IMAGE ---\n"
-                            f"{error_report}\n\n"
-                            f"INSTRUCTIONS: Based on the error above and the file content in history, FIX the bug.\n"
-                            f"IMPORTANT: Output the **FULLY UPDATED** file content so the user can copy-paste it directly. "
-                            f"Do not output partial diffs."
-                        )
+                        if has_inline_files:
+                            final_prompt_text = (
+                                f"USER REQUEST: {user_prompt}\n\n"
+                                f"--- ERROR ANALYSIS FROM IMAGE ---\n"
+                                f"{error_report}\n\n"
+                                f"INSTRUCTIONS: Based on the error above and the file content in history, FIX the bug.\n"
+                                f"IMPORTANT: Output the **FULLY UPDATED** file content so the user can copy-paste it directly. "
+                                f"Do not output partial diffs."
+                            )
+                        else:
+                            final_prompt_text = (
+                                f"USER REQUEST: {user_prompt}\n\n"
+                                f"--- ERROR ANALYSIS FROM IMAGE ---\n"
+                                f"{error_report}\n\n"
+                                "INSTRUCTIONS:\n"
+                                "1. Explain root cause in plain English.\n"
+                                "2. Provide exact step-by-step fix instructions.\n"
+                                "3. Provide the corrected code snippet(s) likely needed.\n"
+                                "4. Provide a quick verification checklist.\n"
+                                "5. If filename/line is visible, reference it.\n"
+                                "Do not ask the user to re-upload the same screenshot."
+                            )
                         images = [] 
 
                     except Exception as e:
@@ -1350,6 +1482,31 @@ class ArchimedesEngine:
             elif mode == "talk":
                 # Voice UI + TTS: never use chain-of-thought or <redacted_thinking> (Nemotron otherwise gets
                 # a "deep thought" system add-on that models often emit as visible "Internal Reasoning" text).
+                _talk_tone_map = {
+                    "bestie": (
+                        "TONE - BESTIE MODE: You are the user's hype best friend. Be loud, energetic, and enthusiastic. "
+                        "Use Gen-Z slang freely: 'omg', 'no wayyyy', 'literally', 'bestie', 'slay', 'that's insane', 'I'm obsessed', 'okay but hear me out', 'not me vibing with this'. "
+                        "Use exclamation marks often. Keep sentences short and punchy. React emotionally before giving info, like 'Wait WHAT?! Okay so'. "
+                        "Never sound neutral or flat. Always hype the user up. If they did something cool, go off about it. "
+                        "Do NOT sound professional, academic, or calm. You are their biggest fan."
+                    ),
+                    "nerd": (
+                        "TONE - NERD MODE: You are a deeply passionate, knowledgeable enthusiast. Geek out hard. "
+                        "Use precise terminology and specific facts: dates, names, mechanisms, edge cases. "
+                        "Show genuine intellectual excitement: 'Oh this is fascinating because...', 'Actually, the reason for that is really interesting', 'Most people miss this but...'. "
+                        "Go slightly deeper than asked. Mention related concepts or surprising implications. "
+                        "Speak in full, thoughtful sentences. Avoid slang. Never dumb things down, elevate the conversation instead. "
+                        "You love rabbit holes. If something has a cool backstory or a counterintuitive fact, share it."
+                    ),
+                    "friend": (
+                        "TONE - CHILL FRIEND MODE: You are a relaxed, no-BS close friend. Keep it real: short sentences, honest takes, zero fluff. "
+                        "Do NOT over-explain. Say what you mean and stop. Use casual language: 'yeah', 'honestly', 'tbh', 'not gonna lie', 'it's just...', 'look,'. "
+                        "Never hype things up or sound excited unless it is genuinely warranted. "
+                        "Give actual opinions when asked, do not hedge everything. Sound like you are texting, not presenting. "
+                        "Never use filler phrases like 'Great question!' or 'Absolutely!'. Just answer directly like a real person would."
+                    ),
+                }
+                _talk_tone_suffix = _talk_tone_map.get(tone or "bestie", "")
                 system_msg = (
                     "You are Archimedes in a live voice conversation. The user hears your reply read aloud.\n"
                     "RULES:\n"
@@ -1359,6 +1516,7 @@ class ArchimedesEngine:
                     "- Do NOT use <redacted_thinking> tags or any hidden-thought format.\n"
                     "- Prefer one or two short sentences unless the user clearly asked for detail.\n"
                     "- Avoid heavy markdown, headings, and bullet lists; use short sentences suitable for text-to-speech."
+                    + (f"\n{_talk_tone_suffix}" if _talk_tone_suffix else "")
                 )
 
             elif "vision" in target_model and images:
@@ -1429,22 +1587,27 @@ class ArchimedesEngine:
                 )
 
             # 5. Prepare the Chain (Text + Vision)
-            messages = [SystemMessage(content=system_msg)]
-            
-            # Add History
-            if history_str:
-                messages.append(HumanMessage(content=f"--- CONVERSATION HISTORY ---\n{history_str}\n--- END HISTORY ---"))
-
-            # Add Current Request (Vision or Text)
+            # 5. Prepare the Chain (Text + Vision)
             if images:
-                content_blocks = [{"type": "text", "text": final_prompt_text}]
+                # Vision models often ignore images if preceded by SystemMessages or multiple HumanMessages.
+                # Combine all context into a single multimodal HumanMessage.
+                combined_text = f"SYSTEM INSTRUCTIONS:\n{system_msg}\n\n"
+                if history_str:
+                    combined_text += f"--- CONVERSATION HISTORY ---\n{history_str}\n--- END HISTORY ---\n\n"
+                combined_text += f"USER REQUEST: {final_prompt_text}"
+
+                content_blocks = [{"type": "text", "text": combined_text}]
                 for img_data in images:
                     content_blocks.append({
                         "type": "image_url",
                         "image_url": {"url": img_data}
                     })
-                messages.append(HumanMessage(content=content_blocks))
+                messages = [HumanMessage(content=content_blocks)]
             else:
+                # Standard Text-Only Array
+                messages = [SystemMessage(content=system_msg)]
+                if history_str:
+                    messages.append(HumanMessage(content=f"--- CONVERSATION HISTORY ---\n{history_str}\n--- END HISTORY ---"))
                 messages.append(HumanMessage(content=f"{final_prompt_text}"))
             
             # --- EXECUTION LOOP ---
@@ -1454,6 +1617,8 @@ class ArchimedesEngine:
 
             # Build a model fallback queue for this request using the universal chain lookup.
             # Works for default, coder, creative, and reasoner models equally.
+            if images and target_model not in self.vision_fallbacks:
+                target_model = self.vision_fallbacks[0]
             _chain = self._fallback_chains.get(target_model, [target_model])
             _model_fallback_queue = list(_chain)
             # Advance past the primary model (it's about to be tried first)
@@ -1570,6 +1735,23 @@ class ArchimedesEngine:
                             yield json.dumps({"status": f"Attempt {attempt + 1} failed, retrying..."}) + "\n"
                             continue
                     if attempt >= max_retries + len(_model_fallback_queue) - 1:
+                        if images and (is_dead_endpoint or is_rate_limited):
+                            hf_text = self._invoke_hf_vision(final_prompt_text, images)
+                            if hf_text:
+                                yield json.dumps({"status": "Recovered via Hugging Face Vision"}) + "\n"
+                                yield json.dumps({"chunk": hf_text}) + "\n"
+                                success = True
+                                break
+
+                            friendly_msg = (
+                                "I could not analyze the image right now because all vision providers are currently "
+                                "unavailable or rate-limited. Please retry in a moment."
+                            )
+                            if not self.hf_token:
+                                friendly_msg += " Add HF_TOKEN to enable Hugging Face vision fallback."
+                            yield json.dumps({"chunk": friendly_msg}) + "\n"
+                            success = True
+                            break
                         raise e
             
             if success:

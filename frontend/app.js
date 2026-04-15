@@ -572,7 +572,7 @@ function getTalkVoice() {
     const openBtn  = document.getElementById('openVoiceSettingsBtn');
     const closeBtn = document.getElementById('closeVoiceSettingsBtn');
     const statusEl = document.getElementById('voiceSettingsStatus');
-    if (!modal || !openBtn) return;
+    if (!modal) return;
 
     // ── Unified: updates ALL voice buttons (old modal + new settings page) ──
     function refreshVoiceUI() {
@@ -644,8 +644,8 @@ function getTalkVoice() {
         document.body.style.overflow = '';
     }
 
-    openBtn.addEventListener('click', openVoiceModal);
-    closeBtn.addEventListener('click', closeVoiceModal);
+    if (openBtn) openBtn.addEventListener('click', openVoiceModal);
+    if (closeBtn) closeBtn.addEventListener('click', closeVoiceModal);
     modal.addEventListener('click', (e) => { if (e.target === modal) closeVoiceModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display === 'flex') closeVoiceModal(); });
 
@@ -1489,8 +1489,14 @@ async function onSubmit(e){
   const isContinueCmd = rawInput === "[[CONTINUE]]";
   const isRestartCmd = rawInput === "[[RESTART]]";
 
-  const textFiles = attachedFiles.filter(f => f.type === 'text');
-  const imageFiles = attachedFiles.filter(f => f.type === 'image');
+  const pendingFiles = attachedFiles.filter(f => !f.content);
+  if (pendingFiles.length > 0) {
+      alert("Attachment is still processing. Please wait a moment and send again.");
+      return;
+  }
+
+  const textFiles = attachedFiles.filter(f => f.type === 'text' && f.content);
+  const imageFiles = attachedFiles.filter(f => f.type === 'image' && f.content);
   if (textFiles.length > 0) {
       const fileBlock = textFiles.map(f => `\n\nFile: ${f.name}\n\`\`\`\n${f.content}\n\`\`\`\n`).join("");
       enhancedPrompt = (enhancedPrompt ? enhancedPrompt : "Analyze the attached files.") + fileBlock;
@@ -3560,6 +3566,9 @@ function showThinkingBlock() {
   const text = document.getElementById("thinkingText");
 
   if (!block || !text) return;
+
+  // Do not show thinking block in momentum mode
+  if (currentMode === 'momentum') return;
 
   block.classList.remove("hidden");
   
@@ -5711,6 +5720,19 @@ function _sdMarkdown(text) {
     }));
     syncTone();
 
+    /* Talk to Archimedes Tone selector */
+    function syncTalkTone() {
+        const saved = localStorage.getItem('archimedes_talk_tone') || 'bestie';
+        document.querySelectorAll('.spage-talk-tone-btn').forEach(b => {
+            b.classList.toggle('spage-tone-active', b.dataset.talkTone === saved);
+        });
+    }
+    document.querySelectorAll('.spage-talk-tone-btn').forEach(b => b.addEventListener('click', () => {
+        localStorage.setItem('archimedes_talk_tone', b.dataset.talkTone);
+        syncTalkTone();
+    }));
+    syncTalkTone();
+
     /* Save profile */
     const saveBtn = document.getElementById('spSaveProfileBtn');
     const status  = document.getElementById('spSaveStatus');
@@ -5729,6 +5751,33 @@ function _sdMarkdown(text) {
             if (status) { status.textContent = 'Saved'; setTimeout(() => { status.textContent = ''; }, 2200); }
         });
     }
+
+
+    /* ── Composer Style (message box design) dropdown ── */
+    (function initComposerStyleSetting() {
+        const sel = document.getElementById('spComposerStyle');
+        if (!sel) return;
+
+        // Apply the saved style on load
+        function applyComposerStyle(style) {
+            if (style === 'minimal') style = 'elevated';
+            document.body.classList.remove('composer-minimal', 'composer-elevated', 'composer-glassy');
+            if (style === 'glassy')  document.body.classList.add('composer-glassy');
+            // 'elevated' uses the base .composer styles — no extra class needed
+        }
+
+        const rawSaved = localStorage.getItem('archimedes_composer_style');
+        const saved = (rawSaved === 'glassy' || rawSaved === 'elevated') ? rawSaved : 'elevated';
+        sel.value = saved;
+        applyComposerStyle(saved);
+
+        sel.addEventListener('change', () => {
+            const val = sel.value;
+            localStorage.setItem('archimedes_composer_style', val);
+            applyComposerStyle(val);
+        });
+    })();
+
 })();
 // ─── TALK TO ARCHIMEDES (Voice Assistant) ────────────────────────────────────
 (function initTalkToArchimedes() {
@@ -5955,7 +6004,7 @@ function _sdMarkdown(text) {
             const res = await fetch('/api/ask', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ prompt: text, history: historyPayload, mode: 'talk' })
+                body: JSON.stringify({ prompt: text, history: historyPayload, mode: 'talk', tone: localStorage.getItem('archimedes_talk_tone') || 'bestie' })
             });
             if (!res.ok) throw new Error('Server error');
 
