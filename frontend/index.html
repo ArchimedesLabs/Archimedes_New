@@ -40,34 +40,38 @@
         justify-content: center;
         gap: 4px;
         padding: 0;
-        width: 130px;
-        height: 130px;
-        background: rgba(255,255,255,0.04);
-        border: 1.5px solid rgba(255,255,255,0.08);
-        border-radius: 10px;
+        width: 128px;
+        height: 128px;
+        background: rgba(255,255,255,0.028);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 14px;
         cursor: pointer;
         color: var(--text-primary, #ececf1);
         font-family: inherit;
         text-align: center;
-        transition: all .15s ease;
+        transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
         flex: 0 0 auto;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 1px 3px rgba(0,0,0,0.2);
     }
     .spage-tone-btn:hover {
-        background: rgba(255,255,255,0.08);
-        border-color: rgba(255,255,255,0.18);
+        background: rgba(255,255,255,0.06);
+        border-color: rgba(255,255,255,0.13);
+        transform: translateY(-1px);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 12px rgba(0,0,0,0.25);
     }
     .spage-tone-btn.spage-tone-active {
-        background: rgba(77,107,254,0.15);
-        border-color: var(--accent, #4d6bfe);
+        background: rgba(77,107,254,0.12);
+        border-color: rgba(77,107,254,0.42);
+        box-shadow: 0 0 0 1px rgba(77,107,254,0.14), 0 3px 12px rgba(77,107,254,0.18), inset 0 1px 0 rgba(255,255,255,0.06);
     }
 
-    .spage-tone-name { font-size: 15px; font-weight: 600; margin-top: 2px; }
+    .spage-tone-name { font-size: 14px; font-weight: 600; margin-top: 2px; }
     .spage-tone-desc { font-size: 11px; color: var(--text-muted, #8e8ea0); line-height: 1.4; }
-    .spage-tone-btn.spage-tone-active .spage-tone-name { color: var(--accent, #4d6bfe); }
+    .spage-tone-btn.spage-tone-active .spage-tone-name { color: #a0b4ff; }
     /* Light theme adjustments */
-    body.light-theme .spage-tone-btn { background: rgba(0,0,0,0.03); border-color: rgba(0,0,0,0.1); }
-    body.light-theme .spage-tone-btn:hover { background: rgba(0,0,0,0.07); }
-    body.light-theme .spage-tone-btn.spage-tone-active { background: rgba(77,107,254,0.08); border-color: var(--accent,#4d6bfe); }
+    body.light-theme .spage-tone-btn { background: rgba(0,0,0,0.025); border-color: rgba(0,0,0,0.09); }
+    body.light-theme .spage-tone-btn:hover { background: rgba(0,0,0,0.06); border-color: rgba(0,0,0,0.14); }
+    body.light-theme .spage-tone-btn.spage-tone-active { background: rgba(77,107,254,0.08); border-color: rgba(77,107,254,0.35); }
   </style>
 </head>
 <body>
@@ -1029,6 +1033,25 @@
                   <span class="spage-tone-desc">Clever, playful, with a touch of humour</span>
                 </button>
               </div>
+
+              <!-- ── Talk to Archimedes Tone ── -->
+              <p class="spage-label" style="margin-top:22px; margin-bottom:14px; padding-top:18px; border-top:1px solid rgba(255,255,255,0.07);">
+                How Archimedes speaks during <strong>Talk to Archimedes</strong> voice sessions.
+              </p>
+              <div class="spage-tone-grid" id="spTalkToneGrid">
+                <button class="spage-tone-btn spage-talk-tone-btn" data-talk-tone="bestie">
+                  <span class="spage-tone-name">Bestie</span>
+                  <span class="spage-tone-desc">Hyped, fun &amp; totally vibing with you</span>
+                </button>
+                <button class="spage-tone-btn spage-talk-tone-btn" data-talk-tone="nerd">
+                  <span class="spage-tone-name">Nerd</span>
+                  <span class="spage-tone-desc">Deep-dives, facts &amp; geeky passion</span>
+                </button>
+                <button class="spage-tone-btn spage-talk-tone-btn" data-talk-tone="friend">
+                  <span class="spage-tone-name">Friend</span>
+                  <span class="spage-tone-desc">Chill, honest &amp; feels like a real chat</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1256,6 +1279,19 @@
           <div class="spage-card spage-card--right">
             <div class="spage-card-header">Chat display</div>
             <div class="spage-card-body spage-card-body--flush">
+
+              <!-- Message box style dropdown -->
+              <div class="spage-toggle-row" style="flex-direction:column; align-items:flex-start; gap:10px; padding:14px 16px;">
+                <div class="spage-toggle-text">
+                  <div class="spage-toggle-title">Message box style</div>
+                  <div class="spage-toggle-desc">Choose the visual design of the input box</div>
+                </div>
+                <select id="spComposerStyle" class="spage-select">
+                  <option value="elevated">Elevated Dark — raised opaque card</option>
+                  <option value="glassy">Glassy — deep frosted glass card</option>
+                </select>
+              </div>
+
               <div class="spage-toggle-row">
                 <div class="spage-toggle-text">
                   <div class="spage-toggle-title">Show avatars</div>
