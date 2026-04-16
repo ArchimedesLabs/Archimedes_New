@@ -44,6 +44,12 @@ const closeFileModalOverlay = document.getElementById("closeFileModalOverlay");
 const settingsBtn = document.getElementById("settingsBtn");
 const settingsMenu = document.getElementById("settingsMenu");
 const toggleThemeBtn = document.getElementById("toggleThemeBtn");
+const buyCoffeeBtn = document.getElementById("buyCoffeeBtn");
+const coffeeOverlay = document.getElementById("coffeeOverlay");
+const coffeeOverlayBackdrop = document.getElementById("coffeeOverlayBackdrop");
+const coffeeOverlayClose = document.getElementById("coffeeOverlayClose");
+const coffeeCopyBtn = document.getElementById("coffeeCopyBtn");
+const coffeeOpenAppBtn = document.getElementById("coffeeOpenAppBtn");
 const deleteHistoryBtn = document.getElementById("deleteHistoryBtn");
 const deleteModal = document.getElementById("deleteModal");
 const cancelDeleteBtn = document.getElementById("cancelDeleteBtn");
@@ -586,6 +592,147 @@ function toggleTheme() {
     document.body.classList.toggle("light-theme");
     localStorage.setItem("archimedes_theme", document.body.classList.contains("light-theme") ? "light" : "dark");
 }
+
+/** True when the visitor is on a phone/tablet (i.e. UPI apps are installed). */
+function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+           (navigator.maxTouchPoints > 1 && window.matchMedia('(max-width: 900px)').matches);
+}
+
+function openCoffeeOverlay() {
+    if (!coffeeOverlay) return;
+
+    const mobile          = isMobileDevice();
+    const phoneChoices    = document.getElementById('coffeePhoneChoices');
+    const desktopActions  = document.getElementById('coffeeDesktopActions');
+    const qrWrap          = document.getElementById('coffeeQrWrap');
+    const note            = document.getElementById('coffeeNote');
+
+    if (mobile) {
+        // Phone: show the two-choice buttons, hide QR and desktop actions until chosen
+        if (phoneChoices)   phoneChoices.style.display   = 'flex';
+        if (desktopActions) desktopActions.style.display = 'none';
+        if (qrWrap)         qrWrap.style.display         = 'none';
+        if (note)           note.textContent             = "Choose how you'd like to pay.";
+    } else {
+        // Desktop: show QR + action choice cards, hide mobile-only buttons
+        if (phoneChoices)   phoneChoices.style.display   = 'none';
+        if (desktopActions) desktopActions.style.display = 'flex';
+        if (qrWrap)         qrWrap.style.display         = '';
+        if (note)           note.textContent             = "Scan the QR with your phone's camera or any UPI app.";
+    }
+
+    coffeeOverlay.classList.add('show');
+    coffeeOverlay.setAttribute('aria-hidden', 'false');
+}
+
+function closeCoffeeOverlay() {
+    if (!coffeeOverlay) return;
+    coffeeOverlay.classList.remove('show');
+    coffeeOverlay.setAttribute('aria-hidden', 'true');
+}
+
+function showCoffeeToast(message, { durationMs = 2600 } = {}) {
+    if (!message) return;
+    let el = document.getElementById('coffeeToast');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'coffeeToast';
+        document.body.appendChild(el);
+    }
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(() => {
+        el.classList.remove('show');
+    }, durationMs);
+}
+
+async function copyToClipboard(text) {
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch (_) {}
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        ta.style.left = '-1000px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+    } catch (_) {
+        return false;
+    }
+}
+
+// ── "Buy me a coffee" main trigger ──────────────────────────────────────────
+if (buyCoffeeBtn) buyCoffeeBtn.addEventListener('click', () => {
+    // On desktop: just open the overlay (QR is shown, upi:// does nothing useful).
+    // On mobile:  open the overlay which shows the two-choice UI.
+    openCoffeeOverlay();
+});
+
+if (coffeeOverlayBackdrop) coffeeOverlayBackdrop.addEventListener('click', closeCoffeeOverlay);
+if (coffeeOverlayClose)    coffeeOverlayClose.addEventListener('click', closeCoffeeOverlay);
+
+// ── Copy UPI ID ──────────────────────────────────────────────────────────────
+if (coffeeCopyBtn) coffeeCopyBtn.addEventListener('click', async () => {
+    const upiId = 'advit.archimedes@fam';
+    const name  = 'Advit Shrivastava';
+    const copied = await copyToClipboard(upiId);
+    if (copied) {
+        showCoffeeToast(`UPI copied: ${upiId}`);
+    } else {
+        showCoffeeToast(`UPI: ${upiId}`, { durationMs: 3600 });
+    }
+});
+
+// ── Shared helper: fire upi:// intent ────────────────────────────────────────
+function launchUpiIntent() {
+    const upiId = 'advit.archimedes@fam';
+    const name  = 'Advit Shrivastava';
+    const url   = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(name)}&cu=INR`;
+    try { window.location.href = url; } catch (_) {
+        try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) {}
+    }
+}
+
+// ── Bottom "Open in UPI app" button (desktop fallback, normally hidden) ──────
+if (coffeeOpenAppBtn) coffeeOpenAppBtn.addEventListener('click', launchUpiIntent);
+
+// ── Phone choice: "Open UPI App" ─────────────────────────────────────────────
+const coffeeUpiAppBtn  = document.getElementById('coffeeUpiAppBtn');
+const coffeeShowQrBtn  = document.getElementById('coffeeShowQrBtn');
+
+if (coffeeUpiAppBtn) coffeeUpiAppBtn.addEventListener('click', () => {
+    launchUpiIntent();
+    // After launching the intent, reveal QR + action cards as fallback
+    // in case the UPI app doesn't open or the user comes back.
+    const qrWrap        = document.getElementById('coffeeQrWrap');
+    const desktopActions = document.getElementById('coffeeDesktopActions');
+    const note          = document.getElementById('coffeeNote');
+    if (qrWrap)          qrWrap.style.display         = '';
+    if (desktopActions)  desktopActions.style.display  = 'flex';
+    if (note)            note.textContent              = 'App not opening? Copy the UPI ID or scan the QR.';
+});
+
+// ── Phone choice: "Show QR Code" ─────────────────────────────────────────────
+if (coffeeShowQrBtn) coffeeShowQrBtn.addEventListener('click', () => {
+    const phoneChoices = document.getElementById('coffeePhoneChoices');
+    const qrWrap       = document.getElementById('coffeeQrWrap');
+    const note         = document.getElementById('coffeeNote');
+    if (phoneChoices) phoneChoices.style.display = 'none';
+    if (qrWrap)       qrWrap.style.display       = '';
+    if (note)         note.textContent           = 'Show this QR to someone, or scan it with another device.';
+});
+
 if (settingsBtn) settingsBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const page = document.getElementById('settingsPage');

@@ -164,6 +164,17 @@
       </nav>
 
       <div class="sidebar-footer" style="position:relative;">
+        <!-- BUY ME A COFFEE -->
+        <button id="buyCoffeeBtn" class="btn subtle coffee-btn" title="Buy me a coffee — Advit Shrivastava · UPI: advit.archimedes@fam">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 8h1a4 4 0 1 1 0 8h-1"></path>
+            <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"></path>
+            <line x1="6" y1="1" x2="6" y2="4"></line>
+            <line x1="10" y1="1" x2="10" y2="4"></line>
+            <line x1="14" y1="1" x2="14" y2="4"></line>
+          </svg>
+          <span>Buy me a coffee</span>
+        </button>
         <button id="settingsBtn" class="btn subtle">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.1a2 2 0 0 1-1-1.72v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
@@ -1451,6 +1462,58 @@
     </div>
   </div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-  <script src="app.js"></script>
+  <!-- BUY ME A COFFEE OVERLAY -->
+  <div id="coffeeOverlay" class="coffee-overlay" aria-hidden="true">
+    <div class="coffee-overlay-backdrop" id="coffeeOverlayBackdrop"></div>
+    <div class="coffee-overlay-card">
+      <button class="coffee-close-btn" id="coffeeOverlayClose" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+      <div class="coffee-header">
+        <div class="coffee-title">Buy us a coffee ☕</div>
+        <div class="coffee-subtitle" id="coffeeSubtitle">If Archimedes made your day a little easier</div>
+      </div>
+
+      <!-- MOBILE: two big choice buttons, shown only on phone -->
+      <div class="coffee-phone-choices" id="coffeePhoneChoices" style="display:none;">
+        <button id="coffeeUpiAppBtn" class="coffee-choice-btn coffee-choice-primary">
+          <span class="coffee-choice-icon">📲</span>
+          <span class="coffee-choice-label">Open UPI App</span>
+          <span class="coffee-choice-desc">GPay, PhonePe, Paytm…</span>
+        </button>
+        <button id="coffeeShowQrBtn" class="coffee-choice-btn coffee-choice-secondary">
+          <span class="coffee-choice-icon">🔳</span>
+          <span class="coffee-choice-label">Show QR Code</span>
+          <span class="coffee-choice-desc">Scan to pay</span>
+        </button>
+      </div>
+
+      <!-- QR wrap — always visible on desktop, hidden until toggled on mobile -->
+      <div class="coffee-qr-wrap" id="coffeeQrWrap">
+        <img src="coffee-qr.png" alt="UPI QR for Advit Shrivastava" class="coffee-qr" />
+      </div>
+
+      <!-- DESKTOP: action choice cards shown below the QR -->
+      <div class="coffee-desktop-actions" id="coffeeDesktopActions" style="display:none;">
+        <button id="coffeeCopyBtn" class="coffee-choice-btn coffee-choice-copy">
+          <span class="coffee-choice-icon">📋</span>
+          <span class="coffee-choice-label">Copy UPI ID</span>
+          <span class="coffee-choice-desc">Paste in any UPI app</span>
+        </button>
+        <button id="coffeeOpenAppBtn" class="coffee-choice-btn coffee-choice-primary">
+          <span class="coffee-choice-icon">📲</span>
+          <span class="coffee-choice-label">Open UPI App</span>
+          <span class="coffee-choice-desc">GPay, PhonePe, Paytm…</span>
+        </button>
+      </div>
+
+      <div class="coffee-note" id="coffeeNote">Scan the QR with your phone's camera or any UPI app.</div>
+    </div>
+  </div>
+
+    <script src="app.js"></script>
 </body>
 </html>
