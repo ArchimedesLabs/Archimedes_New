@@ -29,49 +29,52 @@
 
     /* ── Response Tone Selector ── */
     .spage-tone-grid {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
         gap: 10px;
     }
-    .spage-tone-btn {
+    .spage-tone-btn, .spage-talk-tone-btn {
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 4px;
-        padding: 0;
-        width: 128px;
-        height: 128px;
-        background: rgba(255,255,255,0.028);
-        border: 1px solid rgba(255,255,255,0.07);
+        gap: 6px;
+        padding: 14px 12px;
+        width: 100%;
+        min-height: 108px;
+        background: rgba(255,255,255,0.026);
+        border: 1px solid rgba(255,255,255,0.08);
         border-radius: 14px;
         cursor: pointer;
         color: var(--text-primary, #ececf1);
         font-family: inherit;
         text-align: center;
         transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
-        flex: 0 0 auto;
-        box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 1px 3px rgba(0,0,0,0.2);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 2px 8px rgba(0,0,0,0.2);
     }
-    .spage-tone-btn:hover {
+    .spage-tone-btn:hover, .spage-talk-tone-btn:hover {
         background: rgba(255,255,255,0.06);
         border-color: rgba(255,255,255,0.13);
         transform: translateY(-1px);
         box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 12px rgba(0,0,0,0.25);
     }
-    .spage-tone-btn.spage-tone-active {
+    .spage-tone-btn.spage-tone-active, .spage-talk-tone-btn.spage-tone-active {
         background: rgba(77,107,254,0.12);
         border-color: rgba(77,107,254,0.42);
         box-shadow: 0 0 0 1px rgba(77,107,254,0.14), 0 3px 12px rgba(77,107,254,0.18), inset 0 1px 0 rgba(255,255,255,0.06);
     }
 
-    .spage-tone-name { font-size: 14px; font-weight: 600; margin-top: 2px; }
+    .spage-tone-name { font-size: 13px; font-weight: 600; margin-top: 2px; }
     .spage-tone-desc { font-size: 11px; color: var(--text-muted, #8e8ea0); line-height: 1.4; }
-    .spage-tone-btn.spage-tone-active .spage-tone-name { color: #a0b4ff; }
+    .spage-tone-btn.spage-tone-active .spage-tone-name,
+    .spage-talk-tone-btn.spage-tone-active .spage-tone-name { color: #a0b4ff; }
     /* Light theme adjustments */
-    body.light-theme .spage-tone-btn { background: rgba(0,0,0,0.025); border-color: rgba(0,0,0,0.09); }
-    body.light-theme .spage-tone-btn:hover { background: rgba(0,0,0,0.06); border-color: rgba(0,0,0,0.14); }
-    body.light-theme .spage-tone-btn.spage-tone-active { background: rgba(77,107,254,0.08); border-color: rgba(77,107,254,0.35); }
+    body.light-theme .spage-tone-btn,
+    body.light-theme .spage-talk-tone-btn { background: rgba(0,0,0,0.025); border-color: rgba(0,0,0,0.09); }
+    body.light-theme .spage-tone-btn:hover,
+    body.light-theme .spage-talk-tone-btn:hover { background: rgba(0,0,0,0.06); border-color: rgba(0,0,0,0.14); }
+    body.light-theme .spage-tone-btn.spage-tone-active,
+    body.light-theme .spage-talk-tone-btn.spage-tone-active { background: rgba(77,107,254,0.08); border-color: rgba(77,107,254,0.35); }
   </style>
 </head>
 <body>
@@ -1039,15 +1042,15 @@
                 How Archimedes speaks during <strong>Talk to Archimedes</strong> voice sessions.
               </p>
               <div class="spage-tone-grid" id="spTalkToneGrid">
-                <button class="spage-tone-btn spage-talk-tone-btn" data-talk-tone="bestie">
+                <button class="spage-talk-tone-btn" data-talk-tone="bestie">
                   <span class="spage-tone-name">Bestie</span>
                   <span class="spage-tone-desc">Hyped, fun &amp; totally vibing with you</span>
                 </button>
-                <button class="spage-tone-btn spage-talk-tone-btn" data-talk-tone="nerd">
+                <button class="spage-talk-tone-btn" data-talk-tone="nerd">
                   <span class="spage-tone-name">Nerd</span>
                   <span class="spage-tone-desc">Deep-dives, facts &amp; geeky passion</span>
                 </button>
-                <button class="spage-tone-btn spage-talk-tone-btn" data-talk-tone="friend">
+                <button class="spage-talk-tone-btn" data-talk-tone="friend">
                   <span class="spage-tone-name">Friend</span>
                   <span class="spage-tone-desc">Chill, honest &amp; feels like a real chat</span>
                 </button>
@@ -1352,6 +1355,13 @@
                   <div class="spage-toggle-desc">Use your history to tailor responses</div>
                 </div>
                 <label class="spage-switch"><input type="checkbox" id="spPersonalise" checked><span class="spage-knob"></span></label>
+              </div>
+              <div class="spage-toggle-row">
+                <div class="spage-toggle-text">
+                  <div class="spage-toggle-title">Location for better replies</div>
+                  <div class="spage-toggle-desc">Use browser location (approx.) for more relevant answers</div>
+                </div>
+                <label class="spage-switch"><input type="checkbox" id="spUseLocation" checked><span class="spage-knob"></span></label>
               </div>
             </div>
           </div>

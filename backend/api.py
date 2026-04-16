@@ -372,6 +372,76 @@ def get_ip_location_async(ip_address, callback):
         callback(get_ip_location(ip_address))
     threading.Thread(target=_run, daemon=True).start()
 
+# --- HELPER: REVERSE GEOCODE FROM BROWSER LAT/LNG ---
+_reverse_geo_cache = {}  # In-process cache: {"lat,lng": {"city":..., "region":..., "country":...} or None}
+_reverse_geo_lock = threading.Lock()
+
+def reverse_geocode_latlng(lat, lng):
+    """
+    Reverse-geocode browser lat/lng into {city, region, country} using Nominatim.
+    This matches the shape expected by the Archimedes engine's `location_data`.
+    """
+    try:
+        lat_f = float(lat)
+        lng_f = float(lng)
+    except Exception:
+        return None
+
+    if abs(lat_f) < 1e-9 and abs(lng_f) < 1e-9:
+        return None
+
+    cache_key = f"{round(lat_f,2)},{round(lng_f,2)}"
+    with _reverse_geo_lock:
+        if cache_key in _reverse_geo_cache:
+            return _reverse_geo_cache[cache_key]
+
+    headers = {"User-Agent": "ArchimedesApp/1.0 (location-aware-replies)"}
+    try:
+        resp = requests.get(
+            "https://nominatim.openstreetmap.org/reverse",
+            params={
+                "format": "jsonv2",
+                "lat": lat_f,
+                "lon": lng_f,
+                "zoom": 10,
+                "addressdetails": 1
+            },
+            headers=headers,
+            timeout=3
+        )
+
+        if resp.status_code == 200:
+            payload = resp.json() or {}
+            addr = payload.get("address") or {}
+
+            city = (
+                addr.get("city")
+                or addr.get("town")
+                or addr.get("village")
+                or addr.get("municipality")
+                or addr.get("county")
+            )
+            region = (
+                addr.get("state")
+                or addr.get("region")
+                or addr.get("province")
+            )
+            country = addr.get("country")
+
+            result = {"city": city, "region": region, "country": country}
+            if not any(result.values()):
+                result = None
+
+            with _reverse_geo_lock:
+                _reverse_geo_cache[cache_key] = result
+            return result
+    except Exception as e:
+        print(f">> Reverse geocode failed: {e}")
+
+    with _reverse_geo_lock:
+        _reverse_geo_cache[cache_key] = None
+    return None
+
 # --- ROUTES ---
 
 def get_user_identifier():
@@ -615,6 +685,9 @@ def ask():
     tone = data.get("tone", "balanced")
 
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
+
+    # Optional browser GPS location (lat/lng) from the frontend.
+    client_location = data.get("location") or None
     
     # --- GET USER IP & LOCATION (non-blocking) ---
     # Handle X-Forwarded-For if behind a proxy (like Render)
@@ -630,6 +703,19 @@ def ask():
         # Not cached yet — fire a background lookup so next request benefits
         location_data = None
         get_ip_location_async(user_ip, lambda r: None)  # populate cache silently
+
+    # If the frontend sent browser coordinates, reverse-geocode and prefer them.
+    try:
+        if client_location and isinstance(client_location, dict):
+            lat = client_location.get("lat")
+            lng = client_location.get("lng")
+            if lat is not None and lng is not None:
+                gps_location = reverse_geocode_latlng(lat, lng)
+                if gps_location:
+                    location_data = gps_location
+    except Exception:
+        # If reverse geocoding fails, we silently fall back to IP location.
+        pass
     # If location_data is None at this point, the engine will show "Unknown" location
 
     # --- UPDATE: Passing the RAW history list to the engine ---

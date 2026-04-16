@@ -87,6 +87,74 @@ let isImageGenMode = false;
 let isImageEditMode = false;
 const _fileVersions = {}; // Tracks last-seen code per filename for diff computation
 
+// --- GEOLOCATION (for location-aware replies) ---
+// We cache browser coordinates for a limited time to avoid repeated permission prompts.
+let _archimedesLocationCache = null;
+let _archimedesLocationCacheAt = 0;
+let _archimedesLocationPromise = null;
+
+const ARCHIMEDES_GEO_MAX_AGE_MS = 1000 * 60 * 15; // 15 minutes
+const ARCHIMEDES_GEO_TIMEOUT_MS = 8000; // 8 seconds
+
+function _archimedesUseLocationEnabled() {
+    try {
+        // Default ON to match the Settings toggle's initial checked state.
+        const raw = localStorage.getItem('archimedes_use_location');
+        return raw === null ? true : raw === 'true';
+    } catch (e) {
+        return false;
+    }
+}
+
+async function getLocationForReplies({ force = false } = {}) {
+    if (!force) {
+        if (_archimedesLocationCache && (Date.now() - _archimedesLocationCacheAt) < ARCHIMEDES_GEO_MAX_AGE_MS) {
+            return _archimedesLocationCache;
+        }
+    }
+
+    if (!_archimedesUseLocationEnabled()) return null;
+    if (!navigator.geolocation) return null;
+
+    if (_archimedesLocationPromise) return _archimedesLocationPromise;
+
+    _archimedesLocationPromise = new Promise((resolve) => {
+        try {
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const lat = Math.round(pos.coords.latitude * 1e5) / 1e5;
+                    const lng = Math.round(pos.coords.longitude * 1e5) / 1e5;
+                    const accuracy = Math.round(pos.coords.accuracy);
+                    resolve({
+                        lat,
+                        lng,
+                        accuracy,
+                        timestamp: pos.timestamp
+                    });
+                },
+                () => resolve(null), // Permission denied / unavailable / timeout → silently fall back
+                {
+                    enableHighAccuracy: false,
+                    timeout: ARCHIMEDES_GEO_TIMEOUT_MS,
+                    maximumAge: ARCHIMEDES_GEO_MAX_AGE_MS
+                }
+            );
+        } catch (e) {
+            resolve(null);
+        }
+    });
+
+    const loc = await _archimedesLocationPromise;
+    _archimedesLocationPromise = null;
+
+    if (loc) {
+        _archimedesLocationCache = loc;
+        _archimedesLocationCacheAt = Date.now();
+    }
+
+    return loc;
+}
+
 // --- SPEECH RECOGNITION STATE ---
 let isRecording = false;
 let recognition = null;
@@ -1659,6 +1727,7 @@ async function onSubmit(e){
 
   try {
     const historyPayload = chatHistory.slice(0, -1).slice(-8);
+    const locationPayload = await getLocationForReplies();
 
     // --- NEW: START DECIPHERING IF NEW CHAT ---
     if (chatHistory.length === 1) { // First message just added
@@ -1671,7 +1740,7 @@ async function onSubmit(e){
     const response = await fetch(apiBase + "/api/ask", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload, image_edit: wasImageEditMode, tone: localStorage.getItem('archimedes_tone') || 'balanced' }),
+      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload, image_edit: wasImageEditMode, location: locationPayload, tone: localStorage.getItem('archimedes_tone') || 'balanced' }),
       signal: abortController.signal
     });
 
@@ -5690,6 +5759,24 @@ function _sdMarkdown(text) {
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && page && page.style.display !== 'none') closePage(); });
     navBtns.forEach(btn => btn.addEventListener('click', () => switchSection(btn.dataset.sec)));
 
+    /* Location toggle (browser geolocation) */
+    const useLocationToggle = document.getElementById('spUseLocation');
+    if (useLocationToggle) {
+        const raw = localStorage.getItem('archimedes_use_location');
+        const enabled = raw === null ? true : raw === 'true';
+        useLocationToggle.checked = enabled;
+
+        useLocationToggle.addEventListener('change', () => {
+            localStorage.setItem('archimedes_use_location', useLocationToggle.checked ? 'true' : 'false');
+            if (!useLocationToggle.checked) {
+                _archimedesLocationCache = null;
+                _archimedesLocationCacheAt = 0;
+            } else {
+                getLocationForReplies({ force: true }).catch(() => {});
+            }
+        });
+    }
+
     /* Theme label sync */
     function syncTheme() {
         const isLight = document.body.classList.contains('light-theme');
@@ -6001,10 +6088,11 @@ function _sdMarkdown(text) {
 
         try {
             const historyPayload = talkHistory.slice(0, -1).slice(-4);
+            const locationPayload = await getLocationForReplies();
             const res = await fetch('/api/ask', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ prompt: text, history: historyPayload, mode: 'talk', tone: localStorage.getItem('archimedes_talk_tone') || 'bestie' })
+                body: JSON.stringify({ prompt: text, history: historyPayload, mode: 'talk', location: locationPayload, tone: localStorage.getItem('archimedes_talk_tone') || 'bestie' })
             });
             if (!res.ok) throw new Error('Server error');
 
