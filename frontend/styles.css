@@ -3540,6 +3540,90 @@ body.arcade-active .actions-left {
     background: rgba(0,0,0,0.06);
     color: #111827;
 }
+/* ── Message Info Popover (three-dots) ──────────────────── */
+.msg-info-wrapper {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+}
+.msg-info-btn {
+    padding: 5px 7px;
+    letter-spacing: 1px;
+}
+.msg-info-popover {
+    display: none;
+    flex-direction: column;
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    min-width: 215px;
+    background: var(--bg-card, #1e1e24);
+    border: 1px solid rgba(255,255,255,0.11);
+    border-radius: 13px;
+    padding: 8px;
+    z-index: 9999;
+    box-shadow: 0 10px 32px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.03);
+    animation: shareDropIn 0.15s ease;
+    gap: 2px;
+}
+.msg-info-popover.open { display: flex; }
+.msg-info-title {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    color: rgba(142,142,160,0.45);
+    padding: 3px 8px 9px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    margin-bottom: 3px;
+}
+.msg-info-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    transition: background 0.13s;
+}
+.msg-info-row:hover { background: rgba(255,255,255,0.05); }
+.msg-info-row svg { flex-shrink: 0; opacity: 0.45; color: var(--text-muted, #8e8ea0); }
+.msg-info-label {
+    font-size: 12px;
+    color: var(--text-muted, #8e8ea0);
+    flex: 1;
+    white-space: nowrap;
+}
+.msg-info-value {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #c4cfff;
+    background: rgba(77,107,254,0.13);
+    border: 1px solid rgba(77,107,254,0.28);
+    border-radius: 6px;
+    padding: 2px 8px;
+    white-space: nowrap;
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.msg-info-model {
+    background: rgba(139,92,246,0.13);
+    border-color: rgba(139,92,246,0.28);
+    color: #c4b5fd;
+}
+/* Light theme */
+.light-theme .msg-info-popover {
+    background: #ffffff;
+    border-color: rgba(0,0,0,0.11);
+    box-shadow: 0 8px 28px rgba(0,0,0,0.13);
+}
+.light-theme .msg-info-title { color: rgba(100,100,120,0.55); border-bottom-color: rgba(0,0,0,0.07); }
+.light-theme .msg-info-row:hover { background: rgba(0,0,0,0.04); }
+.light-theme .msg-info-row svg { opacity: 0.4; }
+.light-theme .msg-info-label { color: #6b7280; }
+.light-theme .msg-info-value { color: #3d5aff; background: rgba(77,107,254,0.08); border-color: rgba(77,107,254,0.22); }
+.light-theme .msg-info-model { color: #7c3aed; background: rgba(139,92,246,0.08); border-color: rgba(139,92,246,0.22); }
+
 /* =============================================
    ARCHIMEDIA — Saved Images Collection
    ============================================= */
@@ -6011,22 +6095,36 @@ code.sd-md-code {
   .spage-back-btn {
     display: flex;
     position: fixed;
-    top: 12px;
-    right: 14px;
+    top: 10px;
+    right: 12px;
     z-index: 10010;
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    padding: 0;
-    border-radius: 50%;
-    background: rgba(255,255,255,0.10);
-    border: 1px solid rgba(255,255,255,0.13);
+    width: auto;
+    height: 36px;
+    min-width: 36px;
+    padding: 0 12px 0 9px;
+    border-radius: 18px;
+    background: rgba(30, 30, 40, 0.92);
+    border: 1px solid rgba(255,255,255,0.18);
     align-items: center;
     justify-content: center;
+    gap: 5px;
+    color: #dddde8;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.04);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    white-space: nowrap;
+  }
+  .spage-back-btn svg {
+    opacity: 0.85;
+    flex-shrink: 0;
   }
   .light-theme .spage-back-btn {
-    background: rgba(0,0,0,0.07);
-    border-color: rgba(0,0,0,0.13);
+    background: rgba(255,255,255,0.92);
+    border-color: rgba(0,0,0,0.14);
+    color: #222;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.15), 0 0 0 1px rgba(0,0,0,0.04);
   }
   .spage-nav-item {
     white-space: nowrap;

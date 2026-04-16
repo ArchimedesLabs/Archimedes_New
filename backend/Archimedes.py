@@ -1706,10 +1706,12 @@ class ArchimedesEngine:
                                     buffer = ""
                                     break
                             
+                    yield json.dumps({"model_used": target_model}) + "\n"
                     success = True
                     break 
                     
                 except StopIteration:
+                    yield json.dumps({"model_used": target_model}) + "\n"
                     success = True
                     break
                     

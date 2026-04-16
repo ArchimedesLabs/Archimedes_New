@@ -1676,7 +1676,9 @@ async function onSubmit(e){
 
       // Create Empty Bot Message
       botMsgDiv = appendMessage("", "bot", false);
-      
+      botMsgDiv.dataset.tone = localStorage.getItem('archimedes_tone') || 'balanced';
+      botMsgDiv.dataset.mode = selectedMode || 'momentum';
+
       messageContent = document.createElement('div');
       messageContent.className = 'message-content';
       botMsgDiv.appendChild(messageContent);
@@ -1932,6 +1934,9 @@ async function onSubmit(e){
               if(decipherInterval) clearInterval(decipherInterval);
               saveCurrentChat(data.title); 
               // ---------------------------------------------
+          }
+          else if (data.model_used) {
+              if (botMsgDiv) botMsgDiv.dataset.modelUsed = data.model_used;
           }
           else if (data.error) { 
               if(messageContent) messageContent.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`; 
@@ -2697,6 +2702,103 @@ function addCopyButton(botMsgDiv) {
     shareWrapper.appendChild(shareBtn);
     shareWrapper.appendChild(shareDropdown);
     bar.appendChild(shareWrapper);
+
+    // ── 6. INFO (three dots) ────────────────────────────────────
+    const infoWrapper = document.createElement('div');
+    infoWrapper.className = 'msg-info-wrapper';
+
+    const infoBtn = document.createElement('button');
+    infoBtn.className = 'msg-action-btn msg-info-btn';
+    infoBtn.title = 'Response info';
+    infoBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>`;
+
+    const infoPopover = document.createElement('div');
+    infoPopover.className = 'msg-info-popover';
+
+    const buildInfoPopover = () => {
+        const tone      = botMsgDiv.dataset.tone      || localStorage.getItem('archimedes_tone') || 'balanced';
+        const mode      = botMsgDiv.dataset.mode      || 'momentum';
+        const modelRaw  = botMsgDiv.dataset.modelUsed || '';
+
+        const toneLabels = {
+            balanced: 'Balanced', professional: 'Professional',
+            friendly: 'Friendly', concise: 'Concise', witty: 'Witty'
+        };
+        const modeLabels = {
+            momentum: 'Momentum', deep: 'Deep Research', create: 'Create',
+            'game-mode': 'Game Mode', code: 'Code', talk: 'Talk'
+        };
+
+        // Convert raw model ID to a readable name
+        const friendlyModel = (raw) => {
+            if (!raw) return 'Archimedes AI';
+            const r = raw.toLowerCase();
+            if (r.includes('llama-3.3-70b'))    return 'Llama 3.3 70B';
+            if (r.includes('llama-3.1-8b'))     return 'Llama 3.1 8B';
+            if (r.includes('llama-3.2-11b'))    return 'Llama 3.2 11B Vision';
+            if (r.includes('llama-3.2-90b'))    return 'Llama 3.2 90B Vision';
+            if (r.includes('nemotron'))         return 'Nemotron 30B';
+            if (r.includes('deepseek-r1'))      return 'DeepSeek R1';
+            if (r.includes('deepseek-v3'))      return 'DeepSeek V3';
+            if (r.includes('deepseek'))         return 'DeepSeek';
+            if (r.includes('qwen2.5-72b'))      return 'Qwen 2.5 72B';
+            if (r.includes('qwen2.5-coder'))    return 'Qwen 2.5 Coder';
+            if (r.includes('qwen'))             return 'Qwen';
+            if (r.includes('mistral'))          return 'Mistral';
+            if (r.includes('gemma-3-27b'))      return 'Gemma 3 27B';
+            if (r.includes('gemma'))            return 'Gemma';
+            if (r.includes('phi-4'))            return 'Phi-4';
+            if (r.includes('phi'))              return 'Phi';
+            if (r.includes('claude-3-5'))       return 'Claude 3.5';
+            if (r.includes('claude'))           return 'Claude';
+            if (r.includes('gpt-4o'))           return 'GPT-4o';
+            if (r.includes('gpt-4'))            return 'GPT-4';
+            if (r.includes('gpt'))              return 'GPT';
+            if (r.includes('chimera'))          return 'Chimera';
+            if (r.includes('glm'))              return 'GLM';
+            // Fallback: clean up the ID
+            const parts = raw.split('/');
+            return parts[parts.length - 1].replace(/:free$/, '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        };
+
+        const toneLabel  = toneLabels[tone]  || tone.charAt(0).toUpperCase()  + tone.slice(1);
+        const modeLabel  = modeLabels[mode]  || mode.charAt(0).toUpperCase()  + mode.slice(1);
+        const modelLabel = friendlyModel(modelRaw);
+
+        infoPopover.innerHTML = `
+            <div class="msg-info-title">Response Info</div>
+            <div class="msg-info-row">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span class="msg-info-label">Tone</span>
+                <span class="msg-info-value">${toneLabel}</span>
+            </div>
+            <div class="msg-info-row">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span class="msg-info-label">Mode</span>
+                <span class="msg-info-value">${modeLabel}</span>
+            </div>
+            <div class="msg-info-row">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                <span class="msg-info-label">Model</span>
+                <span class="msg-info-value msg-info-model">${modelLabel}</span>
+            </div>`;
+    };
+
+    infoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.msg-info-popover.open').forEach(p => { if (p !== infoPopover) p.classList.remove('open'); });
+        document.querySelectorAll('.msg-share-dropdown.open').forEach(d => d.classList.remove('open'));
+        buildInfoPopover();
+        infoPopover.classList.toggle('open');
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!infoWrapper.contains(e.target)) infoPopover.classList.remove('open');
+    });
+
+    infoWrapper.appendChild(infoBtn);
+    infoWrapper.appendChild(infoPopover);
+    bar.appendChild(infoWrapper);
 
     botMsgDiv.appendChild(bar);
 }
