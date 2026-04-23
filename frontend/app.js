@@ -91,6 +91,7 @@ let isSeamlessContinue = false;
 let lastGenerationState = 'none'; // 'completed', 'stopped', 'none'
 let isImageGenMode = false;
 let isImageEditMode = false;
+let isVideoGenMode = false;
 const _fileVersions = {}; // Tracks last-seen code per filename for diff computation
 
 // --- GEOLOCATION (for location-aware replies) ---
@@ -444,11 +445,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (imageGenBtn) {
         imageGenBtn.addEventListener("click", () => {
             isImageGenMode = !isImageGenMode;
-            // Mutually exclusive: turn off edit mode
+            // Mutually exclusive: turn off edit and video modes
             if (isImageGenMode) {
                 isImageEditMode = false;
+                isVideoGenMode = false;
                 const imgEditBtn = document.getElementById("imageEditBtn");
                 if (imgEditBtn) imgEditBtn.classList.remove("active");
+                const vidGenBtn = document.getElementById("videoGenBtn");
+                if (vidGenBtn) vidGenBtn.classList.remove("active");
             }
             imageGenBtn.classList.toggle("active", isImageGenMode);
             if (promptInput) {
@@ -467,8 +471,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             // Mutually exclusive: turn off gen mode
             if (isImageEditMode) {
                 isImageGenMode = false;
+                isVideoGenMode = false;
                 const imgGenBtn = document.getElementById("imageGenBtn");
                 if (imgGenBtn) imgGenBtn.classList.remove("active");
+                const vidGenBtn = document.getElementById("videoGenBtn");
+                if (vidGenBtn) vidGenBtn.classList.remove("active");
             }
             imageEditBtn.classList.toggle("active", isImageEditMode);
             if (promptInput) {
@@ -479,6 +486,29 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (isImageEditMode) {
                 const fi = document.getElementById("fileInput");
                 if (fi) fi.click();
+            }
+            const toolsMenu = document.getElementById("toolsMenu");
+            if (toolsMenu) toolsMenu.classList.remove("show");
+        });
+    }
+
+    const videoGenBtn = document.getElementById("videoGenBtn");
+    if (videoGenBtn) {
+        videoGenBtn.addEventListener("click", () => {
+            isVideoGenMode = !isVideoGenMode;
+            // Mutually exclusive: turn off image modes
+            if (isVideoGenMode) {
+                isImageGenMode = false;
+                isImageEditMode = false;
+                const imgGenBtn = document.getElementById("imageGenBtn");
+                if (imgGenBtn) imgGenBtn.classList.remove("active");
+                const imgEditBtn = document.getElementById("imageEditBtn");
+                if (imgEditBtn) imgEditBtn.classList.remove("active");
+            }
+            videoGenBtn.classList.toggle("active", isVideoGenMode);
+            if (promptInput) {
+                promptInput.placeholder = isVideoGenMode ? "Describe a video to create…" : "Ask Archimedes";
+                promptInput.focus();
             }
             const toolsMenu = document.getElementById("toolsMenu");
             if (toolsMenu) toolsMenu.classList.remove("show");
@@ -602,24 +632,24 @@ function isMobileDevice() {
 function openCoffeeOverlay() {
     if (!coffeeOverlay) return;
 
-    const mobile          = isMobileDevice();
-    const phoneChoices    = document.getElementById('coffeePhoneChoices');
-    const desktopActions  = document.getElementById('coffeeDesktopActions');
-    const qrWrap          = document.getElementById('coffeeQrWrap');
-    const note            = document.getElementById('coffeeNote');
+    const mobile = isMobileDevice();
+    const phoneChoices = document.getElementById('coffeePhoneChoices');
+    const qrWrap      = document.getElementById('coffeeQrWrap');
+    const openAppBtn  = document.getElementById('coffeeOpenAppBtn');
+    const note        = document.getElementById('coffeeNote');
 
     if (mobile) {
-        // Phone: show the two-choice buttons, hide QR and desktop actions until chosen
-        if (phoneChoices)   phoneChoices.style.display   = 'flex';
-        if (desktopActions) desktopActions.style.display = 'none';
-        if (qrWrap)         qrWrap.style.display         = 'none';
-        if (note)           note.textContent             = "Choose how you'd like to pay.";
+        // Phone: show the two-choice buttons, hide QR and bottom "Open in UPI app" until chosen
+        if (phoneChoices) phoneChoices.style.display = 'flex';
+        if (qrWrap)       qrWrap.style.display       = 'none';
+        if (openAppBtn)   openAppBtn.style.display    = 'none';
+        if (note)         note.textContent            = "Choose how you'd like to pay.";
     } else {
-        // Desktop: show QR + action choice cards, hide mobile-only buttons
-        if (phoneChoices)   phoneChoices.style.display   = 'none';
-        if (desktopActions) desktopActions.style.display = 'flex';
-        if (qrWrap)         qrWrap.style.display         = '';
-        if (note)           note.textContent             = "Scan the QR with your phone's camera or any UPI app.";
+        // Desktop: show QR prominently, hide the phone-choice buttons and UPI app button
+        if (phoneChoices) phoneChoices.style.display = 'none';
+        if (qrWrap)       qrWrap.style.display       = '';
+        if (openAppBtn)   openAppBtn.style.display    = 'none';   // useless on desktop
+        if (note)         note.textContent            = 'Scan the QR with your phone\'s camera or UPI app.';
     }
 
     coffeeOverlay.classList.add('show');
@@ -684,7 +714,7 @@ if (coffeeOverlayClose)    coffeeOverlayClose.addEventListener('click', closeCof
 
 // ── Copy UPI ID ──────────────────────────────────────────────────────────────
 if (coffeeCopyBtn) coffeeCopyBtn.addEventListener('click', async () => {
-    const upiId = 'advit.archimedes@fam';
+    const upiId = '9993142334@fam';
     const name  = 'Advit Shrivastava';
     const copied = await copyToClipboard(upiId);
     if (copied) {
@@ -696,7 +726,7 @@ if (coffeeCopyBtn) coffeeCopyBtn.addEventListener('click', async () => {
 
 // ── Shared helper: fire upi:// intent ────────────────────────────────────────
 function launchUpiIntent() {
-    const upiId = 'advit.archimedes@fam';
+    const upiId = '9993142334@fam';
     const name  = 'Advit Shrivastava';
     const url   = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(name)}&cu=INR`;
     try { window.location.href = url; } catch (_) {
@@ -713,14 +743,14 @@ const coffeeShowQrBtn  = document.getElementById('coffeeShowQrBtn');
 
 if (coffeeUpiAppBtn) coffeeUpiAppBtn.addEventListener('click', () => {
     launchUpiIntent();
-    // After launching the intent, reveal QR + action cards as fallback
-    // in case the UPI app doesn't open or the user comes back.
-    const qrWrap        = document.getElementById('coffeeQrWrap');
-    const desktopActions = document.getElementById('coffeeDesktopActions');
-    const note          = document.getElementById('coffeeNote');
-    if (qrWrap)          qrWrap.style.display         = '';
-    if (desktopActions)  desktopActions.style.display  = 'flex';
-    if (note)            note.textContent              = 'App not opening? Copy the UPI ID or scan the QR.';
+    // After launching the intent, also reveal the QR + copy button as a fallback
+    // in case the user comes back to the app.
+    const qrWrap      = document.getElementById('coffeeQrWrap');
+    const openAppBtn  = document.getElementById('coffeeOpenAppBtn');
+    const note        = document.getElementById('coffeeNote');
+    if (qrWrap)      qrWrap.style.display    = '';
+    if (openAppBtn)  openAppBtn.style.display = '';
+    if (note)        note.textContent         = 'App not opening? Copy the UPI ID or scan the QR.';
 });
 
 // ── Phone choice: "Show QR Code" ─────────────────────────────────────────────
@@ -1700,6 +1730,11 @@ async function onSubmit(e){
       enhancedPrompt = "generate an image of " + rawInput;
   }
 
+  // --- VIDEO GEN MODE: prepend trigger phrase ---
+  if (isVideoGenMode && rawInput && !rawInput.toLowerCase().startsWith("generate") && !rawInput.toLowerCase().startsWith("create") && !rawInput.toLowerCase().startsWith("make")) {
+      enhancedPrompt = "generate a video of " + rawInput;
+  }
+
   // --- CHECK SYSTEM COMMANDS ---
   const isContinueCmd = rawInput === "[[CONTINUE]]";
   const isRestartCmd = rawInput === "[[RESTART]]";
@@ -1863,6 +1898,13 @@ async function onSubmit(e){
       if (imgEditBtn) imgEditBtn.classList.remove("active");
       promptInput.placeholder = "Ask Archimedes";
   }
+  // Reset video gen mode after sending
+  if (isVideoGenMode) {
+      isVideoGenMode = false;
+      const vidGenBtn = document.getElementById("videoGenBtn");
+      if (vidGenBtn) vidGenBtn.classList.remove("active");
+      promptInput.placeholder = "Ask Archimedes";
+  }
   
   // RESET SMOOTH TYPING BUFFER
   textBuffer = "";
@@ -2012,6 +2054,45 @@ async function onSubmit(e){
 
             // Start loading after a brief delay so the spinner is visible first
             setTimeout(() => { img.src = data.image_url; }, 200);
+          }
+          else if (data.video_url) {
+            // --- VIDEO GENERATION RESULT ---
+            textBuffer += `__VID__:${data.video_url}`;
+            hideThinkingBlock();
+            isFirstChunk = false;
+
+            const vidWrapper = document.createElement('div');
+            vidWrapper.style.cssText = 'margin-top:12px; display:flex; flex-direction:column; align-items:flex-start; gap:10px;';
+
+            // Caption
+            if (data.video_prompt) {
+              const caption = document.createElement('p');
+              caption.style.cssText = 'margin:0; font-size:13px; color:rgba(255,255,255,0.45); font-style:italic;';
+              caption.textContent = `🎬 "${data.video_prompt}"`;
+              vidWrapper.appendChild(caption);
+            }
+
+            // Video player
+            const vid = document.createElement('video');
+            vid.controls = true;
+            vid.autoplay = false;
+            vid.style.cssText = 'max-width:100%; width:640px; border-radius:12px; box-shadow:0 4px 24px rgba(0,0,0,0.5); background:#000; display:block;';
+            vid.src = data.video_url;
+
+            // Download button
+            const dlBtn = document.createElement('a');
+            dlBtn.href = data.video_url;
+            dlBtn.download = 'archimedes-video.mp4';
+            dlBtn.target = '_blank';
+            dlBtn.rel = 'noopener';
+            dlBtn.style.cssText = 'font-size:12px; color:#a0b4ff; text-decoration:none; border:1px solid rgba(160,180,255,0.3); border-radius:6px; padding:4px 12px; display:inline-flex; align-items:center; gap:5px;';
+            dlBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download`;
+
+            vidWrapper.appendChild(vid);
+            vidWrapper.appendChild(dlBtn);
+
+            if (messageContent) messageContent.appendChild(vidWrapper);
+            scrollToBottom();
           }
           else if (data.html_card) {
             // --- HTML CARD / INVITATION / POSTER RESULT ---
@@ -2452,6 +2533,30 @@ function renderMessageContent(text, sources) {
       frag.appendChild(imgWrapper);
       // Render any text before/after the marker
       const textOnly = text.replace(/^__IMG__:.+$/m, '').trim();
+      if (textOnly) { const div = document.createElement('div'); div.innerHTML = formatText(textOnly, sources); frag.appendChild(div); }
+      return frag;
+  }
+  // ── Restore persisted generated videos ──────────────────
+  const vidMarker = text.match(/^__VID__:(.+)$/m);
+  if (vidMarker) {
+      const videoUrl = vidMarker[1].trim();
+      const vidWrapper = document.createElement('div');
+      vidWrapper.style.cssText = 'margin-top:12px; display:flex; flex-direction:column; align-items:flex-start; gap:10px;';
+      const vid = document.createElement('video');
+      vid.controls = true;
+      vid.src = videoUrl;
+      vid.style.cssText = 'max-width:100%; width:640px; border-radius:12px; box-shadow:0 4px 24px rgba(0,0,0,0.5); background:#000; display:block;';
+      const dlBtn = document.createElement('a');
+      dlBtn.href = videoUrl;
+      dlBtn.download = 'archimedes-video.mp4';
+      dlBtn.target = '_blank';
+      dlBtn.rel = 'noopener';
+      dlBtn.style.cssText = 'font-size:12px; color:#a0b4ff; text-decoration:none; border:1px solid rgba(160,180,255,0.3); border-radius:6px; padding:4px 12px; display:inline-flex; align-items:center; gap:5px;';
+      dlBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download`;
+      vidWrapper.appendChild(vid);
+      vidWrapper.appendChild(dlBtn);
+      frag.appendChild(vidWrapper);
+      const textOnly = text.replace(/^__VID__:.+$/m, '').trim();
       if (textOnly) { const div = document.createElement('div'); div.innerHTML = formatText(textOnly, sources); frag.appendChild(div); }
       return frag;
   }

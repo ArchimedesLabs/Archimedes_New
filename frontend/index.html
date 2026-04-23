@@ -165,7 +165,7 @@
 
       <div class="sidebar-footer" style="position:relative;">
         <!-- BUY ME A COFFEE -->
-        <button id="buyCoffeeBtn" class="btn subtle coffee-btn" title="Buy me a coffee — Advit Shrivastava · UPI: advit.archimedes@fam">
+        <button id="buyCoffeeBtn" class="btn subtle coffee-btn" title="Buy me a coffee — Advit Shrivastava · UPI: 9993142334@fam">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 8h1a4 4 0 1 1 0 8h-1"></path>
             <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"></path>
@@ -345,6 +345,16 @@
                               <div class="tools-info">
                                   <span class="tools-title">Image Editing</span>
                                   <span class="tools-desc">Upload an image &amp; describe edits</span>
+                              </div>
+                              <div class="tools-check">
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                              </div>
+                          </div>
+
+                          <div id="videoGenBtn" class="tools-option">
+                              <div class="tools-info">
+                                  <span class="tools-title">Video Generation</span>
+                                  <span class="tools-desc">Describe a video to create</span>
                               </div>
                               <div class="tools-check">
                                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
@@ -1462,6 +1472,7 @@
     </div>
   </div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+
   <!-- BUY ME A COFFEE OVERLAY -->
   <div id="coffeeOverlay" class="coffee-overlay" aria-hidden="true">
     <div class="coffee-overlay-backdrop" id="coffeeOverlayBackdrop"></div>
@@ -1473,8 +1484,8 @@
         </svg>
       </button>
       <div class="coffee-header">
-        <div class="coffee-title">Buy us a coffee ☕</div>
-        <div class="coffee-subtitle" id="coffeeSubtitle">If Archimedes made your day a little easier</div>
+        <div class="coffee-title">Buy Advit a coffee ☕</div>
+        <div class="coffee-subtitle">UPI: <span class="coffee-upi">9993142334@fam</span></div>
       </div>
 
       <!-- MOBILE: two big choice buttons, shown only on phone -->
@@ -1496,24 +1507,14 @@
         <img src="coffee-qr.png" alt="UPI QR for Advit Shrivastava" class="coffee-qr" />
       </div>
 
-      <!-- DESKTOP: action choice cards shown below the QR -->
-      <div class="coffee-desktop-actions" id="coffeeDesktopActions" style="display:none;">
-        <button id="coffeeCopyBtn" class="coffee-choice-btn coffee-choice-copy">
-          <span class="coffee-choice-icon">📋</span>
-          <span class="coffee-choice-label">Copy UPI ID</span>
-          <span class="coffee-choice-desc">Paste in any UPI app</span>
-        </button>
-        <button id="coffeeOpenAppBtn" class="coffee-choice-btn coffee-choice-primary">
-          <span class="coffee-choice-icon">📲</span>
-          <span class="coffee-choice-label">Open UPI App</span>
-          <span class="coffee-choice-desc">GPay, PhonePe, Paytm…</span>
-        </button>
+      <!-- Bottom utility row -->
+      <div class="coffee-actions">
+        <button id="coffeeCopyBtn" class="btn subtle coffee-action-btn">Copy UPI ID</button>
+        <button id="coffeeOpenAppBtn" class="btn primary coffee-action-btn">Open in UPI app</button>
       </div>
-
-      <div class="coffee-note" id="coffeeNote">Scan the QR with your phone's camera or any UPI app.</div>
+      <div class="coffee-note" id="coffeeNote">Scan the QR on your phone or use the buttons above.</div>
     </div>
   </div>
 
-    <script src="app.js"></script>
-</body>
+  <script src="app.js"></script>
 </html>

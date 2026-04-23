@@ -16,3 +16,4 @@ langchain-community
 tavily-python
 duckduckgo-search
 edge-tts
+pillow

@@ -14,7 +14,7 @@ import requests  # <--- NEW IMPORT
 import edge_tts
 import gridfs
 from bson.objectid import ObjectId
-from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response
+from flask import Flask, request, jsonify, redirect, url_for, session, Response, stream_with_context, make_response, send_file
 from flask_cors import CORS
 from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
@@ -1482,6 +1482,71 @@ def edge_tts_endpoint():
     except Exception as e:
         print(f"Edge TTS Error: {e}")
         return jsonify({"error": "Edge TTS request failed"}), 500
+
+
+
+# --- POLLINATIONS / LOCAL VIDEO CACHE (same-origin playback) ---
+
+@app.route("/api/video/cached/<path:fname>", methods=["GET"])
+def serve_cached_video(fname):
+    """
+    Serves MP4 files saved by ArchimedesEngine._generate_pollinations_video.
+    Filenames are UUIDs only — rejects anything else.
+    """
+    if not re.match(
+        r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.mp4$",
+        fname,
+        re.IGNORECASE,
+    ):
+        return jsonify({"error": "Invalid file name"}), 400
+    cache_dir = pathlib.Path(current_dir) / "video_cache"
+    try:
+        cache_resolved = cache_dir.resolve()
+    except OSError:
+        return jsonify({"error": "Cache unavailable"}), 500
+    path = (cache_dir / fname).resolve()
+    try:
+        path.relative_to(cache_resolved)
+    except ValueError:
+        return jsonify({"error": "Invalid path"}), 400
+    if not path.is_file():
+        return jsonify({"error": "Not found"}), 404
+    return send_file(path, mimetype="video/mp4", as_attachment=False, download_name=fname)
+
+
+# --- FAL.AI VIDEO DIAGNOSTIC ENDPOINT ---
+
+@app.route("/api/video/test", methods=["GET"])
+def test_fal_video():
+    """
+    Quick diagnostic: submit a minimal text-to-video job to fal.ai and return
+    the queue response. Verifies FAL_KEY is valid and the API is reachable.
+    Accessible at /api/video/test in the browser.
+    """
+    api_key = os.getenv("FAL_KEY")
+    if not api_key:
+        return jsonify({"ok": False, "error": "FAL_KEY not set in environment"}), 400
+
+    try:
+        resp = requests.post(
+            "https://queue.fal.run/fal-ai/minimax/video-01",
+            headers={
+                "Authorization": f"Key {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={"prompt": "a cat dancing", "prompt_optimizer": True},
+            timeout=20
+        )
+        body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else resp.text[:500]
+        return jsonify({
+            "ok": resp.ok,
+            "http_status": resp.status_code,
+            "response": body,
+            "model": "fal-ai/minimax/video-01",
+            "api_key_prefix": api_key[:8] + "..." if len(api_key) > 8 else "(too short)"
+        })
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 if __name__ == "__main__":

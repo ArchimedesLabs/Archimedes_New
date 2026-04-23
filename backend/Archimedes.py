@@ -4,7 +4,9 @@ import traceback
 import re
 import random
 import time
+import uuid
 import requests
+from urllib.parse import quote
 from dotenv import load_dotenv
 
 # --- Libraries for AI ---
@@ -40,6 +42,18 @@ class ArchimedesEngine:
             print("CRITICAL WARNING: No OPENROUTER_API_KEY found in .env")
         else:
             print(f"--- [Archimedes] Loaded {len(self.openrouter_keys)} OpenRouter API Keys for rotation ---")
+
+        # Pollinations video fallback — POLLINATIONS_API_KEY, POLLINATIONS_API_KEY_1, _2, … (random per request)
+        self.pollinations_keys = [
+            val.strip()
+            for key, val in os.environ.items()
+            if key.startswith("POLLINATIONS_API_KEY") and val.strip()
+        ]
+        _poll_legacy = os.environ.get("POLLINATIONS_KEY", "").strip()
+        if _poll_legacy and _poll_legacy not in self.pollinations_keys:
+            self.pollinations_keys.append(_poll_legacy)
+        if self.pollinations_keys:
+            print(f"--- [Archimedes] Loaded {len(self.pollinations_keys)} Pollinations API key(s) for rotation ---")
 
         if "TAVILY_API_KEY" not in os.environ:
             print("CRITICAL WARNING: TAVILY_API_KEY is missing. Search will not work.")
@@ -520,36 +534,389 @@ class ArchimedesEngine:
         p = prompt.lower().strip()
         return any(trigger in p for trigger in self.CARD_DESIGN_TRIGGERS)
 
-    def _is_image_request(self, prompt):
-        """Detect if the user wants to generate an image.
-        Only call this with the raw user query — NOT the full prompt with file blocks.
+    # --- VIDEO GENERATION TRIGGERS ---
+    # --- VIDEO GENERATION TRIGGERS ---
+    # Explicit phrase triggers (highest confidence)
+    VIDEO_GEN_TRIGGERS = [
+        "generate a video", "generate video", "create a video", "create video",
+        "make a video", "make video", "produce a video", "produce video",
+        "render a video", "render video",
+        "generate an animation", "create an animation", "make an animation",
+        "produce an animation", "render an animation",
+        "video of ", "video about ", "video showing ", "video for ",
+        "short video", "video clip", "animated video", "make me a video",
+        "generate a short film", "create a short film", "make a short film",
+        "generate a clip", "create a clip", "make a clip",
+        "animation about ", "animation of ", "animation showing ",
+        "make a reel", "create a reel", "generate a reel",
+        "make a film", "create a film",
+        "i want a video", "i need a video", "can you make a video",
+        "can you create a video", "can you generate a video",
+    ]
+
+    # Video-intent nouns: any of these in the prompt strongly suggest video
+    _VIDEO_NOUNS = [
+        "video", "animation", "animated", "film", "clip", "reel",
+        "motion graphic", "short film",
+    ]
+
+    # Action verbs that pair with video nouns to confirm intent
+    _VIDEO_ACTIONS = [
+        "make", "create", "generate", "produce", "render", "build",
+        "show", "give", "want", "need", "get", "animate", "design",
+    ]
+
+    # Animate-specific verbs: "animate a donkey" should always trigger
+    _ANIMATE_VERBS = [
+        "animate ", "animating ", "animation of", "animated ",
+    ]
+
+    # Motion / performance language: user did not say "video" but clearly wants moving visuals
+    # e.g. "make a donkey dance", "show a cat dancing".
+    _VIDEO_MOTION_VERBS = [
+        "dance", "dancing", "dances", "choreograph", "moonwalk",
+    ]
+
+    # Hard-reject phrases that override ALL video triggers
+    _VIDEO_CODE_OVERRIDES = [
+        "look better", "looks better", "make it better", "make this better",
+        "improve the", "improve this", "fix the", "fix this", "update the",
+        "update this", "edit the", "edit this", "change the", "change this",
+        "make the code", "make the ui", "make the css", "make the html",
+        "redesign", "refactor", "rewrite", "style the", "style this",
+        "make the app", "make the website", "make the page",
+        "make the interface", "make the design", "make the layout",
+        "ascii", "ascii art", "text art", "terminal", "console",
+    ]
+
+    def _is_video_request(self, prompt):
+        """
+        Detect if the user wants to generate a video.
+        Uses a layered approach: explicit phrases -> noun+verb combos -> animate verbs.
+        Much more robust than a simple string-match against a fixed list.
+        Only call with the raw user query, NOT the full prompt with file blocks.
         """
         p = prompt.lower().strip()
 
-        # Hard reject: coding / file-improvement intent clearly overrides image triggers.
-        # These phrases mean the user wants code work, not image generation.
-        code_override_keywords = [
-            "look better", "looks better", "make it better", "make this better",
-            "improve the", "improve this", "fix the", "fix this", "update the",
-            "update this", "edit the", "edit this", "change the", "change this",
-            "make the code", "make the ui", "make the css", "make the html",
-            "redesign", "refactor", "rewrite", "style the", "style this",
-            "make the app", "make the website", "make the page",
-            "make the interface", "make the design", "make the layout",
-        ]
-        if any(kw in p for kw in code_override_keywords):
+        # Layer 0: Hard reject
+        if any(kw in p for kw in self._VIDEO_CODE_OVERRIDES):
+            return False
+
+        # Layer 1: Explicit trigger phrases
+        if any(trigger in p for trigger in self.VIDEO_GEN_TRIGGERS):
+            return True
+
+        # Layer 2: Animate-specific verbs (e.g. "animate a donkey dancing")
+        if any(verb in p for verb in self._ANIMATE_VERBS):
+            return True
+
+        # Layer 3: Video/animation noun + action verb combo
+        # e.g. "make a donkey dance party video" -> "video" + "make" -> True
+        # e.g. "show me a dancing donkey animation" -> "animation" + "show" -> True
+        has_video_noun  = any(noun in p for noun in self._VIDEO_NOUNS)
+        has_action_verb = any(verb in p for verb in self._VIDEO_ACTIONS)
+        if has_video_noun and has_action_verb:
+            return True
+
+        # Layer 4: Action verb + motion (no explicit "video" noun required)
+        if has_action_verb and any(m in p for m in self._VIDEO_MOTION_VERBS):
+            return True
+
+        return False
+
+    def _is_image_request(self, prompt):
+        """
+        Detect if the user wants to generate a still image.
+        Uses explicit phrase triggers only (see IMAGE_GEN_TRIGGERS).
+        Only call with the raw user query, NOT the full prompt with file blocks.
+        """
+        p = prompt.lower().strip()
+
+        if any(kw in p for kw in self._VIDEO_CODE_OVERRIDES):
+            return False
+
+        # Prefer video when both could apply (e.g. "make an animation of a photo")
+        if self._is_video_request(prompt):
             return False
 
         return any(trigger in p for trigger in self.IMAGE_GEN_TRIGGERS)
 
-    def _build_image_url(self, prompt):
-        """Build a Pollinations.AI image URL (free, no API key needed, Flux model)."""
-        import urllib.parse
-        import random
-        encoded = urllib.parse.quote(prompt)
-        seed = random.randint(1, 999999)
-        # Standard Pollinations params — seed prevents caching, nologo removes watermark
-        return f"https://image.pollinations.ai/prompt/{encoded}?width=1024&height=1024&nologo=true&seed={seed}"
+    def _generate_fal_video(self, prompt):
+        """
+        Generate a real AI video using fal.ai queue API.
+        Requires FAL_KEY environment variable.
+
+        Tries MiniMax Video-01 (Hailuo) first, then falls back to Kling v1.6.
+        Returns (video_url, None) on success, (None, error_string) on failure.
+        """
+        import time
+
+        api_key = os.environ.get("FAL_KEY")
+        if not api_key:
+            return None, "FAL_KEY not set in .env"
+
+        headers = {
+            "Authorization": f"Key {api_key}",
+            "Content-Type": "application/json",
+        }
+
+        # Models to try in order — MiniMax Video-01 is fast & high quality;
+        # Kling v1.6 Standard is the fallback.
+        models = [
+            {
+                "id": "fal-ai/minimax/video-01",
+                "payload": {
+                    "prompt": prompt,
+                    "prompt_optimizer": True,
+                },
+                "url_path": ["video", "url"],
+            },
+            {
+                "id": "fal-ai/kling-video/v1.6/standard/text-to-video",
+                "payload": {
+                    "prompt": prompt,
+                    "duration": "5",
+                    "aspect_ratio": "16:9",
+                },
+                "url_path": ["video", "url"],
+            },
+        ]
+
+        last_error = None
+        for model in models:
+            model_id   = model["id"]
+            payload    = model["payload"]
+            url_path   = model["url_path"]
+            base_url   = f"https://queue.fal.run/{model_id}"
+
+            print(f">> [fal.ai] Trying model: {model_id}")
+
+            # --- Step 1: Submit to queue ---
+            try:
+                sub_resp = requests.post(
+                    base_url,
+                    headers=headers,
+                    json=payload,
+                    timeout=30,
+                )
+                print(f">> [fal.ai] Submit HTTP {sub_resp.status_code}: {sub_resp.text[:400]}")
+
+                if not sub_resp.ok:
+                    last_error = f"Submit failed for {model_id}: HTTP {sub_resp.status_code} {sub_resp.text[:200]}"
+                    print(f">> [fal.ai] {last_error}")
+                    continue
+
+                sub_json   = sub_resp.json()
+                request_id = sub_json.get("request_id")
+                if not request_id:
+                    last_error = f"No request_id in response for {model_id}: {sub_json}"
+                    print(f">> [fal.ai] {last_error}")
+                    continue
+                print(f">> [fal.ai] Queued. request_id={request_id}")
+
+            except Exception as e:
+                last_error = f"Submit exception for {model_id}: {e}"
+                print(f">> [fal.ai] {last_error}")
+                continue
+
+            # --- Step 2: Poll status (max 5 min, 6 s intervals) ---
+            status_url = f"{base_url}/requests/{request_id}/status"
+            result_url = f"{base_url}/requests/{request_id}"
+            video_url  = None
+            model_last_error = None
+
+            for attempt in range(50):
+                time.sleep(6)
+                try:
+                    st_resp = requests.get(status_url, headers=headers, timeout=15)
+                    print(f">> [fal.ai] Poll #{attempt+1} HTTP {st_resp.status_code}: {st_resp.text[:200]}")
+
+                    if not st_resp.ok:
+                        continue
+
+                    st_json = st_resp.json()
+                    status  = str(st_json.get("status", "")).upper()
+                    print(f">> [fal.ai] Status: {status}")
+
+                    if status == "COMPLETED":
+                        # --- Step 3: Fetch the result ---
+                        res_resp = requests.get(result_url, headers=headers, timeout=15)
+                        print(f">> [fal.ai] Result HTTP {res_resp.status_code}: {res_resp.text[:400]}")
+
+                        if res_resp.ok:
+                            res_json = res_resp.json()
+                            # Walk the url_path to extract video URL
+                            val = res_json
+                            for key in url_path:
+                                if isinstance(val, dict):
+                                    val = val.get(key)
+                                else:
+                                    val = None
+                                    break
+                            if val and isinstance(val, str) and val.startswith("http"):
+                                video_url = val
+                            else:
+                                # Fallback: scan any string value starting with http
+                                def _find_url(obj):
+                                    if isinstance(obj, str) and obj.startswith("http") and (
+                                        ".mp4" in obj or "video" in obj.lower()
+                                    ):
+                                        return obj
+                                    if isinstance(obj, dict):
+                                        for v in obj.values():
+                                            r = _find_url(v)
+                                            if r: return r
+                                    if isinstance(obj, list):
+                                        for item in obj:
+                                            r = _find_url(item)
+                                            if r: return r
+                                    return None
+                                video_url = _find_url(res_json)
+
+                            if video_url:
+                                print(f">> [fal.ai] Video ready: {video_url}")
+                                return video_url, None
+                            else:
+                                last_error = f"Completed but no video URL found: {res_json}"
+                                print(f">> [fal.ai] {last_error}")
+                        break  # done with this model regardless
+
+                    elif status in ("FAILED", "CANCELLED"):
+                        model_last_error = st_json.get("error") or f"Job {status}"
+                        print(f">> [fal.ai] {model_last_error}")
+                        break
+
+                    # IN_QUEUE / IN_PROGRESS — keep polling
+
+                except Exception as e:
+                    print(f">> [fal.ai] Poll exception: {e}")
+                    model_last_error = f"Poll exception: {e}"
+
+            if video_url:
+                return video_url, None
+
+            print(f">> [fal.ai] Model {model_id} failed, trying next...")
+            last_error = model_last_error or last_error
+
+        return None, last_error or "All video models failed"
+
+    def _generate_pollinations_video(self, prompt):
+        """
+        Fallback text-to-video via Pollinations (gen.pollinations.ai).
+        Uses separate billing / free tier from fal.ai — get a key at enter.pollinations.ai
+
+        Env:
+          POLLINATIONS_API_KEY, POLLINATIONS_API_KEY_1, POLLINATIONS_API_KEY_2, … — Bearer tokens (one chosen at random per request)
+          POLLINATIONS_KEY — optional legacy single key, merged into the pool
+          POLLINATIONS_VIDEO_MODEL — default wan-fast
+          POLLINATIONS_VIDEO_DURATION — seconds (string), default 5
+          POLLINATIONS_VIDEO_ASPECT — default 16:9
+
+        Returns a same-origin URL (/api/video/cached/...) so the browser can play
+        without embedding API keys in the video src.
+        """
+        if not self.pollinations_keys:
+            return None, (
+                "No Pollinations keys in .env — set POLLINATIONS_API_KEY and/or POLLINATIONS_API_KEY_1, _2, … "
+                "(https://enter.pollinations.ai)"
+            )
+        api_key = random.choice(self.pollinations_keys)
+
+        cache_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "video_cache")
+        os.makedirs(cache_dir, exist_ok=True)
+
+        model = os.environ.get("POLLINATIONS_VIDEO_MODEL", "wan-fast")
+        duration = os.environ.get("POLLINATIONS_VIDEO_DURATION", "5")
+        aspect = os.environ.get("POLLINATIONS_VIDEO_ASPECT", "16:9")
+
+        path_prompt = quote(prompt, safe="")
+        url = f"https://gen.pollinations.ai/video/{path_prompt}"
+        params = {
+            "model": model,
+            "duration": str(duration),
+            "aspectRatio": aspect,
+        }
+        headers = {"Authorization": f"Bearer {api_key}"}
+
+        print(f">> [Pollinations] Video GET model={model} duration={duration} (key pool={len(self.pollinations_keys)})")
+        r = None
+        try:
+            r = requests.get(url, params=params, headers=headers, timeout=600, stream=True)
+            ct = (r.headers.get("Content-Type") or "").lower()
+            if not r.ok:
+                err_body = ""
+                try:
+                    err_body = r.text[:400]
+                except Exception:
+                    pass
+                return None, f"Pollinations HTTP {r.status_code}: {err_body or r.reason}"
+
+            if "json" in ct:
+                try:
+                    j = r.json()
+                except Exception:
+                    j = None
+                return None, f"Pollinations returned JSON: {j or r.text[:300]}"
+
+            if "video" not in ct and "octet-stream" not in ct:
+                # Might still be MP4; peek first bytes
+                first = next(r.iter_content(chunk_size=16), b"")
+                if first.startswith(b"{"):
+                    return None, f"Pollinations error body: {first.decode('utf-8', errors='replace')[:300]}"
+                # rewind not possible — re-request without stream for tiny body, or fail
+                if not first:
+                    return None, "Pollinations returned empty body"
+                rest = b"".join(r.iter_content(chunk_size=1024 * 256))
+                data = first + rest
+            else:
+                data = b"".join(r.iter_content(chunk_size=1024 * 256))
+
+            if not data or len(data) < 1000:
+                return None, f"Pollinations response too small ({len(data) if data else 0} bytes); likely not a video"
+
+            if len(data) >= 8 and data[4:8] != b"ftyp":
+                print(f">> [Pollinations] Warning: file may not be MP4 (first 12 bytes: {data[:12]!r})")
+
+            fname = f"{uuid.uuid4()}.mp4"
+            fpath = os.path.join(cache_dir, fname)
+            with open(fpath, "wb") as out:
+                out.write(data)
+
+            public_url = f"/api/video/cached/{fname}"
+            print(f">> [Pollinations] Video saved: {fpath} -> {public_url}")
+            return public_url, None
+
+        except requests.RequestException as e:
+            return None, f"Pollinations request failed: {e}"
+        finally:
+            if r is not None:
+                r.close()
+
+    def _generate_video(self, prompt):
+        """
+        Try fal.ai first (if FAL_KEY), then Pollinations (if any POLLINATIONS_API_KEY* keys are loaded).
+        Returns (url_or_path, None) on success, (None, error_string) on failure.
+        """
+        errors = []
+
+        if os.environ.get("FAL_KEY"):
+            url, err = self._generate_fal_video(prompt)
+            if url:
+                return url, None
+            errors.append(f"fal.ai: {err or 'unknown'}")
+
+        if self.pollinations_keys:
+            url, err = self._generate_pollinations_video(prompt)
+            if url:
+                return url, None
+            errors.append(f"Pollinations: {err or 'unknown'}")
+
+        if not errors:
+            return None, (
+                "No video providers configured. Set `FAL_KEY` (fal.ai) and/or "
+                "`POLLINATIONS_API_KEY` / `POLLINATIONS_API_KEY_1`, … (https://enter.pollinations.ai) in `.env`."
+            )
+        return None, " | ".join(errors)
 
     @staticmethod
     def _is_mostly_english(text: str) -> bool:
@@ -673,6 +1040,76 @@ class ArchimedesEngine:
             print(f">> [Freepik] API error: {e}")
             return None
 
+    def _edit_image_openai(self, image_data_url: str, instruction: str) -> str:
+        """
+        True image editing (uses the attached image as input).
+
+        Requires OPENAI_API_KEY. Returns a PNG data URL on success.
+        """
+        api_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+        if not api_key:
+            raise RuntimeError("OPENAI_API_KEY not set")
+
+        import base64
+        import io
+        import re as _re
+        from PIL import Image
+
+        if not isinstance(image_data_url, str) or not image_data_url.strip():
+            raise ValueError("Missing image data")
+
+        m = _re.match(r"^data:(image/[^;]+);base64,(.*)$", image_data_url.strip(), _re.DOTALL)
+        if m:
+            b64_part = m.group(2)
+        else:
+            # Fallback: assume caller already passed base64 without data URL prefix
+            b64_part = image_data_url.strip()
+
+        try:
+            raw_bytes = base64.b64decode(b64_part, validate=False)
+        except Exception as e:
+            raise ValueError(f"Invalid base64 image data: {e}")
+
+        # Normalize to PNG (OpenAI edits endpoints are most reliable with PNG inputs)
+        try:
+            im = Image.open(io.BytesIO(raw_bytes))
+            if im.mode not in ("RGB", "RGBA"):
+                im = im.convert("RGBA")
+            out = io.BytesIO()
+            im.save(out, format="PNG")
+            png_bytes = out.getvalue()
+        except Exception as e:
+            raise RuntimeError(f"Failed to decode/convert image: {e}")
+
+        try:
+            resp = requests.post(
+                "https://api.openai.com/v1/images/edits",
+                headers={"Authorization": f"Bearer {api_key}"},
+                files={"image": ("image.png", png_bytes, "image/png")},
+                data={
+                    "model": os.environ.get("OPENAI_IMAGE_EDIT_MODEL", "gpt-image-1"),
+                    "prompt": instruction or "Edit the image.",
+                    "size": os.environ.get("OPENAI_IMAGE_EDIT_SIZE", "1024x1024"),
+                },
+                timeout=120,
+            )
+        except Exception as e:
+            raise RuntimeError(f"OpenAI request failed: {e}")
+
+        if not resp.ok:
+            body = resp.text[:800] if resp.text else ""
+            raise RuntimeError(f"OpenAI image edit failed: HTTP {resp.status_code} {body}")
+
+        try:
+            payload = resp.json() or {}
+            data0 = (payload.get("data") or [None])[0] or {}
+            b64_out = data0.get("b64_json")
+            if not b64_out:
+                raise RuntimeError(f"Unexpected OpenAI response: {str(payload)[:800]}")
+            return "data:image/png;base64," + b64_out
+        except Exception as e:
+            raise RuntimeError(f"Failed parsing OpenAI response: {e}")
+
     def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False, tone="balanced"):
         """
         Main generator function that streams the AI response with FAILOVER support.
@@ -734,6 +1171,52 @@ class ArchimedesEngine:
                     return  # Done — no LLM call needed
                 # If card generation failed, fall through to AI image generation below
 
+            # --- VIDEO GENERATION INTERCEPT ---
+            # fal.ai (FAL_KEY) first, then Pollinations (rotated POLLINATIONS_API_KEY*) as fallback.
+            if not images and self._is_video_request(raw_query_for_detection):
+                has_fal = bool(os.environ.get("FAL_KEY"))
+                has_poll = bool(self.pollinations_keys)
+                if not has_fal and not has_poll:
+                    yield json.dumps({
+                        "chunk": (
+                            "⚠️ Video generation needs an API key in `.env`:\n"
+                            "- `FAL_KEY` — [fal.ai](https://fal.ai)\n"
+                            "- or `POLLINATIONS_API_KEY` / `POLLINATIONS_API_KEY_1`, `POLLINATIONS_API_KEY_2`, … — "
+                            "[enter.pollinations.ai](https://enter.pollinations.ai) (one key is chosen at random per request)\n"
+                            "If fal.ai balance is exhausted, add Pollinations and we will fall back automatically.\n"
+                        )
+                    }) + "\n"
+                    if not raw_history:
+                        yield json.dumps({"title": self._make_title(user_prompt)}) + "\n"
+                    return
+                yield json.dumps({"status": "Translating Your Vision ✍️"}) + "\n"
+                clean_video_prompt = raw_query_for_detection.strip()
+                for pfx in ["generate a video of", "generate video of", "create a video of",
+                             "create video of", "make a video of", "make video of",
+                             "produce a video of", "render a video of", "animate a", "animate an",
+                             "generate an animation of", "create an animation of",
+                             "video about", "animation about", "video of", "video showing"]:
+                    if clean_video_prompt.lower().startswith(pfx):
+                        clean_video_prompt = clean_video_prompt[len(pfx):].strip()
+                        break
+                clean_video_prompt = self._ensure_english_prompt(clean_video_prompt)
+                yield json.dumps({"status": "Generating Your Video 🎬 (this takes ~1-3 min)"}) + "\n"
+                video_url, vid_error = self._generate_video(clean_video_prompt)
+                if video_url:
+                    yield json.dumps({"video_url": video_url, "video_prompt": clean_video_prompt}) + "\n"
+                else:
+                    err_detail = vid_error or "Unknown error"
+                    yield json.dumps({
+                        "chunk": (
+                            f"⚠️ Video generation failed: `{err_detail}`\n\n"
+                            "If fal.ai shows a balance error, set `POLLINATIONS_API_KEY` (and optional `_1`, `_2`, …) for automatic fallback. "
+                            "Check server logs for details.\n"
+                        )
+                    }) + "\n"
+                if not raw_history:
+                    yield json.dumps({"title": self._make_title(user_prompt)}) + "\n"
+                return  # Done — no LLM call needed
+
             # --- IMAGE GENERATION INTERCEPT ---
             # IMPORTANT: Only scan the user's raw typed query (the part BEFORE any
             # appended file blocks) for image intent. Scanning the full prompt would
@@ -778,49 +1261,25 @@ class ArchimedesEngine:
             # --- IMAGE EDIT INTERCEPT ---
             if image_edit and images:
                 yield json.dumps({"status": "Analysing Your Image"}) + "\n"
-                # Step 1: Use vision model to produce a detailed gen-prompt incorporating edits
-                # Build a vision message with the image
-                import base64, re as _re
-                img_messages = []
-                for img_b64 in images[:1]:  # Use the first attached image
-                    # Strip data-URI prefix if present
-                    raw = _re.sub(r"^data:image/[^;]+;base64,", "", img_b64)
-                    img_messages.append({
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/jpeg;base64,{raw}"}
-                    })
-
                 edit_instruction = user_prompt.strip() if user_prompt.strip() else "Enhance this image."
-                img_messages.append({
-                    "type": "text",
-                    "text": (
-                        "You are an expert image prompt engineer. "
-                        "Look at this image very carefully and describe every detail: "
-                        "subjects, colors, lighting, style, background, composition, textures, and mood. "
-                        f"Then incorporate the following edit request into your description: \"{edit_instruction}\". "
-                        "Output ONLY a single, richly detailed image generation prompt (2-4 sentences) "
-                        "that describes the final result with the edit applied. "
-                        "Do NOT include any preamble, explanation, or labels — just the prompt text."
-                    )
-                })
 
-                try:
-                    vision_response = self._invoke_vision([HumanMessage(content=img_messages)], temperature=0.4)
-                    gen_prompt = vision_response.content.strip() if hasattr(vision_response, "content") else str(vision_response).strip()
-                except Exception as ve:
-                    print(f">> [ImageEdit] Vision step failed: {ve}")
-                    gen_prompt = edit_instruction  # Fallback: use raw user prompt
+                # Preferred path: true image editing using the attached image bytes.
+                if (os.environ.get("OPENAI_API_KEY") or "").strip():
+                    yield json.dumps({"status": "Applying Edits & Rendering"}) + "\n"
+                    try:
+                        edited_data_url = self._edit_image_openai(images[0], edit_instruction)
+                        yield json.dumps({"image_url": edited_data_url, "image_prompt": edit_instruction}) + "\n"
+                        if not raw_history:
+                            yield json.dumps({"title": self._make_title(edit_instruction)}) + "\n"
+                        return
+                    except Exception as e:
+                        print(f">> [ImageEdit] OpenAI edit failed, falling back to regen: {e}")
 
-                yield json.dumps({"status": "Applying Edits & Rendering"}) + "\n"
-
-                # Ensure the generation prompt is in English
-                gen_prompt = self._ensure_english_prompt(gen_prompt)
-
-                # Step 2: Generate the edited image
+                # Fallback: approximate by re-generating from a prompt (not a true edit)
+                yield json.dumps({"status": "Applying Edits (approx.)"}) + "\n"
+                gen_prompt = self._ensure_english_prompt(edit_instruction)
                 if os.environ.get("FREEPIK_API_KEY"):
-                    image_url = self._generate_freepik_image(gen_prompt)
-                    if not image_url:
-                        image_url = self._build_image_url(gen_prompt)
+                    image_url = self._generate_freepik_image(gen_prompt) or self._build_image_url(gen_prompt)
                 else:
                     image_url = self._build_image_url(gen_prompt)
 

@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 venv/
 .DS_Store
+
+# Generated video cache (Pollinations fallback)
+backend/video_cache/
