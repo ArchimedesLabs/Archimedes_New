@@ -92,6 +92,7 @@ let lastGenerationState = 'none'; // 'completed', 'stopped', 'none'
 let isImageGenMode = false;
 let isImageEditMode = false;
 let isVideoGenMode = false;
+let isIncognitoMode = false;
 const _fileVersions = {}; // Tracks last-seen code per filename for diff computation
 
 // --- GEOLOCATION (for location-aware replies) ---
@@ -1429,6 +1430,7 @@ async function loadSidebar() {
 
 async function saveCurrentChat(newTitle = null) {
     if(!currentChatId) return;
+    if (isIncognitoMode) { if (newTitle) { currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim(); } return; } // Don't save in incognito
     if (newTitle) {
         currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim();
         document.title = currentChatTitle;
@@ -1529,6 +1531,58 @@ if(newBtn) {
         updateButtonState('idle');
     });
 }
+
+// --- INCOGNITO MODE ---
+function toggleIncognitoMode() {
+    isIncognitoMode = !isIncognitoMode;
+
+    const btn = document.getElementById('incognitoBtn');
+    const banner = document.getElementById('incognitoBanner');
+
+    if (btn) btn.classList.toggle('incognito-active', isIncognitoMode);
+    if (banner) banner.style.display = isIncognitoMode ? 'flex' : 'none';
+
+    // Start a fresh chat when entering incognito so any current chat is not affected
+    if (isIncognitoMode) {
+        if(messagesEl) messagesEl.innerHTML = "";
+        showEmptyState(true);
+        loadMainGreeting();
+        if(promptInput) promptInput.value = "";
+        chatHistory = []; attachedFiles = []; renderAttachments();
+        textBuffer = ""; renderedIndex = 0; activeSources = [];
+        currentChatId = generateUUID(); currentChatTitle = "New Chat";
+        document.title = "Archimedes";
+        Object.keys(_fileVersions).forEach(k => delete _fileVersions[k]);
+        history.replaceState(null, '', '/');
+        refreshCodeCanvas();
+        if(promptInput) promptInput.focus();
+        lastGenerationState = 'none';
+        isGenerating = false;
+        updateButtonState('idle');
+    } else {
+        // Leaving incognito: start a fresh normal chat
+        if(messagesEl) messagesEl.innerHTML = "";
+        showEmptyState(true);
+        loadMainGreeting();
+        if(promptInput) promptInput.value = "";
+        chatHistory = []; attachedFiles = []; renderAttachments();
+        textBuffer = ""; renderedIndex = 0; activeSources = [];
+        currentChatId = generateUUID(); currentChatTitle = "New Chat";
+        document.title = "Archimedes";
+        Object.keys(_fileVersions).forEach(k => delete _fileVersions[k]);
+        history.replaceState(null, '', '/');
+        refreshCodeCanvas();
+        loadSidebar();
+        if(promptInput) promptInput.focus();
+        lastGenerationState = 'none';
+        isGenerating = false;
+        updateButtonState('idle');
+    }
+}
+
+const incognitoBtn = document.getElementById('incognitoBtn');
+if (incognitoBtn) incognitoBtn.addEventListener('click', toggleIncognitoMode);
+// ----------------------
 
 if (sendBtn) {
     sendBtn.addEventListener("click", (e) => {
@@ -1695,6 +1749,12 @@ async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
 
+  // Clear the long-away live counter if it's still running
+  if (window._greetingCounterInterval) {
+      clearInterval(window._greetingCounterInterval);
+      window._greetingCounterInterval = null;
+  }
+
   let rawInput = promptInput.value.trim();
 // --- STEALTH TRIGGER (Conditional) ---
   if (rawInput === "KammyJagguBandar") {
@@ -1852,7 +1912,7 @@ async function onSubmit(e){
       showEmptyState(false);
 
       // --- UPDATE URL TO /chat/{id} ON FIRST MESSAGE ---
-      if (chatHistory.length === 1 && window.location.pathname === '/') {
+      if (chatHistory.length === 1 && window.location.pathname === '/' && !isIncognitoMode) {
           history.replaceState(null, '', `/chat/${currentChatId}`);
       }
 
@@ -3071,6 +3131,57 @@ function openFileModal(filename, content) {
 if (closeFileModalBtn) closeFileModalBtn.addEventListener("click", () => fileModal.classList.remove("active"));
 if (closeFileModalOverlay) closeFileModalOverlay.addEventListener("click", () => fileModal.classList.remove("active"));
 async function loadMainGreeting() {
+    // --- PRIVATE CHAT GREETING ---
+    if (isIncognitoMode) {
+        const privateGreetings = [
+            {
+                greeting:    "This is just between us.",
+                subtext:     "Private mode is on — nothing here will be saved or appear in your history.",
+                placeholder: "Ask freely, nothing is saved…"
+            },
+            {
+                greeting:    "Off the record.",
+                subtext:     "This conversation won’t be remembered once you leave. Say what you actually think.",
+                placeholder: "Go ahead, I won’t tell anyone…"
+            },
+            {
+                greeting:    "Your secret’s safe here.",
+                subtext:     "No history. No traces. Just you and Archimedes.",
+                placeholder: "What’s on your mind?"
+            },
+            {
+                greeting:    "The vault is open.",
+                subtext:     "Whatever you type here disappears the moment you leave. No receipts.",
+                placeholder: "Type away, it won’t last…"
+            },
+            {
+                greeting:    "Ghost mode: activated.",
+                subtext:     "You’re invisible. No chat saved, no footprints left behind.",
+                placeholder: "Vanish after you’re done…"
+            },
+            {
+                greeting:    "No logs. No history. Just us.",
+                subtext:     "Private mode keeps this chat completely off the record — even from yourself.",
+                placeholder: "Speak freely…"
+            }
+        ];
+        const pick = privateGreetings[Math.floor(Math.random() * privateGreetings.length)];
+        const greetingEl = document.getElementById("mainGreeting");
+        if (greetingEl) {
+            greetingEl.textContent = pick.greeting;
+            greetingEl.classList.add("visible");
+            let subText = document.querySelector(".empty-subtext");
+            if (!subText) {
+                subText = document.createElement("p");
+                subText.className = "empty-subtext";
+                greetingEl.after(subText);
+            }
+            subText.textContent = pick.subtext;
+        }
+        if (promptInput) promptInput.placeholder = pick.placeholder;
+        return;
+    }
+
     // --- BESTIE GREETING: Show if user has been away for 3+ hours ---
     const now = Date.now();
     const THREE_HOURS = 3 * 60 * 60 * 1000;
@@ -3099,6 +3210,65 @@ async function loadMainGreeting() {
         // Always keep localStorage in sync so offline/guest fallback stays fresh
         localStorage.setItem("archimedes_last_visit", now.toString());
     };
+
+    // --- LONG AWAY GREETING: Show live counter if user has been away for more than 1 day ---
+    const ONE_DAY = 24 * 60 * 60 * 1000;
+    const hasBeenAwayOverDay = lastVisit > 0 && (now - lastVisit) >= ONE_DAY;
+
+    if (hasBeenAwayOverDay) {
+        const nameEl = document.getElementById("top-display-name");
+        const rawName = nameEl ? nameEl.textContent.trim() : "";
+        const userName = rawName && rawName !== "User" ? rawName : "Bestie";
+
+        const greetingEl = document.getElementById("mainGreeting");
+        if (greetingEl) {
+            greetingEl.textContent = `Where were you, ${userName}?`;
+            greetingEl.classList.add("visible");
+
+            let subText = document.querySelector(".empty-subtext");
+            if (!subText) {
+                subText = document.createElement("p");
+                subText.className = "empty-subtext";
+                greetingEl.after(subText);
+            }
+
+            // Helper to format the elapsed time as a human-readable string
+            function formatElapsed(ms) {
+                const totalSecs = Math.floor(ms / 1000);
+                const days    = Math.floor(totalSecs / 86400);
+                const hours   = Math.floor((totalSecs % 86400) / 3600);
+                const minutes = Math.floor((totalSecs % 3600) / 60);
+                const seconds = totalSecs % 60;
+
+                const dayPart    = days > 0    ? `${days} day${days !== 1 ? 's' : ''}` : '';
+                const hourPart   = hours > 0   ? `${hours} Hour${hours !== 1 ? 's' : ''}` : '';
+                const minPart    = minutes > 0 ? `${minutes} minute${minutes !== 1 ? 's' : ''}` : '';
+                const secPart    = `${seconds} second${seconds !== 1 ? 's' : ''}`;
+
+                const parts = [dayPart, hourPart, minPart, secPart].filter(Boolean);
+                if (parts.length === 1) return parts[0];
+                const last = parts.pop();
+                return parts.join(', ') + ' and ' + last;
+            }
+
+            // Tick every second
+            const absenceStart = lastVisit;
+            function updateCounter() {
+                const elapsed = Date.now() - absenceStart;
+                subText.textContent = `I saw you last ${formatElapsed(elapsed)} ago.`;
+            }
+            updateCounter();
+            const counterInterval = setInterval(updateCounter, 1000);
+
+            // Store interval so it can be cleared if the user starts a chat
+            window._greetingCounterInterval = counterInterval;
+
+            if (promptInput) promptInput.placeholder = "I missed you so much, tell me everything…";
+        }
+
+        await saveLastVisit();
+        return;
+    }
 
     if (hasBeenAway) {
         const elapsed = now - lastVisit;

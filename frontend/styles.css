@@ -514,7 +514,7 @@ body.light-theme .coffee-choice-copy .coffee-choice-label { color: #059669; }
     flex-direction: column;
     align-items: center;
     gap: 0;
-    padding: 20px;
+    padding: 12px 20px;
     animation: welcomeFadeIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -529,7 +529,7 @@ body.light-theme .coffee-choice-copy .coffee-choice-label { color: #059669; }
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 32px;
+    margin-bottom: 10px;
 }
 
 .logo-glow-container::after,
@@ -539,20 +539,28 @@ body.light-theme .coffee-choice-copy .coffee-choice-label { color: #059669; }
 
 /* ---- Logo image ---- */
 .empty-logo {
-    width: 96px;
-    height: 96px;
-    border-radius: 24px;
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
     object-fit: cover;
     opacity: 0.92;
 }
 
 /* ---- Greeting text ---- */
+.empty-wordmark {
+    margin: 0 0 2px 0;
+    color: var(--text-main);
+    font-size: 20px;
+    font-weight: 650;
+    line-height: 1.15;
+}
+
 .empty-state h2 {
-    font-size: 28px;
+    font-size: 20px;
     font-weight: 600;
-    letter-spacing: -0.8px;
-    line-height: 1.2;
-    margin: 0 0 10px 0;
+    letter-spacing: -0.3px;
+    line-height: 1.18;
+    margin: 0 0 6px 0;
     background: linear-gradient(
         145deg,
         #ffffff 0%,
@@ -562,6 +570,14 @@ body.light-theme .coffee-choice-copy .coffee-choice-label { color: #059669; }
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
+}
+
+.empty-subtext {
+    margin: 0;
+    color: var(--text-main);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.25;
 }
 
 /* Shimmer sweep across the greeting */
@@ -583,24 +599,6 @@ body.light-theme .coffee-choice-copy .coffee-choice-label { color: #059669; }
 @keyframes shimmerText {
     0%   { background-position: 0% center; }
     100% { background-position: 200% center; }
-}
-
-/* ---- Decorative subtitle line via empty-state pseudo ---- */
-.empty-state::after {
-    content: "Ask me anything \2014  I\2019m here to help.";
-    display: block;
-    margin-top: 10px;
-    font-size: 14px;
-    font-weight: 400;
-    color: var(--text-muted);
-    letter-spacing: 0.1px;
-    opacity: 0;
-    animation: subtitleReveal 1s 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes subtitleReveal {
-    from { opacity: 0; transform: translateY(6px); }
-    to   { opacity: 1; transform: translateY(0); }
 }
 
 /* ---- Light theme overrides ---- */
@@ -644,7 +642,7 @@ body.light-theme .coffee-choice-copy .coffee-choice-label { color: #059669; }
 .message::before { content: 'You'; display: block; font-size: 11px; font-weight: 700; color: rgba(142,142,160,0.7); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.8px; font-family: var(--font-ui); }
 .message.bot::before { content: 'Archimedes'; color: rgba(123,150,255,0.8); }
 
-.composer-container { position: absolute; bottom: 0; left: 0; width: 100%; padding: 20px 24px 24px; background: linear-gradient(to top, var(--bg-depth) 30%, transparent); display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 10; }
+.composer-container { position: absolute; bottom: 0; left: 0; width: 100%; padding: 20px 24px 24px; background: linear-gradient(to top, var(--bg-depth) 30%, transparent); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 10; }
 .composer {
     width: 100%; max-width: 760px; position: relative;
     background: rgba(22, 22, 26, 0.97); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
@@ -1974,9 +1972,10 @@ body.light-theme.composer-minimal .composer:focus-within {
   box-shadow: 0 6px 18px rgba(77,107,254,0.4);
 }
 #mainGreeting {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.6px;
+  letter-spacing: -0.3px;
+  line-height: 1.18;
   text-align: center;
   opacity: 0.88;
 }
@@ -4567,15 +4566,19 @@ code.sd-md-code {
 .prompt-chips-bar {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 7px;
     width: 100%;
     max-width: 760px;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 2px 2px 4px;
+    padding: 0 2px 3px;
     scrollbar-width: none;
     -ms-overflow-style: none;
     transition: opacity 0.2s ease, transform 0.2s ease;
+    background: var(--bg-depth);
+    border-radius: 12px;
 }
 .prompt-chips-bar::-webkit-scrollbar { display: none; }
 
@@ -4594,13 +4597,13 @@ code.sd-md-code {
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
-    padding: 10px 18px;
+    padding: 8px 16px;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 24px;
     color: var(--text-muted);
     font-family: var(--font-ui);
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 450;
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
@@ -7009,4 +7012,118 @@ body.light-theme.composer-glassy .composer:focus-within {
 
 body.composer-glassy .composer {
     overflow: hidden;
+}
+/* ─── PRIVATE CHAT (formerly incognito) ─────────────────────────────────── */
+
+/* The pill button in top-right-auth */
+.private-chat-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    height: 32px;
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 20px;
+    color: var(--text-muted);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.18s, color 0.18s, border-color 0.18s, box-shadow 0.18s;
+    white-space: nowrap;
+    letter-spacing: 0.01em;
+}
+.private-chat-btn:hover {
+    background: rgba(167, 139, 250, 0.08);
+    border-color: rgba(167, 139, 250, 0.3);
+    color: #c4b5fd;
+}
+.private-chat-btn.incognito-active {
+    background: rgba(167, 139, 250, 0.13);
+    border-color: rgba(167, 139, 250, 0.45);
+    color: #c4b5fd;
+    box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.12), 0 2px 8px rgba(139, 92, 246, 0.15);
+}
+.private-chat-btn.incognito-active svg {
+    stroke: #a78bfa;
+}
+/* Hide label on small screens, show only icon */
+@media (max-width: 480px) {
+    .private-chat-label { display: none; }
+    .private-chat-btn { padding: 6px 8px; }
+}
+
+/* Top banner inside chat area */
+.incognito-banner {
+    display: none !important;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 20px;
+    background: rgba(139, 92, 246, 0.07);
+    border-bottom: 1px solid rgba(139, 92, 246, 0.15);
+    color: #c4b5fd;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    flex-shrink: 0;
+}
+.incognito-banner svg {
+    stroke: #a78bfa;
+    flex-shrink: 0;
+}
+
+/* Light theme */
+body.light-theme .private-chat-btn {
+    border-color: rgba(0,0,0,0.12);
+    color: #6b7280;
+}
+body.light-theme .private-chat-btn:hover {
+    background: rgba(124, 58, 237, 0.06);
+    border-color: rgba(124, 58, 237, 0.3);
+    color: #7c3aed;
+}
+body.light-theme .private-chat-btn.incognito-active {
+    background: rgba(124, 58, 237, 0.08);
+    border-color: rgba(124, 58, 237, 0.35);
+    color: #6d28d9;
+}
+body.light-theme .incognito-banner {
+    background: rgba(124, 58, 237, 0.05);
+    border-bottom-color: rgba(124, 58, 237, 0.12);
+    color: #6d28d9;
+}
+body.light-theme .incognito-banner svg { stroke: #7c3aed; }
+
+/* ── EMPTY-STATE COMPOSER LIFT (ChatGPT-style) ──────────────────────────────
+   When there are no messages, smoothly raise the composer to roughly the
+   vertical centre of the viewport so the greeting + input feel unified.
+   The transition snaps it back to the bottom as soon as a message appears.
+   ─────────────────────────────────────────────────────────────────────────── */
+.composer-container {
+    transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.main:has(.messages.empty) .chat-area {
+    overflow: hidden;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.main:has(.messages.empty) .messages.empty {
+    padding-bottom: 220px;
+}
+
+.main:has(.messages.empty) .composer-container {
+    transform: translateY(-17vh);
+}
+
+@media (max-width: 768px) {
+    .main:has(.messages.empty) .messages.empty {
+        padding-bottom: 170px;
+    }
+
+    .main:has(.messages.empty) .composer-container {
+        transform: translateY(-12vh);
+    }
 }
