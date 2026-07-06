@@ -2216,8 +2216,9 @@ class ArchimedesEngine:
                         raise e
             
             if success:
-                # Generate title on first interaction OR whenever in momentum mode
-                if not raw_history or mode == "momentum":
+                # Generate the title only for new chats. In momentum mode, doing this
+                # after every reply adds an extra model call and keeps the UI waiting.
+                if not raw_history:
                     yield json.dumps({"title": self._make_title(user_prompt)}) + "\n"
 
         except Exception as e:

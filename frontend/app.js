@@ -1714,9 +1714,13 @@ function startSmoothReader() {
             // If the buffer is huge (e.g. paste or fast net), jump by more chars to catch up.
             // If buffer is small (waiting for net), jump by 1 or 2 for smoothness.
             const remaining = textBuffer.length - renderedIndex;
-            // Catch up by 25% of remaining distance, minimum 2 chars.
+            // Catch up in bounded steps so the reply feels typed without lagging.
             // Faster rendering for momentum — snappy but still smooth.
-            const chunkStep = Math.max(2, Math.ceil(remaining / 4));
+            let chunkStep = currentMode === 'momentum' ? 7 : 5;
+            if (remaining > 1200) chunkStep = 60;
+            else if (remaining > 500) chunkStep = 28;
+            else if (remaining > 160) chunkStep = 14;
+            chunkStep = Math.min(remaining, chunkStep);
             
             renderedIndex += chunkStep;
             const textToRender = textBuffer.substring(0, renderedIndex);
@@ -1749,11 +1753,7 @@ async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
 
-  // Clear the long-away live counter if it's still running
-  if (window._greetingCounterInterval) {
-      clearInterval(window._greetingCounterInterval);
-      window._greetingCounterInterval = null;
-  }
+  clearGreetingCounter();
 
   let rawInput = promptInput.value.trim();
 // --- STEALTH TRIGGER (Conditional) ---
@@ -1840,6 +1840,43 @@ async function onSubmit(e){
   
   let sourcesArea, messageContent;
   let botMsgDiv = null;
+  let botActionsAdded = false;
+
+  const showBotActions = () => {
+      if (botMsgDiv && !botActionsAdded) {
+          addCopyButton(botMsgDiv);
+          botActionsAdded = true;
+      }
+  };
+
+  const finalizeStreamDisplay = (forceFullRender = false) => {
+      if (selectedMode === 'game-mode') return;
+
+      const streamContainer = document.getElementById("current-stream-container");
+      if (!streamContainer) return;
+
+      streamContainer.classList.remove("is-streaming");
+
+      const shouldRenderFinal =
+          forceFullRender &&
+          textBuffer.length > 0 &&
+          renderedIndex < textBuffer.length &&
+          !textBuffer.includes('__IMG__:');
+
+      if (shouldRenderFinal) {
+          renderedIndex = textBuffer.length;
+          streamContainer.replaceChildren(renderMessageContent(textBuffer, activeSources));
+          scrollToBottom();
+          refreshCodeCanvas(textBuffer);
+      }
+
+      streamContainer.removeAttribute("id");
+
+      if (rollingTextInterval) {
+          cancelAnimationFrame(rollingTextInterval);
+          rollingTextInterval = null;
+      }
+  };
 
   // --- SHOW THINKING BLOCK ---
   showThinkingBlock();
@@ -1938,6 +1975,7 @@ async function onSubmit(e){
       
       streamContainer = document.createElement("div");
       streamContainer.id = "current-stream-container";
+      streamContainer.className = "streaming-reply is-streaming";
       messageContent.appendChild(streamContainer);
   }
 
@@ -2225,6 +2263,8 @@ async function onSubmit(e){
           }
           else if (data.model_used) {
               if (botMsgDiv) botMsgDiv.dataset.modelUsed = data.model_used;
+              finalizeStreamDisplay(true);
+              showBotActions();
           }
           else if (data.error) { 
               if(messageContent) messageContent.innerHTML += `<br><span style="color:#ff4d4d">Error: ${data.error}</span>`; 
@@ -2269,9 +2309,9 @@ async function onSubmit(e){
         }
     }
     
+    showBotActions();
     saveCurrentChat(null); 
     refreshCodeCanvas(); // One final refresh
-    if (botMsgDiv) addCopyButton(botMsgDiv);
     
     lastGenerationState = 'completed';
 
@@ -2285,7 +2325,7 @@ async function onSubmit(e){
                  chatHistory.push({ role: "bot", content: textBuffer, sources: activeSources });
              }
         }
-        if (botMsgDiv) addCopyButton(botMsgDiv);
+        showBotActions();
         lastGenerationState = 'stopped';
     } else {
         console.error("Submit error", err);
@@ -2310,6 +2350,7 @@ async function onSubmit(e){
         const streamContainer = document.getElementById("current-stream-container");
         if (streamContainer) {
             if (textBuffer.length > 0 && !textBuffer.includes('__IMG__:')) {
+                streamContainer.classList.remove("is-streaming");
                 streamContainer.innerHTML = "";
                 streamContainer.appendChild(renderMessageContent(textBuffer, activeSources));
                 scrollToBottom();
@@ -2397,8 +2438,8 @@ function showEmptyState(show = true){
       <h2 id="mainGreeting">&nbsp;</h2>
       <p class="empty-subtext">Ask anything. Code, research, ideas.</p>
     </div>`;
-    setTimeout(loadMainGreeting, 100);
   } else {
+    clearGreetingCounter();
     messagesEl.classList.remove("empty");
     if (window._syncChipsBar) window._syncChipsBar(false);
   }
@@ -3130,7 +3171,48 @@ function openFileModal(filename, content) {
 }
 if (closeFileModalBtn) closeFileModalBtn.addEventListener("click", () => fileModal.classList.remove("active"));
 if (closeFileModalOverlay) closeFileModalOverlay.addEventListener("click", () => fileModal.classList.remove("active"));
+
+function clearGreetingCounter() {
+    if (window._greetingCounterInterval) {
+        clearInterval(window._greetingCounterInterval);
+        window._greetingCounterInterval = null;
+    }
+}
+
+function formatGreetingElapsed(ms) {
+    const totalSecs = Math.floor(ms / 1000);
+    const days = Math.floor(totalSecs / 86400);
+    const hours = Math.floor((totalSecs % 86400) / 3600);
+    const minutes = Math.floor((totalSecs % 3600) / 60);
+    const seconds = totalSecs % 60;
+
+    const dayPart = days > 0 ? `${days} day${days !== 1 ? 's' : ''}` : '';
+    const hourPart = hours > 0 ? `${hours} hour${hours !== 1 ? 's' : ''}` : '';
+    const minPart = minutes > 0 ? `${minutes} minute${minutes !== 1 ? 's' : ''}` : '';
+    const secPart = `${seconds} second${seconds !== 1 ? 's' : ''}`;
+
+    const parts = [dayPart, hourPart, minPart, secPart].filter(Boolean);
+    if (parts.length === 1) return parts[0];
+    const last = parts.pop();
+    return parts.join(', ') + ' and ' + last;
+}
+
+function startGreetingCounter(subText, startTime, renderText) {
+    if (!subText || !startTime || typeof renderText !== 'function') return;
+
+    clearGreetingCounter();
+
+    function updateCounter() {
+        subText.textContent = renderText(Date.now() - startTime);
+    }
+
+    updateCounter();
+    window._greetingCounterInterval = setInterval(updateCounter, 1000);
+}
+
 async function loadMainGreeting() {
+    clearGreetingCounter();
+
     // --- PRIVATE CHAT GREETING ---
     if (isIncognitoMode) {
         const privateGreetings = [
@@ -3232,36 +3314,9 @@ async function loadMainGreeting() {
                 greetingEl.after(subText);
             }
 
-            // Helper to format the elapsed time as a human-readable string
-            function formatElapsed(ms) {
-                const totalSecs = Math.floor(ms / 1000);
-                const days    = Math.floor(totalSecs / 86400);
-                const hours   = Math.floor((totalSecs % 86400) / 3600);
-                const minutes = Math.floor((totalSecs % 3600) / 60);
-                const seconds = totalSecs % 60;
-
-                const dayPart    = days > 0    ? `${days} day${days !== 1 ? 's' : ''}` : '';
-                const hourPart   = hours > 0   ? `${hours} Hour${hours !== 1 ? 's' : ''}` : '';
-                const minPart    = minutes > 0 ? `${minutes} minute${minutes !== 1 ? 's' : ''}` : '';
-                const secPart    = `${seconds} second${seconds !== 1 ? 's' : ''}`;
-
-                const parts = [dayPart, hourPart, minPart, secPart].filter(Boolean);
-                if (parts.length === 1) return parts[0];
-                const last = parts.pop();
-                return parts.join(', ') + ' and ' + last;
-            }
-
-            // Tick every second
-            const absenceStart = lastVisit;
-            function updateCounter() {
-                const elapsed = Date.now() - absenceStart;
-                subText.textContent = `I saw you last ${formatElapsed(elapsed)} ago.`;
-            }
-            updateCounter();
-            const counterInterval = setInterval(updateCounter, 1000);
-
-            // Store interval so it can be cleared if the user starts a chat
-            window._greetingCounterInterval = counterInterval;
+            startGreetingCounter(subText, lastVisit, (elapsed) => {
+                return `I saw you last ${formatGreetingElapsed(elapsed)} ago.`;
+            });
 
             if (promptInput) promptInput.placeholder = "I missed you so much, tell me everything…";
         }
@@ -3271,12 +3326,8 @@ async function loadMainGreeting() {
     }
 
     if (hasBeenAway) {
-        const elapsed = now - lastVisit;
         // Show milliseconds on wider screens, seconds on smaller/mobile screens
         const isLargeScreen = window.innerWidth > 768;
-        const timeStr = isLargeScreen
-            ? elapsed.toLocaleString() + " milliseconds"
-            : Math.floor(elapsed / 1000).toLocaleString() + " seconds";
 
         // Fetch user name from the already-populated login display
         const nameEl = document.getElementById("top-display-name");
@@ -3294,7 +3345,13 @@ async function loadMainGreeting() {
                 subText.className = "empty-subtext";
                 greetingEl.after(subText);
             }
-            subText.textContent = `Archimedes missed you so much. I counted all ${timeStr} you were gone.`;
+            startGreetingCounter(subText, lastVisit, (elapsed) => {
+                const timeStr = isLargeScreen
+                    ? elapsed.toLocaleString() + " milliseconds"
+                    : Math.floor(elapsed / 1000).toLocaleString() + " seconds";
+
+                return `Archimedes missed you so much. I counted all ${timeStr} you were gone.`;
+            });
 
             if (promptInput) promptInput.placeholder = "Tell me absolutely everything...";
         }

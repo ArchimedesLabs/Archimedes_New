@@ -2395,6 +2395,32 @@ body.arcade-active .messages {
     color: var(--text-main) !important;
 }
 
+.streaming-reply {
+    animation: replyTypeIn 0.18s ease-out;
+}
+
+.streaming-reply.is-streaming::after {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 1.1em;
+    margin-left: 2px;
+    border-radius: 99px;
+    background: currentColor;
+    opacity: 0.45;
+    transform: translateY(0.18em);
+    animation: replyCursorBlink 0.85s steps(2, start) infinite;
+}
+
+@keyframes replyTypeIn {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes replyCursorBlink {
+    50% { opacity: 0; }
+}
+
 /* 5. Light Theme Adjustment for User Bubble */
 .light-theme .message.user {
     background-color: #f3f4f6 !important;
@@ -7118,12 +7144,22 @@ body.light-theme .incognito-banner svg { stroke: #7c3aed; }
     transform: translateY(-17vh);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 600px) {
     .main:has(.messages.empty) .messages.empty {
-        padding-bottom: 170px;
+        padding-bottom: 280px;
     }
 
     .main:has(.messages.empty) .composer-container {
-        transform: translateY(-12vh);
+        transform: translateY(0);
+    }
+}
+
+/* Safety net for very short viewports (old/landscape phones) where the
+   welcome content + composer still can't both fit: at least allow
+   scrolling so the subgreeting can be reached, instead of leaving it
+   permanently hidden behind the composer. */
+@media (max-height: 520px) {
+    .main:has(.messages.empty) .chat-area {
+        overflow-y: auto;
     }
 }
