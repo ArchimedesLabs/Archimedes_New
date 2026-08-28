@@ -21,7 +21,6 @@ from dotenv import load_dotenv
 from datetime import datetime
 from werkzeug.middleware.proxy_fix import ProxyFix
 from pymongo import MongoClient
-
 # Load environment variables
 load_dotenv()
 

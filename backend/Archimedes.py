@@ -104,7 +104,6 @@ class ArchimedesEngine:
             "openai/gpt-oss-120b:free",
             "qwen/qwen3-coder:free",
             "meta-llama/llama-3.3-70b-instruct:free",
-            "google/gemma-3-12b-it:free",
             "google/gemma-3-4b-it:free",
         ]
 
@@ -134,7 +133,7 @@ class ArchimedesEngine:
             "meta-llama/llama-3.3-70b-instruct:free",
             "openai/gpt-oss-120b:free",
             "google/gemma-3-27b-it:free",
-            "google/gemma-3-12b-it:free",
+            "nvidia/nemotron-3-nano-30b-a3b:free",
         ]
 
         # --- TALK FALLBACK CHAIN (all support system prompts, no Gemma-AI-Studio models) ---
@@ -142,7 +141,7 @@ class ArchimedesEngine:
             "nvidia/nemotron-3-nano-30b-a3b:free",
             "openai/gpt-oss-20b:free",
             "google/gemma-3-4b-it:free",
-            "google/gemma-3-12b-it:free",
+            "nvidia/nemotron-3-super-120b-a12b:free",
         ]
 
         # Master lookup — maps any model to its fallback chain
@@ -160,7 +159,6 @@ class ArchimedesEngine:
             "google/gemma-4-31b-it:free",
             "google/gemma-4-26b-a4b-it:free",
             "google/gemma-3-27b-it:free",
-            "google/gemma-3-12b-it:free",
             "google/gemma-3-4b-it:free",
             "nvidia/nemotron-nano-12b-v2-vl:free",
             "openrouter/free",
@@ -2213,7 +2211,15 @@ class ArchimedesEngine:
                             yield json.dumps({"chunk": friendly_msg}) + "\n"
                             success = True
                             break
-                        raise e
+                        friendly_msg = (
+                            "I couldn't get a response from any of the AI models just now — "
+                            "they may be rate-limited, temporarily down, or no longer offered "
+                            "for free by the provider. Please try again in a moment."
+                        )
+                        print(f">> [Stream] All models exhausted. Last error: {e}")
+                        yield json.dumps({"chunk": friendly_msg}) + "\n"
+                        success = True
+                        break
             
             if success:
                 # Generate the title only for new chats. In momentum mode, doing this
@@ -2223,4 +2229,4 @@ class ArchimedesEngine:
 
         except Exception as e:
             traceback.print_exc()
-            yield json.dumps({"error": f"Error: {str(e)}"}) + "\n"
+            yield json.dumps({"error": str(e)}) + "\n"
