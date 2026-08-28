@@ -2363,11 +2363,23 @@ async function onSubmit(e){
         }
     }
     
-    // --- NEW: ENSURE DECIPHERING STOPS ON ERROR/FINISH ---
+    // --- ENSURE DECIPHERING STOPS ON ERROR/FINISH ---
     if (isDecipheringTitle) {
         isDecipheringTitle = false;
         if(decipherInterval) clearInterval(decipherInterval);
-        loadSidebar(); // Refresh to remove the animation effect
+
+        // SAFETY NET: if the backend never sent back a real `data.title`
+        // (dropped connection, error path, etc), the chat would otherwise
+        // stay permanently titled "Calculating...". Fall back to a title
+        // derived from the user's own first message instead.
+        if (!currentChatTitle || currentChatTitle === "Calculating..." || currentChatTitle === "New Chat") {
+            const firstUserMsg = chatHistory.find(m => m.role === 'user');
+            const raw = (firstUserMsg && firstUserMsg.content ? firstUserMsg.content : "New Chat").trim();
+            const fallbackTitle = raw.split(/\s+/).slice(0, 6).join(" ").slice(0, 60) || "New Chat";
+            saveCurrentChat(fallbackTitle);
+        } else {
+            loadSidebar(); // Refresh to remove the animation effect
+        }
     }
     // -----------------------------------------------------
 
@@ -5339,11 +5351,22 @@ function initArchimediaObserver() {
 // Collapse/expand Archimedia panel
 function initArchimediaToggle() {
     const section = document.getElementById('archimediaSection');
+    const header = document.getElementById('archimediaToggle');
     if (!section) return;
 
-    // Always keep expanded — compact toggle removed
-    section.classList.remove('collapsed');
-    localStorage.removeItem('archimedia_collapsed');
+    // Restore saved preference. If the user has never touched it, default to
+    // COLLAPSED so the panel doesn't permanently crowd out Recent Chats.
+    const saved = localStorage.getItem('archimedia_collapsed');
+    const collapsed = saved === null ? true : saved === 'true';
+    section.classList.toggle('collapsed', collapsed);
+
+    if (header && !header.dataset.toggleBound) {
+        header.dataset.toggleBound = '1';
+        header.addEventListener('click', () => {
+            const isCollapsed = section.classList.toggle('collapsed');
+            localStorage.setItem('archimedia_collapsed', isCollapsed ? 'true' : 'false');
+        });
+    }
 }
 
 // Boot
