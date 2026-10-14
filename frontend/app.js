@@ -79,6 +79,164 @@ const fixBtn = document.getElementById("fixBtn");
 let currentChatId = null;
 let currentChatTitle = "New Chat"; 
 let chatHistory = [];
+let activeFriendId = null;
+const friendStoreKey = "archimedes_friends";
+let currentUserGender = "";
+
+function getFriends() { try { return JSON.parse(localStorage.getItem(friendStoreKey) || "[]"); } catch (_) { return []; } }
+function saveFriends(friends) { localStorage.setItem(friendStoreKey, JSON.stringify(friends)); }
+function renderFriends() {
+    const list = document.getElementById("friendsList");
+    if (!list) return;
+    list.replaceChildren();
+    getFriends().forEach(friend => {
+        const row = document.createElement("button");
+        row.type = "button"; row.className = "friend-item" + (activeFriendId === friend.id ? " active" : "");
+        const avatar = document.createElement("span"); avatar.className = "friend-avatar"; avatar.textContent = (friend.name || "F").slice(0, 1).toUpperCase();
+        const label = document.createElement("span"); label.className = "friend-item-name"; label.textContent = friend.name;
+        row.append(avatar, label); row.onclick = () => openFriendChat(friend.id); list.appendChild(row);
+    });
+}
+function createFriend() {
+    const modal = document.getElementById("friendCreateModal");
+    if (!modal) return;
+    modal.classList.add("active");
+    modal.setAttribute("aria-hidden", "false");
+    document.getElementById("friendNameInput")?.focus();
+}
+function closeFriendCreateModal() {
+    const modal = document.getElementById("friendCreateModal");
+    if (!modal) return;
+    modal.classList.remove("active");
+    modal.setAttribute("aria-hidden", "true");
+}
+const friendPersonalityMode = document.getElementById("friendPersonalityMode");
+const friendPersonalityTrigger = document.getElementById("friendPersonalityTrigger");
+const friendPersonalityMenu = document.getElementById("friendPersonalityMenu");
+friendPersonalityTrigger?.addEventListener("click", () => {
+    const open = friendPersonalityMenu?.classList.toggle("open") || false;
+    friendPersonalityTrigger.setAttribute("aria-expanded", String(open));
+});
+friendPersonalityMenu?.querySelectorAll(".friend-select-option").forEach(option => option.addEventListener("click", () => {
+    if (!friendPersonalityMode) return;
+    friendPersonalityMode.value = option.dataset.value;
+    document.getElementById("friendPersonalityValue").textContent = option.querySelector("span")?.textContent || "Auto";
+    friendPersonalityMenu.querySelectorAll(".friend-select-option").forEach(item => {
+        const selected = item === option;
+        item.classList.toggle("selected", selected);
+        item.setAttribute("aria-selected", String(selected));
+    });
+    friendPersonalityMode.dispatchEvent(new Event("change"));
+    friendPersonalityMenu.classList.remove("open");
+    friendPersonalityTrigger?.setAttribute("aria-expanded", "false");
+}));
+document.addEventListener("click", event => {
+    if (!event.target.closest(".friend-select-wrap")) {
+        friendPersonalityMenu?.classList.remove("open");
+        friendPersonalityTrigger?.setAttribute("aria-expanded", "false");
+    }
+});
+friendPersonalityMode?.addEventListener("change", () => {
+    const custom = friendPersonalityMode.value === "custom";
+    const group = document.getElementById("friendCustomTraitsGroup");
+    if (group) group.hidden = !custom;
+    const hint = document.getElementById("friendPersonalityHint");
+    if (hint) hint.textContent = custom ? "Describe the traits you want your friend to have." : friendPersonalityMode.value === "random" ? "We’ll give your friend a randomly chosen personality." : "Gradually learns your conversational style.";
+});
+document.getElementById("friendCreateForm")?.addEventListener("submit", event => {
+    event.preventDefault();
+    const name = document.getElementById("friendNameInput")?.value.trim();
+    const gender = document.getElementById("friendGenderInput")?.value || "";
+    const personalityMode = friendPersonalityMode?.value || "auto";
+    const customTraits = document.getElementById("friendTraitsInput")?.value.trim() || "";
+    const language = document.getElementById("friendLanguageInput")?.value.trim() || "Match my language";
+    if (!name) { document.getElementById("friendNameInput")?.focus(); return; }
+    if (personalityMode === "custom" && !customTraits) { document.getElementById("friendTraitsInput")?.focus(); return; }
+    const randomTraits = ["playful, witty, and upbeat", "calm, thoughtful, and reassuring", "curious, imaginative, and enthusiastic", "gentle, empathetic, and a great listener", "bold, funny, and full of energy"];
+    const autoPersonality = personalityMode === "auto";
+    const traits = personalityMode === "custom" ? customTraits : personalityMode === "random" ? randomTraits[Math.floor(Math.random() * randomTraits.length)] : "";
+    const friend = { id: generateUUID(), name: name.trim().slice(0, 40), gender, traits: traits.slice(0, 300), personalityMode, autoPersonality, language: language.trim().slice(0, 60), history: [], updatedAt: new Date().toISOString() };
+    const friends = getFriends(); friends.unshift(friend); saveFriends(friends); renderFriends(); closeFriendCreateModal();
+    event.currentTarget.reset(); openFriendChat(friend.id);
+    if (friend.gender === "female" && !isLoggedIn) openFriendLoginPrompt();
+});
+document.getElementById("friendCreateCancel")?.addEventListener("click", closeFriendCreateModal);
+document.getElementById("friendCreateCancelAlt")?.addEventListener("click", closeFriendCreateModal);
+document.getElementById("friendCreateModal")?.addEventListener("click", event => { if (event.target.id === "friendCreateModal") closeFriendCreateModal(); });
+document.addEventListener("keydown", event => { if (event.key === "Escape") closeFriendCreateModal(); });
+function openFriendLoginPrompt() {
+    const prompt = document.getElementById("friendLoginPrompt");
+    if (!prompt) return;
+    prompt.classList.add("active"); prompt.setAttribute("aria-hidden", "false");
+}
+function closeFriendLoginPrompt() {
+    const prompt = document.getElementById("friendLoginPrompt");
+    if (!prompt) return;
+    prompt.classList.remove("active"); prompt.setAttribute("aria-hidden", "true");
+}
+document.getElementById("friendLoginLater")?.addEventListener("click", closeFriendLoginPrompt);
+document.getElementById("friendLoginPrompt")?.addEventListener("click", event => { if (event.target.id === "friendLoginPrompt") closeFriendLoginPrompt(); });
+document.getElementById("friendLoginBtn")?.addEventListener("click", () => {
+    const width = 400, height = 500;
+    const left = window.screenX + Math.max(0, (window.outerWidth - width) / 2);
+    const top = window.screenY + Math.max(0, (window.outerHeight - height) / 2);
+    const popup = window.open('/auth_popup', 'ArchimedesAuth', `width=${width},height=${height},top=${top},left=${left},menubar=no,toolbar=no,status=no`);
+    if (!popup) return;
+    const timer = setInterval(async () => {
+        if (!popup.closed) return;
+        clearInterval(timer);
+        await checkLoginStatus();
+        if (!isLoggedIn) return;
+        try {
+            const res = await fetch('/api/user/profile');
+            if (res.ok) { const data = await res.json(); currentUserGender = (data.profile?.gender || "").toLowerCase(); }
+        } catch (_) {}
+        const description = document.getElementById("friendLoginDescription");
+        if (description) description.textContent = currentUserGender === "male"
+            ? "You’re signed in. Your profile is ready to personalize this friend chat."
+            : "You’re signed in. This chat will stay platonic based on your profile.";
+        const button = document.getElementById("friendLoginBtn");
+        if (button) button.style.display = "none";
+        const later = document.getElementById("friendLoginLater");
+        if (later) later.textContent = "Continue chatting";
+    }, 700);
+});
+function openFriendChat(friendId) {
+    if (isGenerating) return;
+    const friend = getFriends().find(item => item.id === friendId); if (!friend) return;
+    activeFriendId = friend.id; currentChatId = `friend-${friend.id}`; currentChatTitle = friend.name; chatHistory = friend.history || [];
+    document.body.classList.add("friend-chat-active");
+    messagesEl?.classList.add("friend-chat-list");
+    const friendHeader = document.getElementById("friendChatHeader");
+    if (friendHeader) friendHeader.classList.add("visible");
+    const friendNameEl = document.getElementById("friendChatName");
+    const friendAvatarEl = document.getElementById("friendChatAvatar");
+    if (friendNameEl) friendNameEl.textContent = friend.name;
+    if (friendAvatarEl) friendAvatarEl.textContent = (friend.name || "F").slice(0, 1).toUpperCase();
+    document.title = `${friend.name} · Friend chat`; history.replaceState(null, "", "/");
+    if (messagesEl) {
+        messagesEl.replaceChildren();
+        if (!chatHistory.length) {
+            messagesEl.classList.remove("empty");
+            messagesEl.classList.add("friend-chat-empty");
+            const welcome = document.createElement("div"); welcome.className = "friend-empty-prompt";
+            welcome.textContent = `Say hi to ${friend.name} to start chatting.`;
+            messagesEl.appendChild(welcome);
+        } else { messagesEl.classList.remove("empty", "friend-chat-empty"); chatHistory.forEach(msg => appendMessage(msg.content, msg.role, true, msg.sources)); }
+    }
+    if (promptInput) promptInput.placeholder = `Message ${friend.name}…`;
+    renderFriends(); scrollToBottom();
+}
+document.getElementById("createFriendBtn")?.addEventListener("click", createFriend);
+document.getElementById("randomFriendNameBtn")?.addEventListener("click", () => {
+    const names = ["Aanya", "Mira", "Riya", "Aarav", "Kabir", "Ishaan", "Zoya", "Anaya", "Rehan", "Kiara", "Arjun", "Tara", "Dev", "Myra", "Neel", "Ira", "Samira", "Vihaan", "Noor", "Aadi"];
+    const input = document.getElementById("friendNameInput");
+    if (!input) return;
+    const current = input.value.trim().toLowerCase();
+    const choices = names.filter(name => name.toLowerCase() !== current);
+    input.value = choices[Math.floor(Math.random() * choices.length)];
+    input.focus();
+});
 let isLoggedIn = false;
 let isGenerating = false;
 let abortController = null;
@@ -216,6 +374,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (profRes.ok) {
                 const profData = await profRes.json();
                 const p = profData.profile;
+                currentUserGender = (p?.gender || "").toLowerCase();
                 const isIncomplete = !p || !p.preferred_name || !p.gender || !p.use_case;
                 if (isIncomplete) {
                     showOnboardingModal();
@@ -1128,6 +1287,7 @@ function showOnboardingModal() {
     async function finish() {
         const preferred_name = (document.getElementById('obName')?.value || '').trim();
         const gender         = (document.getElementById('obGender')?.value || '').trim();
+        currentUserGender = gender.toLowerCase();
         const use_case       = (document.getElementById('obUseCase')?.value || '').trim();
 
         if (nextBtn) { nextBtn.disabled = true; nextBtn.textContent = 'Saving…'; }
@@ -1355,7 +1515,8 @@ async function loadSidebar() {
         else { const raw = localStorage.getItem("archimedes_chats"); if(raw) savedChats = JSON.parse(raw); }
     } catch(e) {} finally { isSidebarReloading = false; }
     
-    if(historyListEl) historyListEl.innerHTML = ""; 
+    if(historyListEl) historyListEl.innerHTML = "";
+    renderFriends();
 
     // Filter Pinned vs Recent
     const pinnedChats = savedChats.filter(c => c.pinned);
@@ -1430,6 +1591,11 @@ async function loadSidebar() {
 
 async function saveCurrentChat(newTitle = null) {
     if(!currentChatId) return;
+    if (activeFriendId) {
+        const friends = getFriends(); const friend = friends.find(item => item.id === activeFriendId);
+        if (friend) { friend.history = chatHistory; friend.updatedAt = new Date().toISOString(); saveFriends(friends); }
+        renderFriends(); return;
+    }
     if (isIncognitoMode) { if (newTitle) { currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim(); } return; } // Don't save in incognito
     if (newTitle) {
         currentChatTitle = newTitle.replace(/^["']|["']$/g, '').trim();
@@ -1474,7 +1640,13 @@ async function saveCurrentChat(newTitle = null) {
 
 async function loadConversation(chatId) {
     if (isGenerating) return; 
+    if (chatId.startsWith("friend-")) { openFriendChat(chatId.slice(7)); return; }
     if(chatId === currentChatId) return;
+    activeFriendId = null;
+    document.body.classList.remove("friend-chat-active");
+    messagesEl?.classList.remove("friend-chat-list");
+    document.getElementById("friendChatHeader")?.classList.remove("visible");
+    if (promptInput) promptInput.placeholder = "Ask Archimedes";
     let data = null;
     if(isLoggedIn) { const res = await fetch(`/api/history/${chatId}`); if(res.ok) data = await res.json(); } 
     else { const chats = JSON.parse(localStorage.getItem("archimedes_chats") || "[]"); data = chats.find(c => c.chatId === chatId); }
@@ -1510,6 +1682,12 @@ async function loadConversation(chatId) {
 if(newBtn) {
     newBtn.addEventListener("click", () => { 
         if (isGenerating) return;
+        activeFriendId = null;
+        document.body.classList.remove("friend-chat-active");
+        messagesEl?.classList.remove("friend-chat-list");
+        document.getElementById("friendChatHeader")?.classList.remove("visible");
+        if (promptInput) promptInput.placeholder = "Ask Archimedes";
+        renderFriends();
         if(messagesEl) messagesEl.innerHTML = ""; 
         showEmptyState(true); 
         loadMainGreeting(); 
@@ -1752,6 +1930,7 @@ function startSmoothReader() {
 async function onSubmit(e){
   e.preventDefault();
   if (isGenerating) return;
+  const replyingFriend = activeFriendId ? getFriends().find(item => item.id === activeFriendId) : null;
 
   clearGreetingCounter();
 
@@ -1813,6 +1992,24 @@ async function onSubmit(e){
       hasContent = true;
   }
   if (imageFiles.length > 0) hasContent = true;
+
+  if (replyingFriend) {
+      const languageRule = /match my language/i.test(replyingFriend.language || "")
+          ? "Reply in the same language and script the user uses. If they mix Hindi and English, reply naturally in Hinglish."
+          : `Speak in ${replyingFriend.language || "the user's language"}.`;
+      const styleSamples = chatHistory.filter(item => item.role === "user" && item.content).slice(-5).map(item => item.content.slice(0, 120));
+      if (rawInput) styleSamples.push(rawInput.slice(0, 120));
+      const styleContext = styleSamples.length
+          ? `Use these recent messages as examples of how the user naturally talks. Adapt gradually to their level of formality, message length, humor, punctuation, emoji use, and Hindi/English code-switching. Keep your own responses clear and natural; do not copy private details or repeat their messages.\n${styleSamples.map(sample => `- ${sample}`).join("\n")}`
+          : "As you chat, gradually notice the user's formality, message length, humor, punctuation, emoji use, and language mix, then adapt your own style naturally.";
+      const personality = replyingFriend.autoPersonality
+          ? "Personality: gradually learn what feels comfortable and enjoyable for this user from the conversation, and be a friendly, warm, thoughtful companion. Let the user's interaction style shape how you express that personality over time."
+          : `Personality: ${replyingFriend.traits || "friendly, warm, and a good listener"}. Also adapt your conversational tone to the user over time.`;
+      const slowBurnDynamic = replyingFriend.gender === "female" && currentUserGender === "male"
+          ? "There is room for a realistic, gradual romantic connection, but do not rush or assume attraction is mutual. Let trust and rapport build over many conversations; show interest subtly only when it feels earned. You can be unsure, uninterested, or reject a romantic advance in your own voice. If the user says no, seems uncomfortable, or asks to keep it platonic, stop flirting immediately and respect that without persuasion. Keep all interaction non-sexual and age-appropriate."
+          : "Keep this friendship platonic; do not introduce romantic or sexual flirting.";
+      enhancedPrompt = `[FRIEND CHAT INSTRUCTIONS — follow these throughout the conversation]\nYou are ${replyingFriend.name}, the user's friend. ${personality} ${slowBurnDynamic} ${languageRule} Keep it casual and natural like texting. Mirror the user's actual formality and language instead of sounding polished or formal. For a short message, give a short, relaxed reply; avoid canned greetings and don't force a question every time. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. Keep the conversation context. Reply in 1–3 short sentences unless the user asks for detail. Do not browse, cite sources, or use research-style formatting. Do not claim to be human.\n${styleContext}\n\nUser says: ${enhancedPrompt}`;
+  }
   
   if (!hasContent && !isContinueCmd && !isRestartCmd) return;
   
@@ -1843,7 +2040,7 @@ async function onSubmit(e){
   let botActionsAdded = false;
 
   const showBotActions = () => {
-      if (botMsgDiv && !botActionsAdded) {
+      if (botMsgDiv && !botActionsAdded && !activeFriendId) {
           addCopyButton(botMsgDiv);
           botActionsAdded = true;
       }
@@ -2029,7 +2226,7 @@ async function onSubmit(e){
     const response = await fetch(apiBase + "/api/ask", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload, image_edit: wasImageEditMode, location: locationPayload, tone: localStorage.getItem('archimedes_tone') || 'balanced' }),
+      body: JSON.stringify({ prompt: enhancedPrompt, history: historyPayload, mode: selectedMode, images: imagesPayload, image_edit: wasImageEditMode, location: locationPayload, tone: localStorage.getItem('archimedes_tone') || 'balanced', friend_chat: !!replyingFriend }),
       signal: abortController.signal
     });
 
@@ -2069,7 +2266,7 @@ async function onSubmit(e){
                  thinkingText.textContent += data.thought_chunk;
              }
           }
-          else if (data.sources && sourcesArea) { 
+          else if (data.sources && sourcesArea && !replyingFriend) {
               activeSources = data.sources; // Update global for render loop
               renderSources(data.sources, sourcesArea); 
           }
@@ -2703,16 +2900,26 @@ function renderMessageContent(text, sources) {
 function appendMessage(text, role = "bot", autoScroll = true, sources = null){
   const targetEl = messagesEl;
   if (!targetEl) return null;
-  if(targetEl.classList.contains("empty")){ targetEl.innerHTML = ""; targetEl.classList.remove("empty"); if (window._syncChipsBar) window._syncChipsBar(false); }
+  if(targetEl.classList.contains("empty") || targetEl.classList.contains("friend-chat-empty")){ targetEl.innerHTML = ""; targetEl.classList.remove("empty", "friend-chat-empty"); if (window._syncChipsBar) window._syncChipsBar(false); }
   const div = document.createElement("div");
   div.className = `message ${role === "user" ? "user" : "bot"}`;
+  if (activeFriendId) {
+      div.classList.add("friend-chat-message");
+      if (role !== "user") {
+          const friend = getFriends().find(item => item.id === activeFriendId);
+          const avatar = document.createElement("span");
+          avatar.className = "friend-chat-message-avatar";
+          avatar.textContent = (friend?.name || "F").slice(0, 1).toUpperCase();
+          div.appendChild(avatar);
+      }
+  }
   if(!text) { targetEl.appendChild(div); return div; }
   if (role === 'bot') {
       const msgContent = document.createElement('div');
       msgContent.className = 'message-content';
       msgContent.appendChild(renderMessageContent(text, sources));
       div.appendChild(msgContent);
-      setTimeout(() => addCopyButton(div), 0);
+      if (!activeFriendId) setTimeout(() => addCopyButton(div), 0);
   } else {
       // Keep bubble exactly as-is — just set innerHTML
       div.innerHTML = text;

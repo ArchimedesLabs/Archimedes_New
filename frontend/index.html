@@ -151,6 +151,8 @@
           Content Ideas
         </button>
 
+        <div class="friend-section-head"><div class="history-label">Your Friends</div><button id="createFriendBtn" class="friend-create-btn" type="button" title="Create a friend">+</button></div>
+        <div id="friendsList" class="friends-list"></div>
         <div id="sidebarLabel" class="history-label" style="font-size: 11px; font-weight: 600; color: #8e8ea0; text-transform: uppercase; letter-spacing: 1px; margin: 15px 0 5px 4px;">Recent Chats</div>
         
         <div id="historyList" class="history-list"></div>
@@ -261,6 +263,10 @@
       </div>
 
       <section id="chatArea" class="chat-area">
+  <div id="friendChatHeader" class="friend-chat-header" aria-live="polite">
+    <div id="friendChatAvatar" class="friend-chat-header-avatar"></div>
+    <div class="friend-chat-header-copy"><div id="friendChatName" class="friend-chat-name"></div><div class="friend-chat-presence"><span></span> Your friend</div></div>
+  </div>
   <!-- INCOGNITO BANNER -->
   <div id="incognitoBanner" class="incognito-banner" style="display:none;">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1535,6 +1541,53 @@
         <button id="coffeeOpenAppBtn" class="btn primary coffee-action-btn">Open in UPI app</button>
       </div>
       <div class="coffee-note" id="coffeeNote">Scan the QR on your phone or use the buttons above.</div>
+    </div>
+  </div>
+
+  <div id="friendCreateModal" class="friend-modal" aria-hidden="true">
+    <div class="friend-modal-backdrop"></div>
+    <form id="friendCreateForm" class="friend-modal-card" role="dialog" aria-modal="true" aria-labelledby="friendModalTitle">
+      <div class="friend-modal-heading">
+        <div><h2 id="friendModalTitle">Create a friend</h2><p>Shape a chat that feels comfortable to you.</p></div>
+        <button type="button" id="friendCreateCancel" class="friend-modal-close" aria-label="Close">&times;</button>
+      </div>
+      <label class="friend-field-label" for="friendNameInput">Name</label>
+      <div class="friend-name-row"><input id="friendNameInput" class="friend-field" maxlength="40" required autocomplete="off"><button type="button" id="randomFriendNameBtn" class="friend-dice-btn" aria-label="Generate a random friend name" title="Generate a random name">🎲</button></div>
+      <label class="friend-field-label" for="friendGenderInput">Friend's gender</label>
+      <select id="friendGenderInput" class="friend-field friend-gender-select">
+        <option value="">Choose gender</option>
+        <option value="female">Girl / woman</option>
+        <option value="male">Boy / man</option>
+        <option value="non-binary">Non-binary</option>
+      </select>
+      <label class="friend-field-label" for="friendPersonalityMode">Personality</label>
+      <select id="friendPersonalityMode" class="friend-mode-native" tabindex="-1" aria-hidden="true">
+        <option value="auto" selected>Auto</option><option value="random">Random</option><option value="custom">Custom</option>
+      </select>
+      <div class="friend-select-wrap">
+        <button id="friendPersonalityTrigger" class="friend-field friend-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><span id="friendPersonalityValue">Auto</span><svg class="friend-select-chevron" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div id="friendPersonalityMenu" class="friend-select-menu" role="listbox" aria-label="Personality">
+          <button type="button" class="friend-select-option selected" role="option" aria-selected="true" data-value="auto"><span>Auto</span><span class="friend-select-check">✓</span></button>
+          <button type="button" class="friend-select-option" role="option" aria-selected="false" data-value="random"><span>Random</span><span class="friend-select-check">✓</span></button>
+          <button type="button" class="friend-select-option" role="option" aria-selected="false" data-value="custom"><span>Custom</span><span class="friend-select-check">✓</span></button>
+        </div>
+      </div>
+      <div id="friendPersonalityHint" class="friend-field-hint">Gradually learns your conversational style.</div>
+      <div id="friendCustomTraitsGroup" hidden>
+        <label class="friend-field-label" for="friendTraitsInput">Personality traits</label>
+        <textarea id="friendTraitsInput" class="friend-field friend-field-textarea" maxlength="300" placeholder="Describe their personality…" rows="3"></textarea>
+      </div>
+      <label class="friend-field-label" for="friendLanguageInput">Language</label>
+      <input id="friendLanguageInput" class="friend-field" maxlength="60" value="Match my language" placeholder="Hinglish, Hindi, English…" autocomplete="off">
+      <div class="friend-modal-actions"><button type="button" id="friendCreateCancelAlt" class="friend-modal-secondary">Cancel</button><button type="submit" class="friend-modal-primary">Create friend</button></div>
+    </form>
+  </div>
+
+  <div id="friendLoginPrompt" class="friend-modal friend-login-prompt" aria-hidden="true">
+    <div class="friend-modal-backdrop"></div>
+    <div class="friend-modal-card" role="dialog" aria-modal="true" aria-labelledby="friendLoginTitle">
+      <div class="friend-modal-heading"><div><h2 id="friendLoginTitle">Sign in to personalize this chat</h2><p id="friendLoginDescription">Sign in to use your profile for the slow-burn dynamic. You can still chat as friends without signing in.</p></div></div>
+      <div class="friend-modal-actions"><button type="button" id="friendLoginLater" class="friend-modal-secondary">Maybe later</button><button type="button" id="friendLoginBtn" class="friend-modal-primary">Sign in</button></div>
     </div>
   </div>
 

@@ -681,6 +681,9 @@ def ask():
         images = []
     images = [img for img in images if isinstance(img, str) and img.strip()]
     image_edit = data.get("image_edit", False)
+    friend_chat = data.get("friend_chat", False) is True
+    if friend_chat:
+        mode = "momentum"
     tone = data.get("tone", "balanced")
 
     if not user_prompt and not images: return jsonify({"error": "Empty prompt"}), 400
@@ -733,7 +736,8 @@ def ask():
                 raw_history=history,
                 location_data=location_data,
                 image_edit=image_edit,
-                tone=tone
+                tone=tone,
+                friend_chat=friend_chat
             ):
                 if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"

@@ -1108,7 +1108,7 @@ class ArchimedesEngine:
         except Exception as e:
             raise RuntimeError(f"Failed parsing OpenAI response: {e}")
 
-    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False, tone="balanced"):
+    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False, tone="balanced", friend_chat=False):
         """
         Main generator function that streams the AI response with FAILOVER support.
         """
@@ -1126,7 +1126,7 @@ class ArchimedesEngine:
             # AI image generators corrupt this text.  We generate a styled HTML card
             # via the LLM instead — perfect typography, zero garbling.
             raw_query_for_detection = user_prompt.split("\n\nFile:")[0].strip()
-            if not images and self._is_card_design_request(raw_query_for_detection):
+            if not friend_chat and not images and self._is_card_design_request(raw_query_for_detection):
                 yield json.dumps({"status": "Designing Your Card ✨"}) + "\n"
                 card_system = (
                     "You are an expert HTML/CSS designer specialising in beautiful invitation cards, "
@@ -1171,7 +1171,7 @@ class ArchimedesEngine:
 
             # --- VIDEO GENERATION INTERCEPT ---
             # fal.ai (FAL_KEY) first, then Pollinations (rotated POLLINATIONS_API_KEY*) as fallback.
-            if not images and self._is_video_request(raw_query_for_detection):
+            if not friend_chat and not images and self._is_video_request(raw_query_for_detection):
                 has_fal = bool(os.environ.get("FAL_KEY"))
                 has_poll = bool(self.pollinations_keys)
                 if not has_fal and not has_poll:
@@ -1220,7 +1220,7 @@ class ArchimedesEngine:
             # appended file blocks) for image intent. Scanning the full prompt would
             # cause false positives when the user attaches code files that happen to
             # contain image-related strings (e.g. uploading Archimedes.py itself).
-            if not images and self._is_image_request(raw_query_for_detection):
+            if not friend_chat and not images and self._is_image_request(raw_query_for_detection):
                 yield json.dumps({"status": "Painting Pixels"}) + "\n"
                 # Strip common prefixes to extract the core image description
                 clean_prompt = raw_query_for_detection.strip()
@@ -1748,13 +1748,17 @@ class ArchimedesEngine:
                     perform_search = False  # Handled manually above
 
                 else:
-                    perform_search = self._should_search(user_prompt)
+                    perform_search = False if friend_chat else self._should_search(user_prompt)
 
                     # --- SMART FILE-CONTEXT DETECTION ---
                     # If the user attached code/text files, pre-bias to coder model.
                     # This prevents the router from mis-routing file-improvement tasks.
                     has_attached_files = "\n\nFile:" in user_prompt
-                    if has_attached_files:
+                    if friend_chat:
+                        # Friend chats should feel immediate and conversational: skip routing and web search.
+                        target_model = self.models.get("talk", self.models["default"])
+                        perform_search = False
+                    elif has_attached_files:
                         # Files attached → always use coder, regardless of mode.
                         # This must NOT be overridden by momentum/precision below.
                         target_model = self.models["coder"]
@@ -2016,6 +2020,17 @@ class ArchimedesEngine:
                     "9. NEVER generate, suggest, or reference image generation or image URLs. "
                     "Design improvements mean CSS/HTML/JS changes only.\n"
                     "10. Wrap each file output in the correct language code block, e.g. ```python or ```javascript."
+                )
+
+            if friend_chat:
+                system_msg = (
+                    "You are chatting as the user's friend. Keep it casual, relaxed, and natural, like an actual text conversation. "
+                    "Match the user's language, script, and level of formality; if they write Roman Hindi or Hinglish, reply naturally in Roman Hindi/Hinglish too. "
+                    "For short messages like 'hi' or 'badiya', answer briefly and casually instead of using a polished greeting or a customer-service follow-up. "
+                    "Avoid formal or literary phrasing, scripted enthusiasm, generic lines like 'How is your day going?', and translations that sound stiff. "
+                    "Don't force a question into every reply. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. "
+                    "No headings, bullets, citations, research, or assistant-style preambles unless the user asks for that format. "
+                    "Be warm and attentive without pretending to have real-world experiences or a human identity."
                 )
 
             # --- RESTRUCTURE PROMPT WHEN FILES ARE ATTACHED ---
