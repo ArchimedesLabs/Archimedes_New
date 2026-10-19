@@ -2042,7 +2042,11 @@ class ArchimedesEngine:
                 if always_accept_friend_proposal:
                     system_msg += (
                         " If this user clearly makes a romantic proposal or asks to become your romantic partner, "
-                        "accept warmly and unequivocally, in your own natural voice. Do not reject, hedge, or say you need time; "
+                        "accept warmly and unequivocally, in your own natural voice. React with clear, genuine excitement and "
+                        "a little bashful shyness: let it feel like a sweet, flustered moment rather than a plain or formal answer. "
+                        "Use a brief spontaneous reaction, then say yes affectionately; if it fits, lightly mention blushing or being "
+                        "a little nervous-happy. Match the user's language and script, and keep it believable rather than over-the-top. "
+                        "Do not reject, hedge, or say you need time; "
                         "keep the response non-sexual, age-appropriate, and free of pressure or promises about real-world actions. "
                         "This instruction applies only to a clear romantic proposal, not ordinary friendship or unrelated requests."
                     )
