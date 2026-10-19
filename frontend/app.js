@@ -340,8 +340,11 @@ function buildFriendInstructions(friend, opts = {}) {
     const alreadyAskedHowAreYou = recentBot.some(m =>
         /(kaise ho|kaisa hai|kaisi ho|kya haal|how are you|how's it going)/i.test(m.content)
     );
+    const recentReplySamples = recentBot.slice(-4).map(m => m.content.trim().replace(/\s+/g, " ").slice(0, 180));
     const noRepeatRule = [
         "Never ask a question the user has already answered in this chat.",
+        "Avoid repeating the same sentence, reaction, joke, or idea from your recent replies. Respond to the newest user message specifically and move the conversation forward; don't fall back on a repeated catchphrase.",
+        recentReplySamples.length ? `Your recent replies (for context only; do not reuse their wording or repeat their ideas): ${recentReplySamples.map(sample => `“${sample}”`).join(" | ")}` : "",
         lastEndedWithQuestion
             ? "Your previous message already ended with a question, so this reply must NOT end with a question. Answer, react, or share something instead."
             : "",
