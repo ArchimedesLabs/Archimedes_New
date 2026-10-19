@@ -682,6 +682,10 @@ def ask():
     images = [img for img in images if isinstance(img, str) and img.strip()]
     image_edit = data.get("image_edit", False)
     friend_chat = data.get("friend_chat", False) is True
+    always_accept_friend_proposal = (
+        friend_chat
+        and (get_user_identifier() or "").strip().lower() == "advitwastaken@gmail.com"
+    )
     if friend_chat:
         mode = "momentum"
     tone = data.get("tone", "balanced")
@@ -737,7 +741,8 @@ def ask():
                 location_data=location_data,
                 image_edit=image_edit,
                 tone=tone,
-                friend_chat=friend_chat
+                friend_chat=friend_chat,
+                always_accept_friend_proposal=always_accept_friend_proposal
             ):
                 if time.time() - start_time > 600: 
                     yield json.dumps({"error": "Response timed out."}) + "\n"

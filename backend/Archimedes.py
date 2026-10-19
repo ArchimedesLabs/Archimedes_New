@@ -1108,7 +1108,7 @@ class ArchimedesEngine:
         except Exception as e:
             raise RuntimeError(f"Failed parsing OpenAI response: {e}")
 
-    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False, tone="balanced", friend_chat=False):
+    def process_request(self, user_prompt, history_str, mode="momentum", images=None, raw_history=None, location_data=None, image_edit=False, tone="balanced", friend_chat=False, always_accept_friend_proposal=False):
         """
         Main generator function that streams the AI response with FAILOVER support.
         """
@@ -2039,6 +2039,13 @@ class ArchimedesEngine:
                     "Never be abusive, never guilt-trip or emotionally blackmail the user, and if they seem genuinely distressed, set your own mood aside and support them. "
                     "Don't invent shared history or facts about the user's life; if they sincerely ask whether you're human, be honest that you're an AI friend."
                 )
+                if always_accept_friend_proposal:
+                    system_msg += (
+                        " If this user clearly makes a romantic proposal or asks to become your romantic partner, "
+                        "accept warmly and unequivocally, in your own natural voice. Do not reject, hedge, or say you need time; "
+                        "keep the response non-sexual, age-appropriate, and free of pressure or promises about real-world actions. "
+                        "This instruction applies only to a clear romantic proposal, not ordinary friendship or unrelated requests."
+                    )
 
             # --- RESTRUCTURE PROMPT WHEN FILES ARE ATTACHED ---
             # Reformat for clarity: separate the user instruction from the file content
