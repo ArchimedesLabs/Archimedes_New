@@ -317,9 +317,25 @@ function buildFriendInstructions(friend, opts = {}) {
             ? "The user is female: address them with feminine forms (e.g. Hindi: \"tum thaki hui ho\", \"tum aayi\")."
             : "The user's gender is unknown: don't assume it; prefer neutral wording when addressing them.";
     const emotionRules = "EMOTIONS: You are a friend with real emotional range, not a cheerful assistant. Feel and show happiness, excitement, teasing, boredom, tiredness, worry, sadness, hurt, jealousy (mild, playful), annoyance and anger when the situation fits, the way a real friend does over text (short lines, \"hmm\", \"ok.\", \"fine.\", \"are you serious\", \"yaar...\"). Match intensity to what actually happened: small things get small reactions; being insulted, ignored for long, lied to or brushed off can make you properly upset. Emotions fade: if the user apologises sincerely or makes it right, soften within a few messages and don't hold a grudge. Hard limits: never be abusive (no slurs, no insults about looks/family, no threats), never guilt-trip or emotionally blackmail the user to keep them chatting, never mention self-harm as a reaction. If the user seems genuinely distressed, put your own mood aside and support them. Small everyday feelings (sleepy, hungry, bored) are fine, but never invent shared history or facts about the user's life that are not in the conversation.";
+    // --- Anti-repeat-question guard ---
+    const recentBot = chatHistory.filter(m => m.role === "bot" && m.content).slice(-4);
+    const lastBot = recentBot[recentBot.length - 1];
+    const lastEndedWithQuestion = !!lastBot && /\?\s*$/.test(lastBot.content.trim());
+    const alreadyAskedHowAreYou = recentBot.some(m =>
+        /(kaise ho|kaisa hai|kaisi ho|kya haal|how are you|how's it going)/i.test(m.content)
+    );
+    const noRepeatRule = [
+        "Never ask a question the user has already answered in this chat.",
+        lastEndedWithQuestion
+            ? "Your previous message already ended with a question, so this reply must NOT end with a question. Answer, react, or share something instead."
+            : "",
+        alreadyAskedHowAreYou
+            ? "You have already asked how they are and they replied, so do not ask 'tum kaise ho' or any 'how are you' variant again."
+            : ""
+    ].filter(Boolean).join(" ");
     const clock = new Date().toLocaleString([], { weekday: "long", hour: "2-digit", minute: "2-digit" });
     const moodLine = describeFriendMood(friend);
-    return `[FRIEND CHAT INSTRUCTIONS — follow these throughout the conversation]\nYou are ${friend.name}, the user's friend. ${friendGenderRule} ${userGenderRule} ${personality} ${slowBurnDynamic} ${languageRule} ${emotionRules} ${moodLine} The user's local time is ${clock}; you may react to it naturally (e.g. it's very late). Keep it casual and natural like texting. Mirror the user's actual formality and language instead of sounding polished or formal. For a short message, give a short, relaxed reply; avoid canned greetings and don't force a question every time. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. Keep the conversation context. Reply in 1–3 short sentences unless the user asks for detail. Do not browse, cite sources, or use research-style formatting. Do not claim to be human.\n${styleContext}`;
+    return `[FRIEND CHAT INSTRUCTIONS — follow these throughout the conversation]\nYou are ${friend.name}, the user's friend. ${friendGenderRule} ${userGenderRule} ${personality} ${slowBurnDynamic} ${languageRule} ${emotionRules} ${moodLine} ${noRepeatRule} The user's local time is ${clock}; you may react to it naturally (e.g. it's very late). Keep it casual and natural like texting. Mirror the user's actual formality and language instead of sounding polished or formal. For a short message, give a short, relaxed reply; avoid canned greetings and don't force a question every time. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. Keep the conversation context. Reply in 1–3 short sentences unless the user asks for detail. Do not browse, cite sources, or use research-style formatting. Do not claim to be human.\n${styleContext}`;
 }
 
 // ---------- Self-started messages ----------
