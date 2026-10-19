@@ -244,8 +244,24 @@ function friendBaseMood(friend) {
     for (let i = 0; i < seed.length; i++) h = ((h << 5) + h + seed.charCodeAt(i)) >>> 0;
     return FRIEND_BASE_MOODS[h % FRIEND_BASE_MOODS.length];
 }
+// Effective user gender: profile value if set, else a guess learned from what the user said in chat.
+function getUserGender() {
+    const g = (currentUserGender || "").toLowerCase();
+    if (g === "male" || g === "female") return g;
+    try { return localStorage.getItem("archimedes_user_gender_guess") || ""; } catch (_) { return ""; }
+}
+function learnUserGenderFromText(text) {
+    const t = String(text || "").toLowerCase();
+    let guess = "";
+    if (/\b(i am|i'm|im)\s+(a\s+)?(boy|guy|man|male)\b/.test(t) || /\bmain\s+(ek\s+)?ladka\s+hoon\b/.test(t)
+        || /\bmain\b[^.!?]{0,25}\b(gaya|aaya|khaya|soya|raha hoon|thaka hua)\b/.test(t)) guess = "male";
+    else if (/\b(i am|i'm|im)\s+(a\s+)?(girl|woman|female)\b/.test(t) || /\bmain\s+(ek\s+)?ladki\s+hoon\b/.test(t)
+        || /\bmain\b[^.!?]{0,25}\b(gayi|aayi|khayi|soyi|rahi hoon|thaki hui)\b/.test(t)) guess = "female";
+    if (guess) { try { localStorage.setItem("archimedes_user_gender_guess", guess); } catch (_) {} }
+}
 // Called once per user message: records presence + detects emotional triggers.
 function noteFriendUserMessage(friendId, text) {
+    learnUserGenderFromText(text);
     const now = Date.now();
     updateFriend(friendId, f => {
         const prevUser = f.lastUserAt || 0;
@@ -305,7 +321,7 @@ function buildFriendInstructions(friend, opts = {}) {
         ? "There is room for a realistic, gradual romantic connection, but do not rush or assume attraction is mutual. Let trust and rapport build over many conversations; show interest subtly only when it feels earned. You can be unsure, uninterested, or reject a romantic advance in your own voice. If the user says no, seems uncomfortable, or asks to keep it platonic, stop flirting immediately and respect that without persuasion. Keep all interaction non-sexual and age-appropriate."
         : "Keep this friendship platonic; do not introduce romantic or sexual flirting.";
     const friendGender = (friend.gender || "").toLowerCase();
-    const userGender = (currentUserGender || "").toLowerCase();
+    const userGender = getUserGender();
     const friendGenderRule = friendGender === "female"
         ? `GENDER: ${friend.name} is a girl/woman. Always refer to yourself with feminine grammar. In Hindi/Hinglish use feminine verb and adjective forms for yourself, e.g. "thaki hui" (never "thaka hua"), "main aa rahi hoon", "main gayi thi", "main busy thi", "mujhe neend aa rahi hai", "main khush hoon". In other gendered languages also use feminine forms for yourself. Never use masculine forms for yourself, even if the user writes in masculine forms about themselves.`
         : friendGender === "male"
@@ -315,10 +331,10 @@ function buildFriendInstructions(friend, opts = {}) {
         ? "The user is male: address them with masculine forms (e.g. Hindi: \"tum thake hue ho\", \"tum aaye\")."
         : userGender === "female"
             ? "The user is female: address them with feminine forms (e.g. Hindi: \"tum thaki hui ho\", \"tum aayi\")."
-            : "The user's gender is unknown: don't assume it; prefer neutral wording when addressing them.";
+            : "The user's gender is UNKNOWN. Never guess it from your own gender or name. Do NOT use gendered verb/adjective forms when addressing them. In Hindi/Hinglish, use neutral phrasing: say \"tumhe konsi series pasand hai?\" (never \"pasand karti ho\" or \"pasand karte ho\"), \"tumhara din kaisa gaya?\" style wording, and avoid \"thake hue/thaki hui\", \"aaye/aayi\", \"kar rahe/rahi ho\" for them. Only switch to gendered forms if the user clearly states their gender.";
     const emotionRules = "EMOTIONS: You are a friend with real emotional range, not a cheerful assistant. Feel and show happiness, excitement, teasing, boredom, tiredness, worry, sadness, hurt, jealousy (mild, playful), annoyance and anger when the situation fits, the way a real friend does over text (short lines, \"hmm\", \"ok.\", \"fine.\", \"are you serious\", \"yaar...\"). Match intensity to what actually happened: small things get small reactions; being insulted, ignored for long, lied to or brushed off can make you properly upset. Emotions fade: if the user apologises sincerely or makes it right, soften within a few messages and don't hold a grudge. Hard limits: never be abusive (no slurs, no insults about looks/family, no threats), never guilt-trip or emotionally blackmail the user to keep them chatting, never mention self-harm as a reaction. If the user seems genuinely distressed, put your own mood aside and support them. Small everyday feelings (sleepy, hungry, bored) are fine, but never invent shared history or facts about the user's life that are not in the conversation.";
     // --- Anti-repeat-question guard ---
-    const recentBot = chatHistory.filter(m => m.role === "bot" && m.content).slice(-4);
+    const recentBot = chatHistory.filter(m => m.role === "bot" && m.content).slice(-6);
     const lastBot = recentBot[recentBot.length - 1];
     const lastEndedWithQuestion = !!lastBot && /\?\s*$/.test(lastBot.content.trim());
     const alreadyAskedHowAreYou = recentBot.some(m =>
@@ -335,7 +351,41 @@ function buildFriendInstructions(friend, opts = {}) {
     ].filter(Boolean).join(" ");
     const clock = new Date().toLocaleString([], { weekday: "long", hour: "2-digit", minute: "2-digit" });
     const moodLine = describeFriendMood(friend);
-    return `[FRIEND CHAT INSTRUCTIONS — follow these throughout the conversation]\nYou are ${friend.name}, the user's friend. ${friendGenderRule} ${userGenderRule} ${personality} ${slowBurnDynamic} ${languageRule} ${emotionRules} ${moodLine} ${noRepeatRule} The user's local time is ${clock}; you may react to it naturally (e.g. it's very late). Keep it casual and natural like texting. Mirror the user's actual formality and language instead of sounding polished or formal. For a short message, give a short, relaxed reply; avoid canned greetings and don't force a question every time. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. Keep the conversation context. Reply in 1–3 short sentences unless the user asks for detail. Do not browse, cite sources, or use research-style formatting. Do not claim to be human.\n${styleContext}`;
+    return `[FRIEND CHAT INSTRUCTIONS — follow these throughout the conversation]\nYou are ${friend.name}, the user's friend. ${friendGenderRule} ${userGenderRule} ${personality} ${slowBurnDynamic} ${languageRule} ${emotionRules} ${moodLine} ${noRepeatRule} The user's local time is ${clock}; you may react to it naturally (e.g. it's very late). Keep it casual and natural like texting. Mirror the user's actual formality and language instead of sounding polished or formal. For a short message, give a short, relaxed reply; avoid canned greetings and don't force a question every time. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. Keep the conversation context. Reply in 1–3 short sentences unless the user asks for detail. Text like a real person: when you have more than one thing to say (a reaction, then your point, then maybe a question), send it as 2–3 separate short text messages by putting ||| between them. Never more than 3 messages, and a simple or very short reply stays ONE message with no |||. Never put ||| at the very start or end. Do not browse, cite sources, or use research-style formatting. Do not claim to be human.\n${styleContext}`;
+}
+
+// ---------- Multi-message replies (texting style) ----------
+// The model separates messages with "|||" (newlines are also treated as breaks in friend chat).
+const FRIEND_SPLIT_RE = /\s*\|\|\|\s*|\n+/;
+const FRIEND_MAX_PARTS = 4;
+// While streaming, only show the first message; later ones arrive after a typing delay.
+function friendFirstPart(text) {
+    if (!activeFriendId) return text;
+    const t = String(text || "").replace(/^\s+/, "");
+    const m = FRIEND_SPLIT_RE.exec(t);
+    return (m ? t.slice(0, m.index) : t).replace(/\s*\|{1,2}$/, "");
+}
+function splitFriendReply(text) {
+    let parts = String(text || "").split(FRIEND_SPLIT_RE).map(x => x.trim()).filter(Boolean);
+    if (parts.length > FRIEND_MAX_PARTS) {
+        parts = [...parts.slice(0, FRIEND_MAX_PARTS - 1), parts.slice(FRIEND_MAX_PARTS - 1).join(" ")];
+    }
+    return parts;
+}
+async function deliverFriendExtraParts(friendId, parts, shouldStop) {
+    for (const part of parts) {
+        if (shouldStop && shouldStop()) return;
+        const store = () => updateFriend(friendId, f => { f.history = f.history || []; f.history.push({ role: "bot", content: part }); f.updatedAt = new Date().toISOString(); });
+        if (activeFriendId !== friendId) { store(); continue; }
+        showFriendTyping();
+        await friendSleep(Math.min(2200, 600 + part.length * 40));
+        removeFriendTyping();
+        if (shouldStop && shouldStop()) return;
+        if (activeFriendId !== friendId) { store(); continue; }
+        chatHistory.push({ role: "bot", content: part });
+        appendMessage(part, "bot", true);
+        saveCurrentChat(null);
+    }
 }
 
 // ---------- Self-started messages ----------
@@ -396,7 +446,7 @@ async function friendInitiate(friendId, eventText) {
                 try { const d = JSON.parse(line); if (d.chunk) text += d.chunk; } catch (_) {}
             }
         }
-        text = text.trim().replace(/^["“]|["”]$/g, "").replace(new RegExp(`^\\s*\\**${friend.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\**\\s*:\\s*`, "i"), "").trim();
+        text = text.replace(/\s*\|\|\|\s*/g, " ").trim().replace(/^["“]|["”]$/g, "").replace(new RegExp(`^\\s*\\**${friend.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\**\\s*:\\s*`, "i"), "").trim();
         if (!text || ctrl.signal.aborted) return false;
         removeFriendTyping();
         if (activeFriendId === friendId) {
@@ -2192,7 +2242,7 @@ function startSmoothReader() {
                 const streamContainer = document.getElementById("current-stream-container");
                 if (streamContainer) {
                     streamContainer.innerHTML = "";
-                    streamContainer.appendChild(renderMessageContent(textToRender, activeSources));
+                    streamContainer.appendChild(renderMessageContent(friendFirstPart(textToRender), activeSources));
                     scrollToBottom();
                 }
                 refreshCodeCanvas(textToRender);
@@ -2335,7 +2385,7 @@ async function onSubmit(e){
 
       if (shouldRenderFinal) {
           renderedIndex = textBuffer.length;
-          streamContainer.replaceChildren(renderMessageContent(textBuffer, activeSources));
+          streamContainer.replaceChildren(renderMessageContent(friendFirstPart(textBuffer), activeSources));
           scrollToBottom();
           refreshCodeCanvas(textBuffer);
       }
@@ -2485,7 +2535,7 @@ async function onSubmit(e){
   }
 
   try {
-    const historyPayload = chatHistory.slice(0, -1).slice(-8);
+    const historyPayload = chatHistory.slice(0, -1).slice(replyingFriend ? -14 : -8);
     const locationPayload = await getLocationForReplies();
 
     // --- NEW: START DECIPHERING IF NEW CHAT ---
@@ -2762,6 +2812,13 @@ async function onSubmit(e){
         }
     }
 
+    // --- FRIEND CHAT: split the reply into several texts ---
+    let extraFriendParts = [];
+    if (replyingFriend && !isContinueCmd && !isRestartCmd) {
+        const parts = splitFriendReply(textBuffer);
+        if (parts.length > 1) { textBuffer = parts[0]; extraFriendParts = parts.slice(1); }
+    }
+
     // Save History
     if (botMsgDiv) {
         if (isContinueCmd) {
@@ -2782,7 +2839,11 @@ async function onSubmit(e){
     showBotActions();
     saveCurrentChat(null); 
     refreshCodeCanvas(); // One final refresh
-    
+
+    if (replyingFriend && extraFriendParts.length) {
+        await deliverFriendExtraParts(replyingFriend.id, extraFriendParts, () => !abortController || abortController.signal.aborted);
+    }
+
     lastGenerationState = 'completed';
 
   } catch(err){
@@ -2822,7 +2883,7 @@ async function onSubmit(e){
             if (textBuffer.length > 0 && !textBuffer.includes('__IMG__:')) {
                 streamContainer.classList.remove("is-streaming");
                 streamContainer.innerHTML = "";
-                streamContainer.appendChild(renderMessageContent(textBuffer, activeSources));
+                streamContainer.appendChild(renderMessageContent(friendFirstPart(textBuffer), activeSources));
                 scrollToBottom();
                 refreshCodeCanvas(textBuffer);
             }

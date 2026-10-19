@@ -721,7 +721,7 @@ def ask():
     # If location_data is None at this point, the engine will show "Unknown" location
 
     # --- UPDATE: Passing the RAW history list to the engine ---
-    history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-8:]]) if history else ""
+    history_str = "\n".join([f"{msg.get('role', 'user').upper()}: {msg.get('content', '')}" for msg in history[-(14 if friend_chat else 8):]]) if history else ""
 
     def generate():
         start_time = time.time()
