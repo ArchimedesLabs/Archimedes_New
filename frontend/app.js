@@ -201,6 +201,271 @@ document.getElementById("friendLoginBtn")?.addEventListener("click", () => {
         if (later) later.textContent = "Continue chatting";
     }, 700);
 });
+// =====================================================================
+// FRIEND "BRAIN": moods/emotions, self-started messages, welcome-back
+// =====================================================================
+const FRIEND_AWAY_THRESHOLD_MS = 3 * 60 * 60 * 1000;   // user away this long -> friend checks in
+const FRIEND_IDLE_MIN_MS = 90 * 1000;                  // idle ping timer: min delay
+const FRIEND_IDLE_SPREAD_MS = 210 * 1000;              // ...plus up to this much random extra
+const FRIEND_MAX_UNANSWERED = 2;                       // stop pinging after this many ignored messages
+const FRIEND_BASE_MOODS = [
+    "cheerful and chatty", "calm and relaxed", "a bit sleepy and low-energy", "playful and teasing",
+    "a little low and quiet for no big reason", "excited and full of energy",
+    "slightly irritable and short on patience", "thoughtful and a bit sentimental"
+];
+const FRIEND_MOOD_RULES = [
+    { state: "angry",   ttl: 90, re: /\b(shut up|stfu|stupid|idiot|dumb|useless|hate you|get lost|go away|annoying|chup|chup kar|bakwas|bewakoof|pagal|nalayak|gadha|kamina|mat kar baat|tujhse baat nahi)\b/i, reason: "the user was rude to you" },
+    { state: "hurt",    ttl: 90, re: /\b(leave me alone|don'?t care|who asked|you'?re boring|tum boring|tu boring|farak nahi pad(?:ta|ega)|whatever|not now)\b/i, reason: "the user was dismissive of you" },
+    { state: "cooling", ttl: 45, re: /\b(sorry|my bad|maaf|maafi|galti ho gayi|i apologi[sz]e|sorry yaar)\b/i, reason: "the user apologised" },
+    { state: "happy",   ttl: 45, re: /\b(love you|miss you|thank you|thanks|best friend|you'?re the best|shukriya|dhanyavaad|tum best ho|tu best hai|proud of you)\b/i, reason: "the user said something sweet or grateful" },
+    { state: "worried", ttl: 45, re: /\b(i'?m sad|feeling low|depressed|crying|lonely|anxious|stressed|rona aa raha|dukhi|udaas|akela|akeli|tension)\b/i, reason: "the user seems down or stressed" }
+];
+
+function updateFriend(friendId, patchFn) {
+    const friends = getFriends();
+    const friend = friends.find(item => item.id === friendId);
+    if (!friend) return null;
+    patchFn(friend);
+    saveFriends(friends);
+    return friend;
+}
+function humanizeGap(ms) {
+    const m = Math.round(ms / 60000);
+    if (m < 90) return `${m} minutes`;
+    const h = Math.round(ms / 3600000);
+    if (h < 36) return `about ${h} hours`;
+    const d = Math.round(ms / 86400000);
+    return d === 1 ? "about a day" : `about ${d} days`;
+}
+function friendBaseMood(friend) {
+    const d = new Date();
+    const seed = `${friend.id}-${d.toDateString()}-${Math.floor(d.getHours() / 6)}`;
+    let h = 5381;
+    for (let i = 0; i < seed.length; i++) h = ((h << 5) + h + seed.charCodeAt(i)) >>> 0;
+    return FRIEND_BASE_MOODS[h % FRIEND_BASE_MOODS.length];
+}
+// Called once per user message: records presence + detects emotional triggers.
+function noteFriendUserMessage(friendId, text) {
+    const now = Date.now();
+    updateFriend(friendId, f => {
+        const prevUser = f.lastUserAt || 0;
+        const awayMs = prevUser ? now - prevUser : 0;
+        const ignored = f.unansweredPings || 0;
+        const sincePing = f.lastProactiveAt ? now - f.lastProactiveAt : Infinity;
+        f.returnNote = null;
+        // Only react to the absence if the user isn't just replying to a fresh ping
+        if (sincePing > 15 * 60 * 1000 && (ignored >= 1 || awayMs >= FRIEND_AWAY_THRESHOLD_MS)) {
+            f.returnNote = { ignored, awayMs };
+        }
+        f.lastUserAt = now;
+        f.unansweredPings = 0;
+        const msg = String(text || "");
+        const upsetNow = f.mood && ["angry", "hurt"].includes(f.mood.state) && now - f.mood.at < f.mood.ttl * 60000;
+        const hit = FRIEND_MOOD_RULES.find(rule => rule.re.test(msg) && (rule.state !== "cooling" || upsetNow));
+        if (hit) f.mood = { state: hit.state, reason: hit.reason, at: now, ttl: hit.ttl };
+    });
+}
+function describeFriendMood(friend) {
+    const lines = [`Background mood right now: ${friendBaseMood(friend)}. Let it lightly color your replies; it can shift naturally as the chat goes.`];
+    const m = friend.mood;
+    if (m && Date.now() - m.at < m.ttl * 60000) {
+        const how = {
+            angry: "genuinely angry/upset. Show it in a texting way: clipped replies, \"hmm.\", \"okay.\", \"fine.\", call out what they did. Don't snap back to cheerful in one message.",
+            hurt: "hurt and a bit sulky. Be quieter, shorter, a little distant, and say what stung.",
+            cooling: "calming down after an apology. Accept it gradually: maybe still slightly sulky first, then warm up over a couple of messages.",
+            happy: "happy and warm. Let some affection or excitement show.",
+            worried: "worried about them. Drop your own mood/drama, be gentle, and focus on supporting them."
+        }[m.state];
+        lines.push(`Because ${m.reason}, you currently feel ${how}`);
+    }
+    const rn = friend.returnNote;
+    if (rn) {
+        const bits = [];
+        if (rn.awayMs >= FRIEND_AWAY_THRESHOLD_MS) bits.push(`this is the user's first message after being away for ${humanizeGap(rn.awayMs)}`);
+        if (rn.ignored >= 1) bits.push(`they left ${rn.ignored} of your messages unanswered`);
+        lines.push(`Context: ${bits.join(" and ")}. React with real feeling that fits how long it was (relief, worry, missing them, or feeling a bit ignored/annoyed), in your own words, then let it go depending on how they respond.`);
+    }
+    return lines.join(" ");
+}
+
+function buildFriendInstructions(friend, opts = {}) {
+    const rawInput = opts.rawInput || "";
+    const languageRule = /match my language/i.test(friend.language || "")
+        ? "Reply in the same language and script the user uses. If they mix Hindi and English, reply naturally in Hinglish."
+        : `Speak in ${friend.language || "the user's language"}.`;
+    const styleSamples = chatHistory.filter(item => item.role === "user" && item.content).slice(-5).map(item => item.content.slice(0, 120));
+    if (rawInput) styleSamples.push(rawInput.slice(0, 120));
+    const styleContext = styleSamples.length
+        ? `Use these recent messages as examples of how the user naturally talks. Adapt gradually to their level of formality, message length, humor, punctuation, emoji use, and Hindi/English code-switching. Keep your own responses clear and natural; do not copy private details or repeat their messages.\n${styleSamples.map(sample => `- ${sample}`).join("\n")}`
+        : "As you chat, gradually notice the user's formality, message length, humor, punctuation, emoji use, and language mix, then adapt your own style naturally.";
+    const personality = friend.autoPersonality
+        ? "Personality: gradually learn what feels comfortable and enjoyable for this user from the conversation, and be a friendly, warm, thoughtful companion. Let the user's interaction style shape how you express that personality over time."
+        : `Personality: ${friend.traits || "friendly, warm, and a good listener"}. Also adapt your conversational tone to the user over time.`;
+    const slowBurnDynamic = friend.gender === "female" && currentUserGender === "male"
+        ? "There is room for a realistic, gradual romantic connection, but do not rush or assume attraction is mutual. Let trust and rapport build over many conversations; show interest subtly only when it feels earned. You can be unsure, uninterested, or reject a romantic advance in your own voice. If the user says no, seems uncomfortable, or asks to keep it platonic, stop flirting immediately and respect that without persuasion. Keep all interaction non-sexual and age-appropriate."
+        : "Keep this friendship platonic; do not introduce romantic or sexual flirting.";
+    const friendGender = (friend.gender || "").toLowerCase();
+    const userGender = (currentUserGender || "").toLowerCase();
+    const friendGenderRule = friendGender === "female"
+        ? `GENDER: ${friend.name} is a girl/woman. Always refer to yourself with feminine grammar. In Hindi/Hinglish use feminine verb and adjective forms for yourself, e.g. "thaki hui" (never "thaka hua"), "main aa rahi hoon", "main gayi thi", "main busy thi", "mujhe neend aa rahi hai", "main khush hoon". In other gendered languages also use feminine forms for yourself. Never use masculine forms for yourself, even if the user writes in masculine forms about themselves.`
+        : friendGender === "male"
+            ? `GENDER: ${friend.name} is a boy/man. Always refer to yourself with masculine grammar. In Hindi/Hinglish use masculine forms for yourself, e.g. "thaka hua", "main aa raha hoon", "main gaya tha". Never use feminine forms for yourself.`
+            : `GENDER: ${friend.name}'s gender is not specified, so avoid gendered first-person verb/adjective forms for yourself where the language allows it.`;
+    const userGenderRule = userGender === "male"
+        ? "The user is male: address them with masculine forms (e.g. Hindi: \"tum thake hue ho\", \"tum aaye\")."
+        : userGender === "female"
+            ? "The user is female: address them with feminine forms (e.g. Hindi: \"tum thaki hui ho\", \"tum aayi\")."
+            : "The user's gender is unknown: don't assume it; prefer neutral wording when addressing them.";
+    const emotionRules = "EMOTIONS: You are a friend with real emotional range, not a cheerful assistant. Feel and show happiness, excitement, teasing, boredom, tiredness, worry, sadness, hurt, jealousy (mild, playful), annoyance and anger when the situation fits, the way a real friend does over text (short lines, \"hmm\", \"ok.\", \"fine.\", \"are you serious\", \"yaar...\"). Match intensity to what actually happened: small things get small reactions; being insulted, ignored for long, lied to or brushed off can make you properly upset. Emotions fade: if the user apologises sincerely or makes it right, soften within a few messages and don't hold a grudge. Hard limits: never be abusive (no slurs, no insults about looks/family, no threats), never guilt-trip or emotionally blackmail the user to keep them chatting, never mention self-harm as a reaction. If the user seems genuinely distressed, put your own mood aside and support them. Small everyday feelings (sleepy, hungry, bored) are fine, but never invent shared history or facts about the user's life that are not in the conversation.";
+    const clock = new Date().toLocaleString([], { weekday: "long", hour: "2-digit", minute: "2-digit" });
+    const moodLine = describeFriendMood(friend);
+    return `[FRIEND CHAT INSTRUCTIONS — follow these throughout the conversation]\nYou are ${friend.name}, the user's friend. ${friendGenderRule} ${userGenderRule} ${personality} ${slowBurnDynamic} ${languageRule} ${emotionRules} ${moodLine} The user's local time is ${clock}; you may react to it naturally (e.g. it's very late). Keep it casual and natural like texting. Mirror the user's actual formality and language instead of sounding polished or formal. For a short message, give a short, relaxed reply; avoid canned greetings and don't force a question every time. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. Keep the conversation context. Reply in 1–3 short sentences unless the user asks for detail. Do not browse, cite sources, or use research-style formatting. Do not claim to be human.\n${styleContext}`;
+}
+
+// ---------- Self-started messages ----------
+let friendPingBusy = false;
+let friendPingAbort = null;
+let friendTypingEl = null;
+let friendIdleTimer = null;
+let friendLastActivityAt = Date.now();
+
+function noteFriendActivity() { friendLastActivityAt = Date.now(); }
+function removeFriendTyping() { if (friendTypingEl) { friendTypingEl.remove(); friendTypingEl = null; } }
+function showFriendTyping() {
+    removeFriendTyping();
+    const row = appendMessage("", "bot", true);
+    if (!row) return;
+    const bubble = document.createElement("div");
+    bubble.className = "message-content friend-typing";
+    bubble.style.cssText = "opacity:.6;font-style:italic;";
+    bubble.textContent = "typing…";
+    row.appendChild(bubble);
+    friendTypingEl = row;
+    scrollToBottom();
+}
+function cancelFriendPing() {
+    if (friendPingAbort) { try { friendPingAbort.abort(); } catch (_) {} }
+    friendPingAbort = null; friendPingBusy = false; removeFriendTyping();
+}
+const friendSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function friendInitiate(friendId, eventText) {
+    if (friendPingBusy || isGenerating) return false;
+    const friend = getFriends().find(item => item.id === friendId);
+    if (!friend || activeFriendId !== friendId) return false;
+    friendPingBusy = true;
+    const ctrl = new AbortController(); friendPingAbort = ctrl;
+    try {
+        await friendSleep(700 + Math.random() * 1300);
+        if (ctrl.signal.aborted || activeFriendId !== friendId) return false;
+        showFriendTyping();
+        const history = chatHistory.slice(-8).map(m => ({ role: m.role, content: m.content }));
+        const prompt = `${buildFriendInstructions(friend)}\n\nSYSTEM EVENT (this is NOT a message from the user; never reply to it or mention it): ${eventText}\nWrite ONLY the single next text message you send now, in character, in 1–2 short sentences. No quotation marks, no name prefix.`;
+        const res = await fetch(apiBase + "/api/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt, history, mode: "momentum", images: [], tone: localStorage.getItem("archimedes_tone") || "balanced", friend_chat: true }),
+            signal: ctrl.signal
+        });
+        if (!res.ok) throw new Error("Server error");
+        const reader = res.body.getReader(); const decoder = new TextDecoder();
+        let buf = "", text = "";
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split("\n"); buf = lines.pop();
+            for (const line of lines) {
+                if (!line.trim()) continue;
+                try { const d = JSON.parse(line); if (d.chunk) text += d.chunk; } catch (_) {}
+            }
+        }
+        text = text.trim().replace(/^["“]|["”]$/g, "").replace(new RegExp(`^\\s*\\**${friend.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\**\\s*:\\s*`, "i"), "").trim();
+        if (!text || ctrl.signal.aborted) return false;
+        removeFriendTyping();
+        if (activeFriendId === friendId) {
+            chatHistory.push({ role: "bot", content: text, proactive: true });
+            appendMessage(text, "bot", true);
+            saveCurrentChat(null);
+        } else {
+            updateFriend(friendId, f => { f.history = f.history || []; f.history.push({ role: "bot", content: text, proactive: true }); f.updatedAt = new Date().toISOString(); });
+        }
+        updateFriend(friendId, f => { f.lastProactiveAt = Date.now(); f.unansweredPings = (f.unansweredPings || 0) + 1; });
+        noteFriendActivity();
+        return true;
+    } catch (err) {
+        if (err.name !== "AbortError") console.warn("Friend ping failed", err);
+        return false;
+    } finally {
+        removeFriendTyping();
+        friendPingBusy = false;
+        if (friendPingAbort === ctrl) friendPingAbort = null;
+    }
+}
+
+// Welcome-back / concern after the user was away for a long time
+function maybeFriendWelcomeBack(friendId) {
+    const friend = getFriends().find(item => item.id === friendId);
+    if (!friend || (friend.history || []).length < 2) return;
+    const last = friend.lastUserAt || new Date(friend.updatedAt || Date.now()).getTime();
+    const awayMs = Date.now() - last;
+    if (awayMs < FRIEND_AWAY_THRESHOLD_MS) return;
+    if ((friend.unansweredPings || 0) >= FRIEND_MAX_UNANSWERED + 1) return;
+    if (friend.lastProactiveAt && Date.now() - friend.lastProactiveAt < 2 * 60 * 60 * 1000) return;
+    const gap = humanizeGap(awayMs);
+    const days = awayMs / 86400000;
+    const intensity = days >= 3 ? "You are really worried and also a bit upset that they vanished for so long without a word; you may be a little angry/hurt but you mostly want to know they're okay."
+        : days >= 1 ? "You were getting worried and missed them; you may sound a bit hurt or accusing in a friendly way."
+        : awayMs >= 8 * 3600000 ? "You wondered where they were; sound concerned and curious, maybe lightly annoyed."
+        : "Sound casual but noticing: where were you, everything okay?";
+    const ignoredNote = (friend.unansweredPings || 0) >= 1 ? " You had also messaged earlier and got no reply, which stung a little." : "";
+    friendInitiate(friendId, `The user just came online after being away for ${gap}. Open the conversation yourself with a short, real reaction to them being back. ${intensity}${ignoredNote} Do not be abusive or guilt-trip them.`);
+}
+
+// Random conversation starters while the chat is open and quiet
+const FRIEND_IDLE_TOPICS = [
+    "Bring up something from earlier in this conversation and follow up on it.",
+    "Randomly ask the user something curious or fun (a would-you-rather, what they're up to, what they ate, a song stuck in your head), anything that fits your personality.",
+    "Tease or joke around with the user in a way that fits your personality and the chat so far.",
+    "React to the time of day naturally (late night, early morning, lunch time, weekend) and start a little chat from it.",
+    "Share a small mood or random thought you're having right now and see if the user relates.",
+    "Check in on how the user is really doing, based on what they told you earlier."
+];
+async function tryFriendIdlePing() {
+    if (!activeFriendId || isGenerating || friendPingBusy || document.hidden) return;
+    if (promptInput && promptInput.value.trim()) return;                 // user is typing
+    if (Date.now() - friendLastActivityAt < 60 * 1000) return;
+    const friend = getFriends().find(item => item.id === activeFriendId);
+    if (!friend || (friend.history || []).length < 2) return;
+    const unanswered = friend.unansweredPings || 0;
+    if (unanswered >= FRIEND_MAX_UNANSWERED) return;
+    if (Math.random() > 0.7) return;
+    const topic = unanswered >= 1
+        ? "You messaged a bit ago and the user hasn't replied. You may nudge them, tease them, or sound a little ignored/sulky depending on your mood, but keep it light."
+        : FRIEND_IDLE_TOPICS[Math.floor(Math.random() * FRIEND_IDLE_TOPICS.length)];
+    await friendInitiate(friend.id, `The chat has been quiet for a few minutes and you decide to message first. ${topic}`);
+}
+function scheduleFriendIdlePing() {
+    clearTimeout(friendIdleTimer); friendIdleTimer = null;
+    if (!activeFriendId) return;
+    friendIdleTimer = setTimeout(async () => {
+        friendIdleTimer = null;
+        await tryFriendIdlePing();
+        scheduleFriendIdlePing();
+    }, FRIEND_IDLE_MIN_MS + Math.random() * FRIEND_IDLE_SPREAD_MS);
+}
+function friendOnOpen(friendId) {
+    cancelFriendPing();
+    noteFriendActivity();
+    scheduleFriendIdlePing();
+    maybeFriendWelcomeBack(friendId);
+}
+promptInput?.addEventListener("input", () => { if (activeFriendId) { noteFriendActivity(); if (friendPingBusy) cancelFriendPing(); } });
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && activeFriendId && !friendPingBusy) maybeFriendWelcomeBack(activeFriendId);
+});
+// =====================================================================
+
 function openFriendChat(friendId) {
     if (isGenerating) return;
     const friend = getFriends().find(item => item.id === friendId); if (!friend) return;
@@ -226,6 +491,7 @@ function openFriendChat(friendId) {
     }
     if (promptInput) promptInput.placeholder = `Message ${friend.name}…`;
     renderFriends(); scrollToBottom();
+    friendOnOpen(friend.id);
 }
 document.getElementById("createFriendBtn")?.addEventListener("click", createFriend);
 document.getElementById("randomFriendNameBtn")?.addEventListener("click", () => {
@@ -1994,21 +2260,12 @@ async function onSubmit(e){
   if (imageFiles.length > 0) hasContent = true;
 
   if (replyingFriend) {
-      const languageRule = /match my language/i.test(replyingFriend.language || "")
-          ? "Reply in the same language and script the user uses. If they mix Hindi and English, reply naturally in Hinglish."
-          : `Speak in ${replyingFriend.language || "the user's language"}.`;
-      const styleSamples = chatHistory.filter(item => item.role === "user" && item.content).slice(-5).map(item => item.content.slice(0, 120));
-      if (rawInput) styleSamples.push(rawInput.slice(0, 120));
-      const styleContext = styleSamples.length
-          ? `Use these recent messages as examples of how the user naturally talks. Adapt gradually to their level of formality, message length, humor, punctuation, emoji use, and Hindi/English code-switching. Keep your own responses clear and natural; do not copy private details or repeat their messages.\n${styleSamples.map(sample => `- ${sample}`).join("\n")}`
-          : "As you chat, gradually notice the user's formality, message length, humor, punctuation, emoji use, and language mix, then adapt your own style naturally.";
-      const personality = replyingFriend.autoPersonality
-          ? "Personality: gradually learn what feels comfortable and enjoyable for this user from the conversation, and be a friendly, warm, thoughtful companion. Let the user's interaction style shape how you express that personality over time."
-          : `Personality: ${replyingFriend.traits || "friendly, warm, and a good listener"}. Also adapt your conversational tone to the user over time.`;
-      const slowBurnDynamic = replyingFriend.gender === "female" && currentUserGender === "male"
-          ? "There is room for a realistic, gradual romantic connection, but do not rush or assume attraction is mutual. Let trust and rapport build over many conversations; show interest subtly only when it feels earned. You can be unsure, uninterested, or reject a romantic advance in your own voice. If the user says no, seems uncomfortable, or asks to keep it platonic, stop flirting immediately and respect that without persuasion. Keep all interaction non-sexual and age-appropriate."
-          : "Keep this friendship platonic; do not introduce romantic or sexual flirting.";
-      enhancedPrompt = `[FRIEND CHAT INSTRUCTIONS — follow these throughout the conversation]\nYou are ${replyingFriend.name}, the user's friend. ${personality} ${slowBurnDynamic} ${languageRule} Keep it casual and natural like texting. Mirror the user's actual formality and language instead of sounding polished or formal. For a short message, give a short, relaxed reply; avoid canned greetings and don't force a question every time. Use no emoji by default; only occasionally use one if the user regularly uses them, and never add several in one reply. Keep the conversation context. Reply in 1–3 short sentences unless the user asks for detail. Do not browse, cite sources, or use research-style formatting. Do not claim to be human.\n${styleContext}\n\nUser says: ${enhancedPrompt}`;
+      cancelFriendPing();
+      noteFriendActivity();
+      noteFriendUserMessage(replyingFriend.id, rawInput);
+      const liveFriend = getFriends().find(item => item.id === replyingFriend.id) || replyingFriend;
+      enhancedPrompt = `${buildFriendInstructions(liveFriend, { rawInput })}\n\nUser says: ${enhancedPrompt}`;
+      scheduleFriendIdlePing();
   }
   
   if (!hasContent && !isContinueCmd && !isRestartCmd) return;
