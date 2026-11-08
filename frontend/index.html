@@ -1573,6 +1573,15 @@
         </div>
       </div>
       <div id="friendPersonalityHint" class="friend-field-hint">Gradually learns your conversational style.</div>
+      <div class="friend-import-group">
+        <label class="friend-field-label" for="friendChatImport">Import a chat style (optional)</label>
+        <input id="friendChatImport" class="friend-field" type="file" accept=".txt,.json,text/plain,application/json">
+        <div id="friendChatImportStatus" class="friend-field-hint">Choose a WhatsApp .txt export or Instagram messages.json. The file is read on this device.</div>
+        <div id="friendSpeakerGroup" hidden>
+          <label class="friend-field-label" for="friendSpeakerSelect">Whose texting style should I copy?</label>
+          <select id="friendSpeakerSelect" class="friend-field friend-gender-select"></select>
+        </div>
+      </div>
       <div id="friendCustomTraitsGroup" hidden>
         <label class="friend-field-label" for="friendTraitsInput">Personality traits</label>
         <textarea id="friendTraitsInput" class="friend-field friend-field-textarea" maxlength="300" placeholder="Describe their personality…" rows="3"></textarea>
